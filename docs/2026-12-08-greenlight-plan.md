@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the goals, the user experience and the API strategy are agreed. The local Git repository is initialized with the personal identity (RaviAnand Mohabir, moravrav@gmail.com) and has no commits yet. Nothing is scaffolded.
+**State**: the foundation, the core service and the move to Wails v3 are committed. The app runs on Wails v3.1.0 and lists the accounts found through `gh` and `glab`. The SQLite storage and the provider and server model are being built in parallel.
 
-**Next**: start the build with the foundation batch, coordinated through subagents as described in "How the build is coordinated".
+**Next**: review and commit those two batches, then the cache and sync layer, the GitHub and GitLab providers, and the frontend with the sidebar shell and command palette.
 
-**Needs you**: the go-ahead to start the build.
+**Needs you**: nothing right now.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -19,7 +19,7 @@ GitLab stores the per-file "Viewed" checkbox only in the browser's local storage
 GitHub's GraphQL schema has `PullRequest.stack`, which returns a `PullRequestStack` with its number, base branch, size and ordered entries (generally available since October 6, 2026). Greenlight uses that first. Stacks GitHub does not know about (Graphite, hand-made branch chains, and all of GitLab) are inferred: a pull request whose base branch is another open pull request's head branch belongs to the same stack. A pull request in a native stack is never inferred a second time.
 
 ### Ignore defaults are seeded into the config file
-On first run, Greenlight writes its shipped default ignore globs into `config.yaml`, where you can see and edit them. The trade-off is that defaults added in a later version do not reach an existing config on their own. The app settings will offer a "restore shipped defaults" action that merges in any missing ones.
+On first run, Greenlight writes its shipped default ignore globs into its settings, where you can see and edit them in the app. The trade-off is that defaults added in a later version do not reach an existing config on their own. The app settings will offer a "restore shipped defaults" action that merges in any missing ones.
 
 ### Rate limits shape the data layer
 GitHub's GraphQL budget is 5,000 points per hour, and its secondary limits punish bursts of concurrent requests. Greenlight therefore renders from a local cache, detects changes cheaply before fetching details, fetches details in bulk, and refreshes in the background only while its window is visible. The details are in "API usage and caching".
@@ -46,12 +46,14 @@ GitHub and GitLab are the first providers, not the model. Gitea, Forgejo and oth
   - **Pacer**: debouncing the repo search input.
 - **Responsive from the ground up**: every view works from a phone width up to a wide desktop window, so a mobile version stays possible later. Page layouts use Tailwind's viewport breakpoints. Self-contained components (pull request rows, stack cards, dashboard cards, the header totals) use container queries (`@container` with `@sm:`, `@md:` and similar variants), so they adapt to the space they get, not to the window. Touch targets are at least 40 pixels, and nothing depends on hover alone: the merge-readiness tooltip also opens on tap.
 - **Portability seams for a later mobile version and CLI-free accounts**: Wails has no storage or SQLite bindings on any platform; storage is plain Go. The Go code therefore depends on three small interfaces, with the desktop implementations behind them:
-  - **Config store** (load and save the config): the desktop implementation is the YAML file with the Viper search order. A mobile one could keep the same YAML in the app's sandbox folder or use another store.
-  - **App data folder**: handed in by the platform shell instead of derived from the home folder, because mobile apps have no home folder. The desktop shell passes the folder of the config file that was found.
+  - **App data folder**: Wails' `application.Path(application.PathDataHome)`, which is `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, the XDG data folder on Linux and the app sandbox on mobile. The database lives in a `greenlight` folder there. An environment variable (`GREENLIGHT_DATA_DIR`) overrides it for development and tests.
   - **Providers, servers and accounts**: GitHub and GitLab are built-in providers, each enabled by default and switchable off in the settings. A provider discovers the servers it can reach (github.com, a GitHub Enterprise host, gitlab.com, an internal GitLab), and each server has its accounts. A server comes from a source: the built-in sources read the `gh` and `glab` configuration and return every server found there with a working login; a later manual source lets you add a server with a personal access token or an OAuth device-flow token kept in the OS keychain. The API code only ever sees a server's base URL and a token, so it is "pure HTTP" whatever the source.
 - **Globs and attributes come from libraries, not hand-written code**: ignore globs are matched with go-git's gitignore matcher (`plumbing/format/gitignore`), which implements `.gitignore` semantics including anchoring and `!` negation, and the repo's `.gitattributes` is parsed with go-git's `plumbing/format/gitattributes` to find `linguist-generated` paths.
+- **Desktop shell**: a frameless window with a shadcn Sidebar reaching to the top edge. The sidebar lists the dashboards (mode icon, plus remaining lines for "Reviewing" or the number needing you for "My PRs"), a "New dashboard" entry, and Settings and accounts in the footer. It collapses to icons with Ctrl+B and becomes a sheet at narrow widths. On Windows the app draws its own minimise, maximise and close buttons; on macOS the native traffic lights sit inset in the sidebar. The top strip is a Wails draggable region.
+- **Command palette**: a shadcn Command dialog on Ctrl+K (Cmd+K on macOS) to search and open dashboards, and to reach settings, accounts and providers as those screens arrive.
 - **Backend access goes through one module**: components never call the Wails bindings directly, only the query and mutation functions in `frontend/src/lib/api.ts`. A later mobile or web shell can then swap the bindings for HTTP calls in one place.
-- **Configuration**: Viper reads `config.yaml` from the first of `~/.greenlight/`, `$XDG_CONFIG_HOME/greenlight/` and `%APPDATA%\greenlight\` that exists, and creates `~/.greenlight/config.yaml` when none does. It holds the dashboards, the repo settings and the app settings. Viper drops YAML comments when it writes, which is fine for an app-managed file.
+- **Storage**: one SQLite database (`greenlight.db` in the app data folder, pure-Go `modernc.org/sqlite` driver, the same one Wails' own SQLite service uses) holds everything: providers and their servers, dashboards, repo settings, app settings, and the cache. The cache tables can be cleared on their own. Schema changes are goose migrations embedded in the binary, and queries are written in SQL and turned into typed Go code by sqlc. Settings can be exported to and imported from a YAML file for backups and moving to another machine. This replaces the earlier Viper and `config.yaml` design.
+- **Only Go touches the database**: the frontend calls typed service methods, never SQL. Wails' SQLite service would hand raw SQL to the frontend, which would put the rules (validation, defaults, the view-model calculations) in two places, break the frontend on every schema change, let any script in the page (for example through a pull request title rendered by mistake as HTML) run arbitrary queries, and leave a later mobile or web shell exposing SQL. When the frontend needs new data, a service method is added; sqlc keeps that cheap.
 - **Accounts**: Greenlight reuses the logged-in CLIs. GitHub accounts and tokens come from `gh` (`gh auth token --user <login> --hostname <host>`), GitLab ones from `glab`'s config and keyring. Every account the CLIs know is usable, so work and personal accounts can be mixed. The Go code calls the APIs directly with those tokens rather than running a CLI per request.
 
 </details>
@@ -150,7 +152,7 @@ Each pull request notes how many files were excluded, so the totals never silent
 ## API usage and caching
 
 ### Render from a local cache first
-A SQLite cache (by default `cache.db` next to whichever `config.yaml` was found; the config's `cache.path` can override it, where a relative path resolves against the config file's folder, `~` expands to the home folder and an absolute path is used as it is; using the pure-Go `modernc.org/sqlite` driver so the Windows ARM build needs no C compiler) stores the normalized pull request data per provider, host, repo and number, together with each pull request's `updatedAt`, head commit and the ETags of list requests. On start, the app shows the cached dashboards at once and refreshes behind them, marking each dashboard with its last sync time.
+The cache tables in the database store the normalized pull request data per provider, host, repo and number, together with each pull request's `updatedAt`, head commit and the ETags of list requests. On start, the app shows the cached dashboards at once and refreshes behind them, marking each dashboard with its last sync time.
 
 ### Detect changes cheaply, then fetch details in bulk
 - **GitHub change detection**: list the open pull requests per repo through REST with `If-None-Match`. An unchanged list answers `304 Not Modified`, which does not count against the rate limit.
@@ -178,18 +180,38 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 ## Tasks
 
-### 🟡 Foundation: scaffold, domain types, configuration and account discovery
-**Status**: open
-**Scope**: the Wails project with React, TypeScript, Tailwind, shadcn/ui, DiceUI, Lucide, TanStack Router and Query, and an empty app shell with the routes; the Go domain types and the provider interface; the Viper configuration with dashboards (including the mode), repo settings, app settings and the seeded ignore defaults; discovery of `gh` and `glab` accounts and tokens.
-**Done when**: `wails3 build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back.
+### ✅ ~~Foundation: scaffold, domain types, configuration and account discovery~~
+**Status**: done
+**Reason**: committed after review and fixes.
 
-### 🟡 Move to Wails v3
+<details>
+<summary>Scope</summary>
+
+ the Wails project with React, TypeScript, Tailwind, shadcn/ui, DiceUI, Lucide, TanStack Router and Query, and an empty app shell with the routes; the Go domain types and the provider interface; the Viper configuration with dashboards (including the mode), repo settings, app settings and the seeded ignore defaults; discovery of `gh` and `glab` accounts and tokens.
+**Done when**: `wails3 build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back. The Viper configuration was later replaced by the SQLite storage.
+
+</details>
+
+### ✅ ~~Move to Wails v3~~
+**Status**: done
+**Reason**: committed after review and fixes.
+
+<details>
+<summary>Notes</summary>
+
+ decided on 2026-12-08. Wails v3 is stable since 3.1.0; only v3 offers iOS and Android. The move touches `main.go`, `app.go`, `wails.json` and the generated bindings behind `frontend/src/lib/api.ts`.
+
+</details>
+
+### 🟡 SQLite storage for settings
 **Status**: in progress
-**Notes**: decided on 2026-12-08. Wails v3 is stable since 3.1.0; only v3 offers iOS and Android. The move touches `main.go`, `app.go`, `wails.json` and the generated bindings behind `frontend/src/lib/api.ts`.
+**Scope**: the database in the app data folder with goose migrations and sqlc queries; tables for providers and servers, dashboards, repo settings (ignore globs, "Required approvals") and app settings, with the seeded ignore defaults; YAML export and import; the config service rewritten on top of it; Viper and `config.yaml` removed. The cache tables come with the cache and sync layer.
+**Runs in parallel with**: the provider and server model.
 
-### 🟡 Portability seams, provider and server model, and glob libraries
-**Status**: open
-**Scope**: introduce the config store, the app data folder and the provider and server model from "Portability seams" in the agreed design, with the forge-neutral domain and provider capabilities from "The domain model is forge-neutral"; change the approvals check to the approval requirement with the per-repo "Required approvals" override; replace the hand-written glob anchoring with a gitignore library; parse `.gitattributes` with a library. Runs after the move to Wails v3 and before the providers.
+### 🟡 Provider and server model, forge-neutral domain, approvals and glob libraries
+**Status**: in progress
+**Scope**: the provider, server and account model from "Portability seams" with the built-in `gh` and `glab` sources; the forge-neutral domain with provider capabilities from "The domain model is forge-neutral"; the approval requirement with the per-repo override in the core service; go-git's gitignore matcher instead of the hand-written anchoring; go-git's gitattributes parser for `linguist-generated`.
+**Runs in parallel with**: the SQLite storage.
 
 ### 🟡 Accounts without the CLIs
 **Status**: open
@@ -198,12 +220,17 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 ### 🟡 Cache and sync layer
 **Status**: open
 **Scope**: the SQLite cache, the per-host request scheduler with limited concurrency, ETag and `updatedAt` change detection, rate-limit tracking and backoff, and the visibility-aware background refresh.
-**Runs in parallel with**: the core service.
 
-### 🟡 Core service: modes, filters, ignore globs, totals, sorting and time estimate
-**Status**: open
-**Scope**: the service the frontend calls through Wails bindings. It applies the dashboard mode, filters, excluded authors and ignore globs; computes lines-reviewed progress and merge readiness at pull request, stack and dashboard level; flags author replies and re-reviews; sorts and estimates the time left. It is tested with fake providers.
-**Runs in parallel with**: the cache and sync layer.
+### ✅ ~~Core service: modes, filters, ignore globs, totals, sorting and time estimate~~
+**Status**: done
+**Reason**: committed after review and fixes.
+
+<details>
+<summary>Scope</summary>
+
+ the service the frontend calls through Wails bindings. It applies the dashboard mode, filters, excluded authors and ignore globs; computes lines-reviewed progress and merge readiness at pull request, stack and dashboard level; flags author replies and re-reviews; sorts and estimates the time left. It is tested with fake providers.
+
+</details>
 
 ### 🟡 GitHub provider
 **Status**: open
