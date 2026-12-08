@@ -19,15 +19,39 @@ import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal
 // `$zero` member for the Go zero value ("").
 export { domain, store };
 
-export type Account = domain.Account;
-export type AccountProblem = domain.AccountProblem;
 /**
- * The accounts and problems from account discovery. Go sends a nil slice as
- * null, so the generated type allows null; accountsQuery turns null into an
- * empty list, so components always get arrays.
+ * Provider and source kinds are open identifiers in Go: a provider added
+ * later (Gitea, Forgejo) brings its own kind, which the generated enums do
+ * not list. Components therefore treat them as plain strings, show the
+ * provider's `name` from the backend, and adapt to its `capabilities` rather
+ * than to its kind.
  */
-export type AccountDiscovery = {
-  [K in keyof domain.AccountDiscovery]: NonNullable<domain.AccountDiscovery[K]>;
+export type ProviderKind = domain.ProviderKind | (string & {});
+export type SourceKind = domain.SourceKind | (string & {});
+
+/**
+ * A login on a server, identified by provider, host and login. `sources` lists
+ * every source that knows it, highest precedence first; its token comes from
+ * the first.
+ */
+export type Account = Omit<domain.Account, "provider" | "sources"> & { provider: ProviderKind; sources: SourceKind[] };
+export type Problem = Omit<domain.Problem, "provider" | "source"> & { provider: ProviderKind; source: SourceKind };
+export type Capabilities = domain.Capabilities;
+/**
+ * A server a provider reaches, merged across the sources that know it, with
+ * its own capabilities and its accounts. Go sends a nil slice as null, so the
+ * generated types allow null; providersQuery turns every null list into an
+ * empty one, so components always get arrays.
+ */
+export type Server = Omit<domain.Server, "provider" | "sources" | "accounts"> & {
+  provider: ProviderKind;
+  sources: SourceKind[];
+  accounts: Account[];
+};
+export type ProviderStatus = Omit<domain.ProviderStatus, "kind" | "servers" | "problems"> & {
+  kind: ProviderKind;
+  servers: Server[];
+  problems: Problem[];
 };
 
 /**
@@ -48,15 +72,15 @@ export type Dashboard = Omit<store.Dashboard, "repos" | "excludedAuthors"> & {
  * defaultSort, and a null showDrafts, take the mode's defaults in Go.
  */
 export type DashboardInput = store.DashboardInput;
-export type Provider = store.Provider;
+export type ProviderSetting = store.Provider;
 export type RepoKey = store.RepoKey;
 /** requiredApprovals: null means automatic (follow the forge), a number overrides it. */
 export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
-export type Server = store.Server;
+export type StoredServer = store.Server;
 export type SettingsSnapshot = Omit<store.Snapshot, "settings" | "providers" | "servers" | "dashboards" | "repos"> & {
   settings: AppSettings;
-  providers: Provider[];
-  servers: Server[];
+  providers: ProviderSetting[];
+  servers: StoredServer[];
   dashboards: Dashboard[];
   repos: RepoSettings[];
 };
@@ -121,13 +145,21 @@ function snapshot(s: store.Snapshot): SettingsSnapshot {
  * the query is aborted (for example when its last observer unmounts), which
  * cancels the Go method's context.
  */
-export const accountsQuery = queryOptions({
-  queryKey: ["accounts"],
-  queryFn: async ({ signal }): Promise<AccountDiscovery> => {
-    const res = await AccountService.ListAccounts().cancelOn(signal);
-    return { accounts: res.accounts ?? [], problems: res.problems ?? [] };
+export const providersQuery = queryOptions({
+  queryKey: ["providers"],
+  queryFn: async ({ signal }): Promise<ProviderStatus[]> => {
+    const res = await AccountService.ListProviders().cancelOn(signal);
+    return (res.providers ?? []).map((p) => ({
+      ...p,
+      problems: p.problems ?? [],
+      servers: (p.servers ?? []).map((s) => ({
+        ...s,
+        sources: s.sources ?? [],
+        accounts: (s.accounts ?? []).map((a) => ({ ...a, sources: a.sources ?? [] })),
+      })),
+    }));
   },
-  // Logins change rarely, and discovery runs two CLIs.
+  // Logins change rarely, and discovery runs a CLI per source.
   staleTime: 5 * 60_000,
 });
 
@@ -184,9 +216,9 @@ export const repoSettingsQuery = (key: RepoKey) =>
   });
 
 /** The provider kinds with a stored row; a kind without one is enabled. */
-export const providersQuery = queryOptions({
+export const providerSettingsQuery = queryOptions({
   queryKey: settingsKeys.providers,
-  queryFn: async ({ signal }): Promise<Provider[]> => (await SettingsService.ListProviders().cancelOn(signal)) ?? [],
+  queryFn: async ({ signal }): Promise<ProviderSetting[]> => (await SettingsService.ListProviders().cancelOn(signal)) ?? [],
 });
 
 /**
@@ -265,9 +297,12 @@ export const saveRepoSettingsMutation = mutationOptions({
 
 export const setProviderEnabledMutation = mutationOptions({
   mutationKey: ["settings", "providers", "setEnabled"],
-  mutationFn: ({ kind, enabled }: { kind: string; enabled: boolean }): Promise<Provider> =>
+  mutationFn: ({ kind, enabled }: { kind: string; enabled: boolean }): Promise<ProviderSetting> =>
     SettingsService.SetProviderEnabled(kind, enabled),
-  onSuccess: (_p, _vars, _result, { client }) => invalidate(client, settingsKeys.providers),
+  onSuccess: async (_p, _vars, _result, { client }) => {
+    await invalidate(client, settingsKeys.providers);
+    await client.invalidateQueries({ queryKey: providersQuery.queryKey });
+  },
 });
 
 /** Opens the native save dialog and writes the settings as YAML; `cancelled` when the dialog was closed. */

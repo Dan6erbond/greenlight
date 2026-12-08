@@ -4,6 +4,8 @@
 /**
  * AccountService is bound to the frontend; its exported methods become
  * TypeScript functions in frontend/bindings/github.com/Dan6erbond/greenlight/accountservice.ts.
+ * It lists the providers, the servers they reach and the accounts on them.
+ * Tokens never leave Go.
  * @module
  */
 
@@ -16,16 +18,17 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as domain$0 from "./internal/domain/models.js";
 
 /**
- * ListAccounts returns every account gh and glab are logged in to, plus the
- * problems that kept others from being listed (a missing CLI, a failed login,
- * a CLI error), so the start screen can show both. It never fails as a whole:
- * one broken login or CLI does not hide the rest.
+ * ListProviders returns every provider with the servers and accounts its
+ * sources found (for the built-in providers, the logins of the gh and glab
+ * CLIs), plus the problems that kept others from being listed (a missing
+ * CLI, a failed login, a CLI error), so the start screen can show both. It
+ * never fails as a whole: one broken login or CLI does not hide the rest.
  * 
  * Wails passes the call's context, which is cancelled when the frontend
  * cancels the call (TanStack Query does so when the query is aborted) or the
  * calling window closes; it is not cancelled when the app shuts down. The
  * frontend does not pass it as an argument.
  */
-export function ListAccounts(): $CancellablePromise<domain$0.AccountDiscovery> {
-    return $Call.ByID(2760578426);
+export function ListProviders(): $CancellablePromise<domain$0.Discovery> {
+    return $Call.ByID(632387076);
 }

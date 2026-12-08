@@ -1,5 +1,9 @@
-// Package domain holds the provider-neutral types shared by the providers, the
-// core service, the configuration and the Wails bindings. The JSON tags are
+// Package domain holds Greenlight's forge-neutral types, shared by the
+// providers, the core service, the settings and the Wails bindings. They
+// speak in Greenlight's own concepts (provider, server, account, repo, review
+// item, stack, approval requirement, thread, check status); "pull request" is
+// Greenlight's word for a change proposed for review, whatever the forge
+// calls it (a GitHub pull request, a GitLab merge request). The JSON tags are
 // camelCase so the generated TypeScript models read naturally.
 package domain
 
@@ -8,58 +12,35 @@ import (
 	"time"
 )
 
-// Account is one login known to the gh or glab CLI on one host.
-type Account struct {
-	Provider ProviderKind `json:"provider"`
-	Host     string       `json:"host"`
-	Login    string       `json:"login"`
-	// Active is true for the account the CLI uses by default on this host.
-	Active bool `json:"active"`
-}
-
-// Key identifies the account, for example "github:github.com/octocat".
-func (a Account) Key() string {
-	return strings.ToLower(string(a.Provider) + ":" + a.Host + "/" + a.Login)
-}
-
-// AccountProblem is a reason discovery found fewer accounts than it might
-// have: a CLI that is missing or failed, or a host whose login is not usable.
-// Message is written by Greenlight and never contains CLI output or tokens.
-type AccountProblem struct {
-	Provider ProviderKind `json:"provider"`
-	// Host is empty when the problem concerns the whole CLI.
-	Host    string             `json:"host"`
-	Kind    AccountProblemKind `json:"kind"`
-	Message string             `json:"message"`
-}
-
-// AccountDiscovery is the result of listing accounts: every usable account,
-// plus the problems that kept others from being listed.
-type AccountDiscovery struct {
-	Accounts []Account        `json:"accounts"`
-	Problems []AccountProblem `json:"problems"`
-}
-
 // RepoRef points at a repo through the account used to read it. It is what a
-// dashboard stores for each pinned repo, so it also carries config tags.
+// dashboard stores for each pinned repo, so it also carries config tags. It
+// names the account by provider, host and login only, never by the source
+// the login came from, so it survives switching how you log in.
 type RepoRef struct {
 	Provider ProviderKind `json:"provider" mapstructure:"provider" yaml:"provider"`
 	Host     string       `json:"host" mapstructure:"host" yaml:"host"`
 	// Account is the login of the account used to read the repo.
 	Account string `json:"account" mapstructure:"account" yaml:"account"`
-	// FullPath is "owner/name" on GitHub and the full project path on GitLab.
+	// FullPath is the repo's path on its server, with every namespace level:
+	// "owner/name", or "group/subgroup/name" on forges with nested groups.
 	FullPath string `json:"fullPath" mapstructure:"fullPath" yaml:"fullPath"`
 }
 
-// Key is the stable repo key used for repo settings in the config, for example
-// "github:github.com/owner/name". It is lower-cased because both forges treat
-// paths case-insensitively and Viper lower-cases map keys when reading.
+// Key is the stable repo key used for repo settings, for example
+// "github:github.com/owner/name". It is lower-cased because forges treat
+// paths case-insensitively.
 func (r RepoRef) Key() string {
 	return strings.ToLower(string(r.Provider) + ":" + r.Host + "/" + r.FullPath)
 }
 
+// AccountRef is the account used to read the repo, as the provider registry
+// needs it to hand out a token or a client.
+func (r RepoRef) AccountRef() Account {
+	return Account{Provider: r.Provider, Host: r.Host, Login: r.Account}
+}
+
 // PRRef identifies one pull request for a light, batched fetch such as
-// Provider.ViewedStates.
+// Client.ViewedStates.
 type PRRef struct {
 	Repo   RepoRef `json:"repo"`
 	Number int     `json:"number"`
@@ -84,9 +65,10 @@ type Stack struct {
 	// ID is stable across refreshes: the native stack id, or for an inferred
 	// stack the repo key plus the bottom pull request's number.
 	ID string `json:"id"`
-	// Native is true for GitHub's own stacks, false for inferred ones.
+	// Native is true for a stack the forge itself reports (see
+	// Capabilities.NativeStacks), false for one inferred from branch chains.
 	Native bool `json:"native"`
-	// Number is GitHub's stack number; zero for inferred stacks.
+	// Number is the forge's stack number; zero for inferred stacks.
 	Number     int    `json:"number"`
 	BaseBranch string `json:"baseBranch"`
 	Size       int    `json:"size"`
@@ -103,15 +85,17 @@ type ReviewItem struct {
 	PRs []PullRequest `json:"prs"`
 }
 
-// PullRequest is a GitHub pull request or a GitLab merge request, with every
-// fact the dashboards need, relative to the account that read it.
+// PullRequest is a change proposed for review (a GitHub pull request, a
+// GitLab merge request, or the equivalent on another forge), with every fact
+// the dashboards need, relative to the account that read it.
 //
 // Every person in it (Author, Reviewer.Login, Thread.LastCommentAuthor) is a
 // login (username), never a display name, because the core service compares
 // them, for example to detect that the author replied in a thread you started
 // and is now waiting for you.
 type PullRequest struct {
-	// ID is the provider's global id (GraphQL node id on GitHub, gid on GitLab).
+	// ID is the provider's global id for the pull request, for example a
+	// GraphQL node id.
 	ID     string `json:"id"`
 	Number int    `json:"number"`
 	Title  string `json:"title"`
@@ -125,11 +109,10 @@ type PullRequest struct {
 	HeadBranch string    `json:"headBranch"`
 	HeadSHA    string    `json:"headSha"`
 
-	// ReviewRequestedAt is when the account's review was last requested:
-	// the latest review-request event on GitHub, the reviewer data on GitLab.
-	// Nil when no review is requested. In "Reviewing" mode, how long a pull
-	// request has been waiting counts from ReviewRequestedAt and falls back to
-	// CreatedAt when it is nil.
+	// ReviewRequestedAt is when the account's review was last requested; nil
+	// when no review is requested or the forge does not say when. In
+	// "Reviewing" mode, how long a pull request has been waiting counts from
+	// ReviewRequestedAt and falls back to CreatedAt when it is nil.
 	ReviewRequestedAt *time.Time `json:"reviewRequestedAt"`
 	// LastReviewerActivityAt is, for "My PRs", the latest review, review
 	// comment or approval by anyone other than the author; nil if none yet.
@@ -143,16 +126,52 @@ type PullRequest struct {
 
 	Files []ChangedFile `json:"files"`
 	// LastReview is the account's own last review; nil if it never reviewed.
-	LastReview *LastReview `json:"lastReview"`
-	Reviewers  []Reviewer  `json:"reviewers"`
-	Threads    []Thread    `json:"threads"`
-	CI         CIStatus    `json:"ci"`
+	LastReview  *LastReview `json:"lastReview"`
+	Reviewers   []Reviewer  `json:"reviewers"`
+	Threads     []Thread    `json:"threads"`
+	CheckStatus CheckStatus `json:"checkStatus"`
 
-	Approvals       int        `json:"approvals"`
-	ApprovalsNeeded int        `json:"approvalsNeeded"`
-	Mergeable       MergeState `json:"mergeable"`
-	// BehindBy is the number of commits the head is behind the base branch.
-	BehindBy int `json:"behindBy"`
+	// Approvals counts the current approvals.
+	Approvals int `json:"approvals"`
+	// ApprovalRequirement is what the forge reports about the approvals the
+	// pull request needs. The core service may replace it with the repo's
+	// "Required approvals" setting.
+	ApprovalRequirement ApprovalRequirement `json:"approvalRequirement"`
+	MergeState          MergeState          `json:"mergeState"`
+	// CommitsBehind is the number of commits the head is behind the base
+	// branch; zero when the forge does not report it (see
+	// Capabilities.CommitsBehind).
+	CommitsBehind int `json:"commitsBehind"`
+}
+
+// ApprovalRequirement is what a forge reports about the approvals a pull
+// request needs. The zero value (an empty Kind) means the provider did not
+// say, and counts as no approval required.
+type ApprovalRequirement struct {
+	Kind ApprovalRequirementKind `json:"kind"`
+	// Required is the number of approvals needed, for ApprovalsCount only.
+	Required int `json:"required"`
+	// Met is the forge's own verdict on whether the requirement is met, for
+	// ApprovalsVerdict and ApprovalsCount. With a count, it decides whenever
+	// the repo follows the forge, because the forge knows rules the count does
+	// not show: GitLab's
+	// approvals_left == 0 also covers approval rules such as code owners, so
+	// two approvals of two required can still be not met.
+	Met bool `json:"met"`
+}
+
+// GeneratedPattern is one .gitattributes line that sets or clears
+// linguist-generated, which GitHub's Linguist (and GitLab, which follows it)
+// uses to collapse generated files in diffs. A provider fetches a repo's
+// .gitattributes and returns these, in file order.
+type GeneratedPattern struct {
+	// Pattern is the path pattern as written in .gitattributes, with
+	// .gitattributes (not .gitignore) semantics.
+	Pattern string `json:"pattern"`
+	// Generated is true for "linguist-generated" and
+	// "linguist-generated=true", false for "-linguist-generated",
+	// "!linguist-generated" and "linguist-generated=false".
+	Generated bool `json:"generated"`
 }
 
 // ChangedFile is one file in a pull request's diff.
@@ -160,8 +179,9 @@ type ChangedFile struct {
 	Path      string `json:"path"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
-	// Viewed is GitHub's "Viewed" tick, or on GitLab inferred from the file
-	// being unchanged since the version the account last reviewed.
+	// Viewed is the forge's per-file "Viewed" state, or inferred by the
+	// provider (see Capabilities.ViewedFiles), for example from the file being
+	// unchanged since the version the account last reviewed.
 	Viewed bool `json:"viewed"`
 }
 
@@ -187,11 +207,13 @@ type Reviewer struct {
 	LastActivityAt *time.Time `json:"lastActivityAt"`
 }
 
-// Thread is a resolvable review thread (a discussion on GitLab).
+// Thread is a review thread (called a discussion on some forges).
 type Thread struct {
-	ID       string `json:"id"`
-	URL      string `json:"url"`
-	Resolved bool   `json:"resolved"`
+	ID  string `json:"id"`
+	URL string `json:"url"`
+	// Resolved is always false on a forge without thread resolution (see
+	// Capabilities.ThreadResolution).
+	Resolved bool `json:"resolved"`
 	// StartedByMe is true when the account wrote the thread's first comment.
 	StartedByMe bool `json:"startedByMe"`
 	// LastCommentAuthor is the login (username) of the latest comment's author.
@@ -202,11 +224,13 @@ type Thread struct {
 	LastCommentByMe bool `json:"lastCommentByMe"`
 }
 
-// CIStatus summarises the checks or pipeline of the head commit.
-type CIStatus struct {
-	State CIState `json:"state"`
+// CheckStatus summarises the checks of the head commit (status checks, a
+// pipeline).
+type CheckStatus struct {
+	State CheckState `json:"state"`
 	// URL links to the checks page or pipeline.
 	URL string `json:"url"`
-	// FailingJobURL links to the first failing job when State is failing.
-	FailingJobURL string `json:"failingJobUrl"`
+	// FailingURL links to the first failing check or job when State is
+	// failing.
+	FailingURL string `json:"failingUrl"`
 }

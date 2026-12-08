@@ -15,14 +15,13 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		ReviewRequested: pr.ReviewRequested,
 		Assigned:        pr.Assigned,
 		LastReview:      pr.LastReview,
-		Approvals:       pr.Approvals,
-		ApprovalsNeeded: pr.ApprovalsNeeded,
+		Approval:        b.approvalStatus(pr),
 		MyOpenThreads:   []ThreadView{},
 	}
 	t := &r.Totals
 	for _, f := range pr.Files {
 		lines := f.Additions + f.Deletions
-		if b.matcher.Match(f.Path) {
+		if b.leftOut(f.Path) {
 			t.ExcludedFiles++
 			t.ExcludedLines += lines
 			continue
@@ -43,8 +42,10 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		r.LinesSinceReview = pr.LastReview.LinesChangedSince
 	}
 
+	// On a forge without thread resolution no thread is ever settled, so
+	// threads cannot await anyone and are left out.
 	for _, th := range pr.Threads {
-		if !th.StartedByMe || th.Resolved {
+		if !b.caps.ThreadResolution || !th.StartedByMe || th.Resolved {
 			continue
 		}
 		tv := threadView(th)

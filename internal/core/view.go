@@ -7,7 +7,9 @@ import (
 )
 
 // The view model is what the frontend renders. It is JSON-tagged in camelCase
-// and carries no provider-specific details beyond links.
+// and carries no provider-specific details beyond links and the capabilities of
+// each repo's server, which the frontend adapts to (for example by hiding
+// "commits behind" on a forge that does not report it).
 //
 // Times are absolute timestamps (time.Time, serialised as RFC 3339), never
 // durations. The frontend derives "waiting 3 h" from them and from the clock,
@@ -33,8 +35,8 @@ type DashboardView struct {
 	Items []ItemView `json:"items"`
 
 	// InvalidIgnoreGlobs lists the ignore globs that were skipped (invalid
-	// syntax or an unsupported "!" negation), with the reason, per repo key,
-	// so the settings UI can point at them. Repos without one are absent.
+	// syntax), with the reason, per repo key, so the settings UI can point at
+	// them. Repos without one are absent.
 	InvalidIgnoreGlobs map[string][]InvalidGlob `json:"invalidIgnoreGlobs"`
 }
 
@@ -65,7 +67,7 @@ type MyPRsHeader struct {
 	// WaitingOnReviewersCount counts pull requests where WaitingOnReviewers
 	// is true.
 	WaitingOnReviewersCount int `json:"waitingOnReviewersCount"`
-	// ReadyCount counts pull requests whose four checks all pass, including
+	// ReadyCount counts pull requests whose checks all pass, including
 	// those still blocked by an open pull request below them in a stack.
 	ReadyCount int `json:"readyCount"`
 	PRCount    int `json:"prCount"`
@@ -78,6 +80,8 @@ type RepoView struct {
 	Provider domain.ProviderKind `json:"provider"`
 	Host     string              `json:"host"`
 	FullPath string              `json:"fullPath"`
+	// Capabilities are what the repo's server can report.
+	Capabilities domain.Capabilities `json:"capabilities"`
 }
 
 // StackView describes a stack of pull requests.
@@ -138,7 +142,7 @@ type PRView struct {
 	// reviewer activity (falling back to CreatedAt).
 	WaitingSince time.Time `json:"waitingSince"`
 
-	CI domain.CIStatus `json:"ci"`
+	CheckStatus domain.CheckStatus `json:"checkStatus"`
 
 	// Review is set in "Reviewing" mode, Mine in "My PRs" mode (nil for a
 	// dimmed pull request).
@@ -178,11 +182,9 @@ type PRReview struct {
 	Totals          ReviewTotals `json:"totals"`
 	ReviewRequested bool         `json:"reviewRequested"`
 	Assigned        bool         `json:"assigned"`
-	// Approvals and ApprovalsNeeded are the provider's raw numbers, shown as
-	// they are. "My PRs" mode has no such fields: there the approvals check in
-	// PRMine.Checks is authoritative (it expects at least one approval).
-	Approvals       int `json:"approvals"`
-	ApprovalsNeeded int `json:"approvalsNeeded"`
+	// Approval is the approvals against the effective requirement, the same
+	// as in "My PRs" mode.
+	Approval ApprovalStatus `json:"approval"`
 	// LastReview is your last review (time, reviewed commit, "changes since"
 	// link, lines changed since); nil if you never reviewed.
 	LastReview *domain.LastReview `json:"lastReview"`
@@ -208,7 +210,7 @@ type ThreadView struct {
 	AuthorReplied bool `json:"authorReplied"`
 }
 
-// ReadinessCheckKind names one of the four merge-readiness checks.
+// ReadinessCheckKind names one of the merge-readiness checks.
 type ReadinessCheckKind string
 
 const (
@@ -223,8 +225,10 @@ type ReadinessCheck struct {
 	Kind   ReadinessCheckKind `json:"kind"`
 	Passed bool               `json:"passed"`
 	// Done and Total are the numbers behind the check: approvals given of
-	// those required, threads resolved of all threads; for CI and conflicts
-	// 1 of 1 when the check passes and 0 of 1 when it does not.
+	// those required (Total is 0 when none are required or the forge only
+	// gives a verdict; PRMine.Approval says which), threads resolved of all
+	// threads; for CI and conflicts 1 of 1 when the check passes and 0 of 1
+	// when it does not.
 	Done  int `json:"done"`
 	Total int `json:"total"`
 	// Ratio is the check's share of done, from 0 to 1.
@@ -243,19 +247,21 @@ const (
 
 // PRMine is the "My PRs" mode figures of one of your pull requests.
 type PRMine struct {
-	// Readiness is the mean of the four checks' ratios, from 0 to 1.
+	// Readiness is the mean of the checks' ratios, from 0 to 1.
 	Readiness float64 `json:"readiness"`
-	// Ready is true when all four checks pass.
+	// Ready is true when all checks pass.
 	Ready bool `json:"ready"`
-	// Checks lists approvals, threads, CI and conflicts, in that order. They
-	// are the one source of truth for readiness: the approvals check carries
-	// the approvals given (Done) and required (Total), where a repo that
-	// requires none still expects one.
+	// Checks lists approvals, threads, CI and conflicts, in that order. The
+	// threads check is left out when the forge cannot resolve threads
+	// (Capabilities.ThreadResolution). They are the one source of truth for
+	// readiness; Approval explains the approvals check.
 	Checks []ReadinessCheck `json:"checks"`
+	// Approval is the approvals against the effective requirement.
+	Approval ApprovalStatus `json:"approval"`
 	// BlockedByBelow is true for a pull request in a stack whose own checks
 	// all pass but whose base pull request (the one below) is still open.
 	BlockedByBelow bool `json:"blockedByBelow"`
-	// ReadyToMerge is true when all four checks pass and the pull request is
+	// ReadyToMerge is true when all checks pass and the pull request is
 	// not blocked by one below, so it can be merged now.
 	ReadyToMerge bool `json:"readyToMerge"`
 
@@ -272,8 +278,28 @@ type PRMine struct {
 	// ThreadsAwaitingMe are the unresolved threads whose last comment is by
 	// someone else.
 	ThreadsAwaitingMe []ThreadView      `json:"threadsAwaitingMe"`
-	Mergeable         domain.MergeState `json:"mergeable"`
+	MergeState        domain.MergeState `json:"mergeState"`
 	CommitsBehind     int               `json:"commitsBehind"`
+}
+
+// ApprovalStatus is a pull request's approvals against the requirement that
+// applies to it: the repo's "Required approvals" setting when it is a fixed
+// number, otherwise what the forge reports.
+type ApprovalStatus struct {
+	// Given is the number of current approvals.
+	Given int `json:"given"`
+	// Requirement is the effective requirement. A fixed setting of zero is
+	// ApprovalsNotRequired, a fixed number above zero is ApprovalsCount, and
+	// a forge that reported nothing counts as ApprovalsNotRequired.
+	Requirement domain.ApprovalRequirement `json:"requirement"`
+	// FromSetting is true when the repo's setting replaced the forge's
+	// requirement.
+	FromSetting bool `json:"fromSetting"`
+	// Met is true when the requirement is met, not counting change requests.
+	Met bool `json:"met"`
+	// ChangesRequested is true when a reviewer requested changes, which
+	// fails the approvals check even when Met is true.
+	ChangesRequested bool `json:"changesRequested"`
 }
 
 // ItemReadiness is the combined "My PRs" state of an item's non-dimmed pull

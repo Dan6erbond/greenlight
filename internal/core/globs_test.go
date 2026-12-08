@@ -23,8 +23,11 @@ func TestIgnoreMatcher(t *testing.T) {
 		{"star name does not match other extensions", "*.snap", "src/a.snapshot", false},
 		{"question mark matches one character", "file?.txt", "deep/file1.txt", true},
 		{"question mark needs exactly one character", "file?.txt", "deep/file12.txt", false},
-		{"braces match alternatives", "*.{min.js,min.css}", "static/app.min.css", true},
-		{"braces do not match other names", "*.{min.js,min.css}", "static/app.js", false},
+		{"braces are not alternatives, as in git", "*.{min.js,min.css}", "static/app.min.css", false},
+		{"braces match only themselves", "*.{min.js,min.css}", "static/app.{min.js,min.css}", true},
+		{"character class matches one of its characters", "*.[jt]s", "src/a.ts", true},
+		{"character class does not match others", "*.[jt]s", "src/a.rs", false},
+		{"character class escapes a star", "a[*].txt", "a*.txt", true},
 		{"name matches a directory and its content", "node_modules", "pkg/node_modules/x/index.js", true},
 		{"trailing double star matches at root", "dist/**", "dist/app.js", true},
 		{"trailing double star is anchored, like gitignore", "dist/**", "packages/web/dist/app.js", false},
@@ -75,17 +78,16 @@ func TestIgnoreMatcher(t *testing.T) {
 }
 
 func TestIgnoreMatcherInvalidAndComments(t *testing.T) {
-	m := NewIgnoreMatcher([]string{"[unclosed", "# a comment", "  ", "*.lock", "!keep.lock", "/"})
+	m := NewIgnoreMatcher([]string{"[unclosed", "# a comment", "  ", "*.lock", "src/x[/y", "/", "!", "!//"})
 	want := []InvalidGlob{
 		{Glob: "[unclosed", Reason: ReasonInvalidSyntax},
-		{Glob: "!keep.lock", Reason: ReasonNegationUnsupported},
-		{Glob: "/", Reason: ReasonInvalidSyntax},
+		{Glob: "src/x[/y", Reason: ReasonInvalidSyntax},
+		{Glob: "/", Reason: ReasonEmptyPattern},
+		{Glob: "!", Reason: ReasonEmptyPattern},
+		{Glob: "!//", Reason: ReasonEmptyPattern},
 	}
 	if got := m.Invalid(); !slices.Equal(got, want) {
 		t.Errorf("Invalid() = %v", got)
-	}
-	if !m.Match("x/keep.lock") {
-		t.Error("a negation must not un-ignore anything")
 	}
 	if got := NewIgnoreMatcher(nil).Invalid(); got == nil || len(got) != 0 {
 		t.Errorf("Invalid() without invalid globs = %#v, want an empty list", got)
@@ -99,6 +101,38 @@ func TestIgnoreMatcherInvalidAndComments(t *testing.T) {
 	var nilMatcher *IgnoreMatcher
 	if nilMatcher.Match("a") {
 		t.Error("nil matcher must match nothing")
+	}
+}
+
+// TestIgnoreMatcherNegation checks .gitignore's "!": the last matching
+// pattern wins, so a later negation un-ignores and a later pattern ignores
+// again.
+func TestIgnoreMatcherNegation(t *testing.T) {
+	tests := []struct {
+		name  string
+		globs []string
+		path  string
+		match bool
+	}{
+		{"negation un-ignores a name", []string{"*.lock", "!keep.lock"}, "x/keep.lock", false},
+		{"negation leaves other matches ignored", []string{"*.lock", "!keep.lock"}, "x/other.lock", true},
+		{"a later pattern ignores again", []string{"*.lock", "!keep.lock", "x/keep.lock"}, "x/keep.lock", true},
+		{"a negation before the pattern has no effect", []string{"!keep.lock", "*.lock"}, "keep.lock", true},
+		{"anchored negation inside an ignored directory content", []string{"gen/**", "!gen/keep.go"}, "gen/keep.go", false},
+		{"anchored negation leaves the rest of the directory", []string{"gen/**", "!gen/keep.go"}, "gen/other.go", true},
+		{"negated directory content pattern", []string{"*.go", "!src/**"}, "src/a/b.go", false},
+		{"negation alone ignores nothing", []string{"!*.go"}, "a.go", false},
+		// Git never looks inside an excluded directory, so it cannot
+		// re-include a file there; Greenlight matches each file's full path,
+		// so the negation works.
+		{"negation re-includes a file inside an ignored directory", []string{`gen\`, `!gen\keep.go`}, "gen/keep.go", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NewIgnoreMatcher(tt.globs).Match(tt.path); got != tt.match {
+				t.Errorf("globs %q, path %q: got %v, want %v", tt.globs, tt.path, got, tt.match)
+			}
+		})
 	}
 }
 
@@ -150,12 +184,72 @@ func BenchmarkIgnoreMatcherDefaults(b *testing.B) {
 
 func TestMergeIgnoreGlobs(t *testing.T) {
 	got := MergeIgnoreGlobs(
-		[]string{"*.snap", "go.sum"},
-		[]string{" go.sum ", "fixtures/**", ""},
-		[]string{"*.snap", "api/gen/**"},
+		[]string{"*.snap", "go.sum", "api/gen/**"},
+		[]string{" go.sum ", "fixtures/**", "", "*.snap"},
 	)
-	want := []string{"*.snap", "go.sum", "fixtures/**", "api/gen/**"}
+	// A duplicate keeps its last position.
+	want := []string{"api/gen/**", "go.sum", "fixtures/**", "*.snap"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Merging must not change what the full list would match: a repo's negation
+// of a default is kept after it, and a later repo copy of a negated pattern
+// ignores again.
+func TestMergeIgnoreGlobsKeepsNegationOrder(t *testing.T) {
+	defaults := []string{"*.snap", "!keep.snap"}
+	repo := []string{"!other.snap", "*.snap"}
+	full := NewIgnoreMatcher(slices.Concat(defaults, repo))
+	merged := NewIgnoreMatcher(MergeIgnoreGlobs(defaults, repo))
+	for _, p := range []string{"keep.snap", "other.snap", "a.snap"} {
+		if full.Match(p) != merged.Match(p) {
+			t.Errorf("%q: full list %v, merged %v", p, full.Match(p), merged.Match(p))
+		}
+	}
+	if !merged.Match("keep.snap") {
+		t.Error("the later *.snap must ignore keep.snap again")
+	}
+}
+
+// TestGlobEdgeCases documents how go-git's matcher treats the parts of git's
+// glob syntax it reads differently. Greenlight accepts these limitations
+// rather than rewriting the globs; the cases pin the behaviour so a go-git
+// upgrade that changes it shows up here.
+func TestGlobEdgeCases(t *testing.T) {
+	tests := []struct {
+		name  string
+		glob  string
+		path  string
+		match bool
+	}{
+		// Git reads a "**" inside a segment as "*"; go-git never matches it.
+		{"a double star inside a segment matches nothing", "src/**.ts", "src/a.ts", false},
+		{"a double star inside a segment matches nothing deeper either", "src/**.ts", "src/x/a.ts", false},
+		{"a leading double star before a name matches at any depth", "**.min.js", "web/app.min.js", true},
+		{"a whole-segment double star spans directories", "src/**/a.ts", "src/x/y/a.ts", true},
+		// Git reads "[!j]" as "not j"; go-git reads "!" as a literal.
+		{"an exclamation mark in a class is literal", "*.[!j]s", "a.!s", true},
+		{"an exclamation mark class matches its other characters", "*.[!j]s", "a.js", true},
+		{"an exclamation mark class does not negate", "*.[!j]s", "a.ts", false},
+		{"a caret negates a class", "*.[^j]s", "a.ts", true},
+		{"a caret class excludes its characters", "*.[^j]s", "a.js", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewIgnoreMatcher([]string{tt.glob})
+			if bad := m.Invalid(); len(bad) > 0 {
+				t.Fatalf("glob %q reported invalid: %v", tt.glob, bad)
+			}
+			if got := m.Match(tt.path); got != tt.match {
+				t.Errorf("glob %q, path %q: got %v, want %v", tt.glob, tt.path, got, tt.match)
+			}
+		})
+	}
+
+	// A closing bracket as the first character of a class is not supported,
+	// and the glob is reported instead of silently matching nothing.
+	if bad := NewIgnoreMatcher([]string{"[]a].txt"}).Invalid(); len(bad) != 1 || bad[0].Reason != ReasonInvalidSyntax {
+		t.Errorf("Invalid() = %v; want []a].txt reported as invalid syntax", bad)
 	}
 }

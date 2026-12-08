@@ -17,6 +17,16 @@ var (
 	testRepo = domain.RepoRef{Provider: domain.ProviderGitHub, Host: "github.com", Account: viewer, FullPath: "acme/app"}
 )
 
+// allCaps is a forge that reports everything.
+var allCaps = domain.Capabilities{
+	ViewedFiles:      domain.ViewedFilesNative,
+	NativeStacks:     true,
+	ApprovalCount:    true,
+	ApprovalVerdict:  true,
+	ThreadResolution: true,
+	CommitsBehind:    true,
+}
+
 func at(hours int) time.Time { return t0.Add(time.Duration(hours) * time.Hour) }
 
 func atPtr(hours int) *time.Time { t := at(hours); return &t }
@@ -25,15 +35,17 @@ type prOpt func(*domain.PullRequest)
 
 func newPR(number int, opts ...prOpt) domain.PullRequest {
 	pr := domain.PullRequest{
-		ID:        fmt.Sprintf("PR_%d", number),
-		Number:    number,
-		Title:     fmt.Sprintf("Pull request %d", number),
-		URL:       fmt.Sprintf("https://github.com/acme/app/pull/%d", number),
-		Author:    "alice",
-		CreatedAt: at(0),
-		UpdatedAt: at(0),
-		CI:        domain.CIStatus{State: domain.CIPassing},
-		Mergeable: domain.MergeClean,
+		ID:          fmt.Sprintf("PR_%d", number),
+		Number:      number,
+		Title:       fmt.Sprintf("Pull request %d", number),
+		URL:         fmt.Sprintf("https://github.com/acme/app/pull/%d", number),
+		Author:      "alice",
+		CreatedAt:   at(0),
+		UpdatedAt:   at(0),
+		CheckStatus: domain.CheckStatus{State: domain.ChecksPassing},
+		MergeState:  domain.MergeClean,
+		// The tests' repo requires one approval unless a test says otherwise.
+		ApprovalRequirement: domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: 1},
 	}
 	for _, o := range opts {
 		o(&pr)
@@ -80,13 +92,30 @@ func reviewer(login string, state domain.ReviewerState) prOpt {
 	}
 }
 
+// approvals sets the approvals given and the forge's required count, with
+// the forge's verdict following the count; a required count of zero means
+// the forge requires none.
 func approvals(got, needed int) prOpt {
-	return func(p *domain.PullRequest) { p.Approvals, p.ApprovalsNeeded = got, needed }
+	return func(p *domain.PullRequest) {
+		p.Approvals = got
+		p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: needed, Met: got >= needed}
+		if needed == 0 {
+			p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsNotRequired}
+		}
+	}
 }
 
-func ci(s domain.CIState) prOpt { return func(p *domain.PullRequest) { p.CI.State = s } }
+// verdict sets the approvals given and a forge verdict without a count.
+func verdict(got int, met bool) prOpt {
+	return func(p *domain.PullRequest) {
+		p.Approvals = got
+		p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsVerdict, Met: met}
+	}
+}
 
-func mergeable(s domain.MergeState) prOpt { return func(p *domain.PullRequest) { p.Mergeable = s } }
+func ci(s domain.CheckState) prOpt { return func(p *domain.PullRequest) { p.CheckStatus.State = s } }
+
+func mergeable(s domain.MergeState) prOpt { return func(p *domain.PullRequest) { p.MergeState = s } }
 
 func single(pr domain.PullRequest) domain.ReviewItem {
 	return domain.ReviewItem{Repo: testRepo, PRs: []domain.PullRequest{pr}}
@@ -102,7 +131,7 @@ func input(mode domain.DashboardMode, items ...domain.ReviewItem) DashboardInput
 		Filter:      domain.FilterAllOpen,
 		ReadingPace: 300,
 		Now:         now,
-		Repos:       []RepoInput{{Repo: testRepo, Viewer: viewer, Items: items}},
+		Repos:       []RepoInput{{Repo: testRepo, Viewer: viewer, Items: items, Capabilities: allCaps}},
 	}
 }
 

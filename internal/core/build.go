@@ -55,10 +55,24 @@ type RepoInput struct {
 	// review" and "mine" are relative to it.
 	Viewer string
 	Items  []domain.ReviewItem
-	// IgnoreGlobs are the repo's effective ignore globs, for example built by
-	// MergeIgnoreGlobs from the app defaults, the repo settings and the repo's
-	// linguist-generated paths.
+	// IgnoreGlobs are the repo's effective ignore globs, built by
+	// MergeIgnoreGlobs from the app defaults and the repo settings.
 	IgnoreGlobs []string
+	// Generated are the linguist-generated lines of the repo's
+	// .gitattributes, in file order, as the provider returned them. A file
+	// is left out of the counts when IgnoreGlobs match it or these lines say
+	// it is generated (see GeneratedMatcher).
+	Generated []domain.GeneratedPattern
+	// Capabilities are what the repo's server can report
+	// (domain.Server.Capabilities). They are passed on to the view, and on a
+	// server without thread resolution the core service ignores threads
+	// altogether: no threads check, no threads awaiting anyone, no author
+	// replies.
+	Capabilities domain.Capabilities
+	// RequiredApprovals is the repo's "Required approvals" setting: nil
+	// follows the forge (each pull request's ApprovalRequirement), a number
+	// (zero included) replaces it for every pull request of the repo.
+	RequiredApprovals *int
 }
 
 // BuildDashboard computes the dashboard view for in.
@@ -100,7 +114,10 @@ func BuildDashboard(in DashboardInput) DashboardView {
 			showDrafts: in.ShowDrafts,
 			excluded:   excluded,
 			viewer:     repo.Viewer,
-			matcher:    matcher,
+			ignore:     matcher,
+			generated:  NewGeneratedMatcher(repo.Generated),
+			caps:       repo.Capabilities,
+			required:   repo.RequiredApprovals,
 		}
 		for _, item := range repo.Items {
 			if item.Stack == nil && len(item.PRs) > 0 && inStack[prKey(repo.Repo, item.PRs[0].Number)] {
@@ -166,7 +183,16 @@ type itemBuilder struct {
 	showDrafts bool
 	excluded   map[string]bool
 	viewer     string
-	matcher    *IgnoreMatcher
+	ignore     *IgnoreMatcher
+	generated  *GeneratedMatcher
+	caps       domain.Capabilities
+	required   *int
+}
+
+// leftOut reports whether a changed file is left out of the counts: the
+// ignore globs match it, or the repo's .gitattributes marks it generated.
+func (b itemBuilder) leftOut(path string) bool {
+	return b.ignore.Match(path) || b.generated.Match(path)
 }
 
 // build turns one review item into its view. It returns false when no pull
@@ -176,7 +202,7 @@ func (b itemBuilder) build(repo domain.RepoRef, item domain.ReviewItem) (ItemVie
 		return ItemView{}, false
 	}
 	iv := ItemView{
-		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath},
+		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath, Capabilities: b.caps},
 		PRs:  make([]PRView, 0, len(item.PRs)),
 	}
 	if item.Stack != nil {
@@ -258,17 +284,17 @@ func (b itemBuilder) authoredByViewer(pr domain.PullRequest) bool {
 
 func basePRView(pr domain.PullRequest) PRView {
 	return PRView{
-		ID:         pr.ID,
-		Number:     pr.Number,
-		Title:      pr.Title,
-		URL:        pr.URL,
-		Author:     pr.Author,
-		Draft:      pr.Draft,
-		CreatedAt:  pr.CreatedAt,
-		UpdatedAt:  pr.UpdatedAt,
-		BaseBranch: pr.BaseBranch,
-		HeadBranch: pr.HeadBranch,
-		CI:         pr.CI,
+		ID:          pr.ID,
+		Number:      pr.Number,
+		Title:       pr.Title,
+		URL:         pr.URL,
+		Author:      pr.Author,
+		Draft:       pr.Draft,
+		CreatedAt:   pr.CreatedAt,
+		UpdatedAt:   pr.UpdatedAt,
+		BaseBranch:  pr.BaseBranch,
+		HeadBranch:  pr.HeadBranch,
+		CheckStatus: pr.CheckStatus,
 	}
 }
 
