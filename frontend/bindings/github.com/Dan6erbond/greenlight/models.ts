@@ -3,43 +3,64 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as config$0 from "./internal/config/models.js";
+import * as store$0 from "./internal/store/models.js";
 
 /**
- * ConfigInfo is the config plus where it lives.
+ * FileResult is the outcome of an export or import through a file dialog.
  */
-export interface ConfigInfo {
-    "config": config$0.Config;
+export interface FileResult {
+    /**
+     * Cancelled is true when the user closed the dialog without choosing a
+     * file; nothing was written or changed then.
+     */
+    "cancelled": boolean;
 
     /**
-     * Path is the config.yaml in use.
+     * Path is the file written or read.
      */
     "path": string;
-
-    /**
-     * CachePath is cache.path resolved to an absolute path.
-     */
-    "cachePath": string;
 }
 
 /**
- * RestoreResult is the config after restoring the shipped ignore globs.
+ * ImportResult is the outcome of an import.
  */
-export interface RestoreResult {
-    "config": config$0.Config;
+export interface ImportResult {
+    /**
+     * Cancelled is true when the user closed the dialog without choosing a
+     * file; nothing was written or changed then.
+     */
+    "cancelled": boolean;
 
     /**
-     * Path is the config.yaml in use.
+     * Path is the file written or read.
      */
     "path": string;
 
     /**
-     * CachePath is cache.path resolved to an absolute path.
+     * Settings are the settings as stored after the import; empty when
+     * cancelled.
      */
-    "cachePath": string;
+    "settings": store$0.Snapshot;
+}
+
+/**
+ * RestoreResult is the app settings after restoring the shipped ignore globs.
+ */
+export interface RestoreResult {
+    "settings": store$0.AppSettings;
 
     /**
      * Added is how many shipped globs were missing and have been added.
      */
     "added": number;
+}
+
+/**
+ * StorageInfo says where the settings live.
+ */
+export interface StorageInfo {
+    /**
+     * DatabasePath is the greenlight.db in use.
+     */
+    "databasePath": string;
 }

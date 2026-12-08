@@ -20,7 +20,7 @@ func main() {
 		Description: "Pull request review progress across GitHub and GitLab",
 		Services: []application.Service{
 			application.NewService(NewAccountService()),
-			application.NewService(NewConfigService()),
+			application.NewService(NewSettingsService()),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

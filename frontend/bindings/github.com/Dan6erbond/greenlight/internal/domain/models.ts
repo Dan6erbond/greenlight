@@ -121,20 +121,26 @@ export enum ProviderKind {
 };
 
 /**
- * RepoRef points at a repo through the account used to read it. It is what a
- * dashboard stores for each pinned repo, so it also carries config tags.
+ * Sort is the order of a dashboard's items.
  */
-export interface RepoRef {
-    "provider": ProviderKind;
-    "host": string;
+export enum Sort {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
 
     /**
-     * Account is the login of the account used to read the repo.
+     * Reviewing default: author replies and re-reviews first, then least left
      */
-    "account": string;
+    SortQuickWins = "quick_wins",
 
     /**
-     * FullPath is "owner/name" on GitHub and the full project path on GitLab.
+     * Reviewing alternative
      */
-    "fullPath": string;
-}
+    SortWaitingLongest = "waiting_longest",
+
+    /**
+     * My PRs default
+     */
+    SortNeedsMyAction = "needs_my_action",
+};
