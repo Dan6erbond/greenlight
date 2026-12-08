@@ -24,6 +24,13 @@ On first run, Greenlight writes its shipped default ignore globs into `config.ya
 ### Rate limits shape the data layer
 GitHub's GraphQL budget is 5,000 points per hour, and its secondary limits punish bursts of concurrent requests. Greenlight therefore renders from a local cache, detects changes cheaply before fetching details, fetches details in bulk, and refreshes in the background only while its window is visible. The details are in "API usage and caching".
 
+### Decisions made while building the core service
+These still need your confirmation:
+- **Pull requests in a stack that don't match the filter are dimmed, not hidden.** Hiding the middle of a stack would make the chain look broken. Dimmed pull requests count toward no totals, header numbers or sort keys.
+- **At least one approval is required in "My PRs" mode, even when the repo requires none.** GitHub only shows the required count to repo admins, so providers often report zero. Without this rule, every pull request would count as approved and never as "waiting on reviewers". A reviewer who requested changes fails the approvals check.
+- **Ready-to-merge pull requests sort right after the ones that need your action**, before those waiting on others.
+- **New "My PRs" dashboards show drafts by default**, because your own drafts are your work in progress. "Reviewing" dashboards hide them by default.
+
 ## Agreed design
 
 <details open>

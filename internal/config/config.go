@@ -31,6 +31,12 @@ const (
 // DefaultIgnoreGlobs are the shipped ignore globs: files that inflate review
 // counts without needing a human read. They are seeded into a new config and
 // merged back by "restore shipped defaults".
+//
+// They use the .gitignore-style rules of core.IgnoreMatcher: a name without a
+// slash matches at any depth, and a trailing "/" means a directory, so
+// "dist/" ignores every dist directory in the repo, nested ones included.
+// "dist/**" would instead be anchored at the repo root, because it contains a
+// slash.
 var DefaultIgnoreGlobs = []string{
 	// Lockfiles.
 	"package-lock.json",
@@ -59,12 +65,12 @@ var DefaultIgnoreGlobs = []string{
 	"*.min.js",
 	"*.min.css",
 	"*.map",
-	"dist/**",
-	"build/**",
-	"vendor/**",
+	"dist/",
+	"build/",
+	"vendor/",
 	// Snapshots and generated code.
 	"*.snap",
-	"__snapshots__/**",
+	"__snapshots__/",
 	"*.gen.go",
 	"*.pb.go",
 	"*_pb2.py",
@@ -72,8 +78,8 @@ var DefaultIgnoreGlobs = []string{
 	"*.generated.*",
 	"*.g.dart",
 	"*.freezed.dart",
-	"__generated__/**",
-	"generated/**",
+	"__generated__/",
+	"generated/",
 	"*.designer.cs",
 }
 

@@ -3,6 +3,7 @@ module github.com/Dan6erbond/greenlight
 go 1.26.0
 
 require (
+	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v2 v2.17.1
 	go.yaml.in/yaml/v3 v3.0.6

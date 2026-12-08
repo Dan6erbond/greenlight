@@ -1,0 +1,141 @@
+package core
+
+import (
+	"math"
+	"slices"
+	"time"
+
+	"github.com/Dan6erbond/greenlight/internal/domain"
+)
+
+// reviewFigures computes the "Reviewing" figures of one pull request and the
+// time it has been waiting for your review.
+func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time) {
+	r := &PRReview{
+		ReviewRequested: pr.ReviewRequested,
+		Assigned:        pr.Assigned,
+		LastReview:      pr.LastReview,
+		Approvals:       pr.Approvals,
+		ApprovalsNeeded: pr.ApprovalsNeeded,
+		MyOpenThreads:   []ThreadView{},
+	}
+	t := &r.Totals
+	for _, f := range pr.Files {
+		lines := f.Additions + f.Deletions
+		if b.matcher.Match(f.Path) {
+			t.ExcludedFiles++
+			t.ExcludedLines += lines
+			continue
+		}
+		t.Files++
+		t.Additions += f.Additions
+		t.Deletions += f.Deletions
+		if f.Viewed {
+			t.ViewedFiles++
+			t.ViewedLines += lines
+		}
+	}
+	t.Lines = t.Additions + t.Deletions
+	finishTotals(t)
+
+	if pr.LastReview != nil && pr.LastReview.LinesChangedSince > 0 {
+		t.ReReview = true
+		r.LinesSinceReview = pr.LastReview.LinesChangedSince
+	}
+
+	for _, th := range pr.Threads {
+		if !th.StartedByMe || th.Resolved {
+			continue
+		}
+		tv := threadView(th)
+		tv.AuthorReplied = !th.LastCommentByMe && sameLogin(th.LastCommentAuthor, pr.Author)
+		if tv.AuthorReplied {
+			r.AuthorRepliedThreads++
+		}
+		r.MyOpenThreads = append(r.MyOpenThreads, tv)
+	}
+	slices.SortStableFunc(r.MyOpenThreads, func(a, b ThreadView) int {
+		return a.LastCommentAt.Compare(b.LastCommentAt)
+	})
+	t.AuthorReplied = r.AuthorRepliedThreads > 0
+
+	waiting := pr.CreatedAt
+	if pr.ReviewRequestedAt != nil {
+		waiting = *pr.ReviewRequestedAt
+	}
+	return r, waiting
+}
+
+// finishTotals derives the remaining counts and the progress ratios.
+func finishTotals(t *ReviewTotals) {
+	t.RemainingFiles = t.Files - t.ViewedFiles
+	t.RemainingLines = t.Lines - t.ViewedLines
+	t.LinesProgress = ratio(t.ViewedLines, t.Lines)
+	t.FilesProgress = ratio(t.ViewedFiles, t.Files)
+}
+
+// addTotals adds src's counts and flags to dst; the caller finishes dst.
+func addTotals(dst *ReviewTotals, src ReviewTotals) {
+	dst.Files += src.Files
+	dst.ViewedFiles += src.ViewedFiles
+	dst.Additions += src.Additions
+	dst.Deletions += src.Deletions
+	dst.Lines += src.Lines
+	dst.ViewedLines += src.ViewedLines
+	dst.ExcludedFiles += src.ExcludedFiles
+	dst.ExcludedLines += src.ExcludedLines
+	dst.AuthorReplied = dst.AuthorReplied || src.AuthorReplied
+	dst.ReReview = dst.ReReview || src.ReReview
+}
+
+// sumReview adds up the non-dimmed pull requests of an item.
+func sumReview(prs []PRView) *ReviewTotals {
+	sum := &ReviewTotals{}
+	for _, pv := range prs {
+		if pv.Dimmed || pv.Review == nil {
+			continue
+		}
+		addTotals(sum, pv.Review.Totals)
+	}
+	finishTotals(sum)
+	return sum
+}
+
+func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
+	if pace <= 0 {
+		pace = DefaultReadingPace
+	}
+	h := &ReviewingHeader{ReadingPace: pace}
+	for _, iv := range items {
+		h.RemainingLines += iv.Review.RemainingLines
+		h.RemainingFiles += iv.Review.RemainingFiles
+		for _, pv := range iv.PRs {
+			if pv.Dimmed {
+				continue
+			}
+			h.PRCount++
+			if pv.Review.Totals.AuthorReplied {
+				h.AuthorRepliedCount++
+			}
+			if pv.Review.Totals.ReReview {
+				h.ReReviewCount++
+			}
+		}
+	}
+	h.EstimateMinutes = EstimateMinutes(h.RemainingLines, pace)
+	return h
+}
+
+// EstimateMinutes is the reading time for lines at pace lines per hour,
+// rounded up to the next whole minute, so any remaining line shows at least
+// one minute. A pace that is not positive uses
+// DefaultReadingPace.
+func EstimateMinutes(lines, pace int) int {
+	if pace <= 0 {
+		pace = DefaultReadingPace
+	}
+	if lines <= 0 {
+		return 0
+	}
+	return int(math.Ceil(float64(lines) * 60 / float64(pace)))
+}
