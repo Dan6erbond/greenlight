@@ -1,0 +1,13 @@
+# sqlc turns the SQL in internal/store/queries into typed Go code in
+# internal/store/db. Run `go tool sqlc generate` from the repo root after
+# changing a query or a migration, and commit the generated code.
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/store/migrations
+    queries: internal/store/queries
+    gen:
+      go:
+        package: db
+        out: internal/store/db
+        emit_empty_slices: true

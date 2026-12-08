@@ -1,6 +1,6 @@
 //go:build windows
 
-package config
+package fsutil
 
 import (
 	"errors"
@@ -21,9 +21,10 @@ const (
 	renamePause    = 50 * time.Millisecond
 )
 
-// renameWithRetry retries the rename a few times with a short pause when the
-// target is briefly locked, and gives up with the last error otherwise.
-func renameWithRetry(from, to string) error {
+// RenameWithRetry renames from to to, replacing to. When the target is
+// briefly locked it retries a few times with a short pause, and gives up with
+// the last error otherwise.
+func RenameWithRetry(from, to string) error {
 	var err error
 	for attempt := range renameAttempts {
 		if attempt > 0 {

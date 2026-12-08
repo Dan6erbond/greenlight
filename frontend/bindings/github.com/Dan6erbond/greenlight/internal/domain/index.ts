@@ -5,12 +5,12 @@ export {
     AccountProblemKind,
     DashboardMode,
     Filter,
-    ProviderKind
+    ProviderKind,
+    Sort
 } from "./models.js";
 
 export type {
     Account,
     AccountDiscovery,
-    AccountProblem,
-    RepoRef
+    AccountProblem
 } from "./models.js";

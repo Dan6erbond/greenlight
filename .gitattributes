@@ -8,4 +8,5 @@
 # Generated files: collapsed in diffs on GitHub and GitLab
 frontend/src/routeTree.gen.ts linguist-generated
 frontend/bindings/** linguist-generated
+internal/store/db/** linguist-generated
 frontend/pnpm-lock.yaml linguist-generated
