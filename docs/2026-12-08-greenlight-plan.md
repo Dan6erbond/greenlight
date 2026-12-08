@@ -2,9 +2,9 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the foundation, the core service and the move to Wails v3 are committed. The app runs on Wails v3.1.0 and lists the accounts found through `gh` and `glab`. The SQLite storage and the provider and server model are being built in parallel.
+**State**: the foundation, the core service, the move to Wails v3, the SQLite settings storage and the provider and server model are reviewed, fixed and merged into `main`. Tests, the TypeScript check and `wails3 build` pass on the merged tree. The build is paused at 14% weekly usage because the 5-hour limit was at 84%.
 
-**Next**: review and commit those two batches, then the cache and sync layer, the GitHub and GitLab providers, and the frontend with the sidebar shell and command palette.
+**Next**: show the app in a dev session; then the cache and sync layer, the GitHub and GitLab clients, wiring the stored provider switches into discovery, and the frontend with the sidebar shell and command palette.
 
 **Needs you**: nothing right now.
 
@@ -215,15 +215,31 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 SQLite storage for settings
-**Status**: in progress
-**Scope**: the database in the app data folder with goose migrations and sqlc queries; tables for providers and servers, dashboards, repo settings (ignore globs, "Required approvals") and app settings, with the seeded ignore defaults; YAML export and import; the config service rewritten on top of it; Viper and `config.yaml` removed. The cache tables come with the cache and sync layer.
-**Runs in parallel with**: the provider and server model.
+### ✅ ~~SQLite storage for settings~~
+**Status**: done
+**Reason**: merged after review and fixes.
 
-### 🟡 Provider and server model, forge-neutral domain, approvals and glob libraries
-**Status**: in progress
+<details>
+<summary>Scope</summary>
+
+**Scope**: the database in the app data folder with goose migrations and sqlc queries; tables for providers and servers, dashboards, repo settings (ignore globs, "Required approvals") and app settings, with the seeded ignore defaults; YAML export and import; the config service rewritten on top of it; Viper and `config.yaml` removed. The cache tables come with the cache and sync layer.
+
+</details>
+
+### ✅ ~~Provider and server model, forge-neutral domain, approvals and glob libraries~~
+**Status**: done
+**Reason**: merged after review and fixes.
+
+<details>
+<summary>Scope</summary>
+
 **Scope**: the provider, server and account model from "Portability seams" with the built-in `gh` and `glab` sources; the forge-neutral domain with provider capabilities from "The domain model is forge-neutral"; the approval requirement with the per-repo override in the core service; go-git's gitignore matcher instead of the hand-written anchoring; go-git's gitattributes parser for `linguist-generated`.
-**Runs in parallel with**: the SQLite storage.
+
+</details>
+
+### 🟡 Use the stored provider switches in discovery
+**Status**: open
+**Scope**: the discovery registry takes its enabled flags from the settings database at startup and whenever a provider is switched on or off; the frontend already refreshes discovery after a switch.
 
 ### 🟡 Accounts without the CLIs
 **Status**: open
