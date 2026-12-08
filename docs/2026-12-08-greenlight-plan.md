@@ -24,10 +24,12 @@ On first run, Greenlight writes its shipped default ignore globs into `config.ya
 ### Rate limits shape the data layer
 GitHub's GraphQL budget is 5,000 points per hour, and its secondary limits punish bursts of concurrent requests. Greenlight therefore renders from a local cache, detects changes cheaply before fetching details, fetches details in bulk, and refreshes in the background only while its window is visible. The details are in "API usage and caching".
 
+### The domain model is forge-neutral
+GitHub and GitLab are the first providers, not the model. Gitea, Forgejo and others must fit without changing the core service or the frontend. The domain therefore speaks in Greenlight's own concepts (provider, server, account, repo, review item, stack, approval requirement, thread, check status), a provider kind is an open identifier rather than a closed list of two, and each provider declares its capabilities (for example whether it knows per-file "Viewed" states, native stacks or a required approval count), so the core service and the frontend adapt to what a forge can tell them instead of checking which forge it is.
+
 ### Decisions made while building the core service
-These still need your confirmation:
-- **Pull requests in a stack that don't match the filter are dimmed, not hidden.** Hiding the middle of a stack would make the chain look broken. Dimmed pull requests count toward no totals, header numbers or sort keys.
-- **At least one approval is required in "My PRs" mode, even when the repo requires none.** GitHub only shows the required count to repo admins, so providers often report zero. Without this rule, every pull request would count as approved and never as "waiting on reviewers". A reviewer who requested changes fails the approvals check.
+- **Pull requests in a stack that don't match the filter are dimmed, not hidden.** Confirmed. Hiding the middle of a stack would make the chain look broken. Dimmed pull requests count toward no totals, header numbers or sort keys.
+- **The approvals check follows the forge, with a per-repo override.** Confirmed, replacing the earlier "at least one approval" rule, which would have kept pull requests in repos without required reviews (such as your AI projects) from ever being ready. Providers report an approval requirement: none required, required with a known count, or required with only a met or not-met verdict (GitHub's `reviewDecision`, which is visible without admin rights). The repo settings add "Required approvals": automatic (follow the forge) or a fixed number, zero included. A reviewer who requested changes still fails the check.
 - **Ready-to-merge pull requests sort right after the ones that need your action**, before those waiting on others.
 - **New "My PRs" dashboards show drafts by default**, because your own drafts are your work in progress. "Reviewing" dashboards hide them by default.
 
@@ -36,7 +38,7 @@ These still need your confirmation:
 <details open>
 <summary>Stack, configuration and authentication</summary>
 
-- **Technology**: Wails v2, React with TypeScript and Vite, Tailwind, shadcn/ui, DiceUI for the dashboard components (progress circle and similar) and Lucide icons. The TanStack libraries each have one job:
+- **Technology**: Wails v3, React with TypeScript and Vite, Tailwind, shadcn/ui, DiceUI for the dashboard components (progress circle and similar) and Lucide icons. The TanStack libraries each have one job:
   - **Router**: the views, with the dashboard's filter and sort as typed search parameters, so every view state is linkable and survives a reload.
   - **Query**: all data from the Go backend, including refetch on focus and the background interval.
   - **Form**: the dashboard sheet (name, mode, the repo list as an array field, filter, excluded authors), repo settings and app settings, validated with Zod.
@@ -46,7 +48,8 @@ These still need your confirmation:
 - **Portability seams for a later mobile version and CLI-free accounts**: Wails has no storage or SQLite bindings on any platform; storage is plain Go. The Go code therefore depends on three small interfaces, with the desktop implementations behind them:
   - **Config store** (load and save the config): the desktop implementation is the YAML file with the Viper search order. A mobile one could keep the same YAML in the app's sandbox folder or use another store.
   - **App data folder**: handed in by the platform shell instead of derived from the home folder, because mobile apps have no home folder. The desktop shell passes the folder of the config file that was found.
-  - **Credential source** (list accounts, get a token): the CLI source reads `gh` and `glab`. A later token source stores a personal access token or an OAuth device-flow token in the OS keychain. The GitHub and GitLab providers only ever see a token, so they already are "pure HTTP" providers; only where the token comes from differs.
+  - **Providers, servers and accounts**: GitHub and GitLab are built-in providers, each enabled by default and switchable off in the settings. A provider discovers the servers it can reach (github.com, a GitHub Enterprise host, gitlab.com, an internal GitLab), and each server has its accounts. A server comes from a source: the built-in sources read the `gh` and `glab` configuration and return every server found there with a working login; a later manual source lets you add a server with a personal access token or an OAuth device-flow token kept in the OS keychain. The API code only ever sees a server's base URL and a token, so it is "pure HTTP" whatever the source.
+- **Globs and attributes come from libraries, not hand-written code**: ignore globs are matched with go-git's gitignore matcher (`plumbing/format/gitignore`), which implements `.gitignore` semantics including anchoring and `!` negation, and the repo's `.gitattributes` is parsed with go-git's `plumbing/format/gitattributes` to find `linguist-generated` paths.
 - **Backend access goes through one module**: components never call the Wails bindings directly, only the query and mutation functions in `frontend/src/lib/api.ts`. A later mobile or web shell can then swap the bindings for HTTP calls in one place.
 - **Configuration**: Viper reads `config.yaml` from the first of `~/.greenlight/`, `$XDG_CONFIG_HOME/greenlight/` and `%APPDATA%\greenlight\` that exists, and creates `~/.greenlight/config.yaml` when none does. It holds the dashboards, the repo settings and the app settings. Viper drops YAML comments when it writes, which is fine for an app-managed file.
 - **Accounts**: Greenlight reuses the logged-in CLIs. GitHub accounts and tokens come from `gh` (`gh auth token --user <login> --hostname <host>`), GitLab ones from `glab`'s config and keyring. Every account the CLIs know is usable, so work and personal accounts can be mixed. The Go code calls the APIs directly with those tokens rather than running a CLI per request.
@@ -178,15 +181,15 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 ### 🟡 Foundation: scaffold, domain types, configuration and account discovery
 **Status**: open
 **Scope**: the Wails project with React, TypeScript, Tailwind, shadcn/ui, DiceUI, Lucide, TanStack Router and Query, and an empty app shell with the routes; the Go domain types and the provider interface; the Viper configuration with dashboards (including the mode), repo settings, app settings and the seeded ignore defaults; discovery of `gh` and `glab` accounts and tokens.
-**Done when**: `wails build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back.
+**Done when**: `wails3 build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back.
 
-### 🔴 Stay on Wails v2 or move to Wails v3 now
-**Status**: needs decision
-**Notes**: Wails v2 only targets Windows, macOS and Linux. Mobile (iOS and Android) exists only in Wails v3, which is in beta for desktop and labels mobile as experimental. Moving now touches only `main.go`, `app.go` and the generated bindings; later it touches every binding and event the next batches add.
+### 🟡 Move to Wails v3
+**Status**: in progress
+**Notes**: decided on 2026-12-08. Wails v3 is stable since 3.1.0; only v3 offers iOS and Android. The move touches `main.go`, `app.go`, `wails.json` and the generated bindings behind `frontend/src/lib/api.ts`.
 
-### 🟡 Portability seams: config store, app data folder and credential source
+### 🟡 Portability seams, provider and server model, and glob libraries
 **Status**: open
-**Scope**: introduce the three interfaces from "Portability seams" in the agreed design, with the YAML config store and the `gh`/`glab` credential source as the desktop implementations. Runs after the foundation fixes and before the providers.
+**Scope**: introduce the config store, the app data folder and the provider and server model from "Portability seams" in the agreed design, with the forge-neutral domain and provider capabilities from "The domain model is forge-neutral"; change the approvals check to the approval requirement with the per-repo "Required approvals" override; replace the hand-written glob anchoring with a gitignore library; parse `.gitattributes` with a library. Runs after the move to Wails v3 and before the providers.
 
 ### 🟡 Accounts without the CLIs
 **Status**: open

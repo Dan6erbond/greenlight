@@ -12,14 +12,18 @@ export const Route = createFileRoute("/")({
 });
 
 const providerLabel: Record<domain.ProviderKind, string> = {
-  [domain.ProviderKind.GitHub]: "GitHub",
-  [domain.ProviderKind.GitLab]: "GitLab",
+  [domain.ProviderKind.ProviderGitHub]: "GitHub",
+  [domain.ProviderKind.ProviderGitLab]: "GitLab",
+  // The Go zero value; the backend never sends it.
+  [domain.ProviderKind.$zero]: "Unknown provider",
 };
 
 const problemLabel: Record<domain.AccountProblemKind, string> = {
-  [domain.AccountProblemKind.CLINotInstalled]: "CLI not installed",
-  [domain.AccountProblemKind.NotLoggedIn]: "Not logged in or token invalid",
-  [domain.AccountProblemKind.CLIFailed]: "CLI failed",
+  [domain.AccountProblemKind.ProblemCLINotInstalled]: "CLI not installed",
+  [domain.AccountProblemKind.ProblemNotLoggedIn]: "Not logged in or token invalid",
+  [domain.AccountProblemKind.ProblemCLIFailed]: "CLI failed",
+  // The Go zero value; the backend never sends it.
+  [domain.AccountProblemKind.$zero]: "Unknown problem",
 };
 
 /**
@@ -128,7 +132,7 @@ function ProblemList({ problems }: { problems: AccountProblem[] }) {
             key={`${p.provider}:${p.host}:${p.kind}:${p.message}`}
             className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm"
           >
-            {p.kind === domain.AccountProblemKind.CLINotInstalled ? (
+            {p.kind === domain.AccountProblemKind.ProblemCLINotInstalled ? (
               <CircleSlash className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
             ) : (
               <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { domain } from "@/lib/api";
+import { domain, enumValues, Sort } from "@/lib/api";
 
 /**
  * Search parameters of the dashboard view. Both are optional: without them
@@ -11,8 +11,8 @@ import { domain } from "@/lib/api";
  * Sorts: quick_wins and waiting_longest ("Reviewing"), needs_my_action ("My PRs").
  */
 export const dashboardSearchSchema = z.object({
-  filter: z.enum(domain.Filter).optional().catch(undefined),
-  sort: z.enum(domain.Sort).optional().catch(undefined),
+  filter: z.enum(enumValues(domain.Filter)).optional().catch(undefined),
+  sort: z.enum(Sort).optional().catch(undefined),
 });
 
 export type DashboardSearch = z.infer<typeof dashboardSearchSchema>;

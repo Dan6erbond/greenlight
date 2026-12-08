@@ -73,49 +73,6 @@ const (
 	ProblemCLIFailed       AccountProblemKind = "cli_failed"        // "CLI failed"
 )
 
-// The All* lists feed Wails' EnumBind, so the generated TypeScript models
-// contain real enums, and give validation code one source of truth.
-
-var AllProviderKinds = []struct {
-	Value  ProviderKind
-	TSName string
-}{{ProviderGitHub, "GitHub"}, {ProviderGitLab, "GitLab"}}
-
-var AllDashboardModes = []struct {
-	Value  DashboardMode
-	TSName string
-}{{ModeReviewing, "Reviewing"}, {ModeMyPRs, "MyPRs"}}
-
-var AllFilters = []struct {
-	Value  Filter
-	TSName string
-}{{FilterNeedsMyReview, "NeedsMyReview"}, {FilterNotMine, "NotMine"}, {FilterAllOpen, "AllOpen"}}
-
-var AllSorts = []struct {
-	Value  Sort
-	TSName string
-}{{SortQuickWins, "QuickWins"}, {SortWaitingLongest, "WaitingLongest"}, {SortNeedsMyAction, "NeedsMyAction"}}
-
-var AllReviewerStates = []struct {
-	Value  ReviewerState
-	TSName string
-}{{ReviewerPending, "Pending"}, {ReviewerApproved, "Approved"}, {ReviewerChangesRequested, "ChangesRequested"}, {ReviewerCommented, "Commented"}}
-
-var AllCIStates = []struct {
-	Value  CIState
-	TSName string
-}{{CIPassing, "Passing"}, {CIFailing, "Failing"}, {CIPending, "Pending"}, {CINone, "None"}}
-
-var AllMergeStates = []struct {
-	Value  MergeState
-	TSName string
-}{{MergeClean, "Clean"}, {MergeConflicts, "Conflicts"}, {MergeUnknown, "Unknown"}}
-
-var AllAccountProblemKinds = []struct {
-	Value  AccountProblemKind
-	TSName string
-}{{ProblemCLINotInstalled, "CLINotInstalled"}, {ProblemNotLoggedIn, "NotLoggedIn"}, {ProblemCLIFailed, "CLIFailed"}}
-
 // Valid reports whether p is a known provider kind.
 func (p ProviderKind) Valid() bool { return p == ProviderGitHub || p == ProviderGitLab }
 

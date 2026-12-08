@@ -1,7 +1,12 @@
-# Wails build output, and the Windows resource file wails dev and build
-# generate in the project root
-build/bin/
+# Wails build output, the Windows resource file the build generates in the
+# project root, and the Task and Wails dev caches
+bin/
 *.syso
+.task/
+.wails/
+
+# Screenshots taken while testing the app
+.screenshots/
 
 # Frontend dependencies and build output. The dist/gitkeep placeholder stays
 # tracked, because main.go embeds frontend/dist and go:embed fails on a
@@ -9,7 +14,6 @@ build/bin/
 node_modules/
 frontend/dist/*
 !frontend/dist/gitkeep
-frontend/package.json.md5
 frontend/.tanstack/
 
 # Logs and local files

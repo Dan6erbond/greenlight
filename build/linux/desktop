@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Greenlight
+Comment=Pull request review progress across GitHub and GitLab
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/greenlight %u
+Terminal=false
+Type=Application
+Icon=greenlight
+Categories=Utility;
+StartupWMClass=greenlight
+
+ 

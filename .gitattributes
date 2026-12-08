@@ -7,5 +7,5 @@
 
 # Generated files: collapsed in diffs on GitHub and GitLab
 frontend/src/routeTree.gen.ts linguist-generated
-frontend/wailsjs/** linguist-generated
+frontend/bindings/** linguist-generated
 frontend/pnpm-lock.yaml linguist-generated

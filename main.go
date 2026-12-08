@@ -2,50 +2,48 @@ package main
 
 import (
 	"embed"
+	"log"
 
-	"github.com/Dan6erbond/greenlight/internal/domain"
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// The production frontend build. Wails v3 serves it through the asset server;
+// in dev mode (`wails3 dev`) the asset server proxies to the Vite dev server
+// instead, but the embed must still compile, so frontend/dist must exist.
+//
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
-	app := NewApp()
-
-	err := wails.Run(&options.App{
-		Title:     "Greenlight",
-		Width:     1280,
-		Height:    832,
-		MinWidth:  720,
-		MinHeight: 480,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
+	app := application.New(application.Options{
+		Name:        "Greenlight",
+		Description: "Pull request review progress across GitHub and GitLab",
+		Services: []application.Service{
+			application.NewService(NewAccountService()),
+			application.NewService(NewConfigService()),
 		},
-		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
-		OnStartup:        app.startup,
-		Bind: []any{
-			app,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
 		},
-		// Generate real TypeScript enums for the domain's string enums.
-		EnumBind: []any{
-			domain.AllProviderKinds,
-			domain.AllDashboardModes,
-			domain.AllFilters,
-			domain.AllSorts,
-			domain.AllReviewerStates,
-			domain.AllCIStates,
-			domain.AllMergeStates,
-			domain.AllAccountProblemKinds,
-		},
-		Windows: &windows.Options{
-			Theme: windows.SystemDefault,
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
-	if err != nil {
-		println("Error:", err.Error())
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "Greenlight",
+		Width:            1280,
+		Height:           832,
+		MinWidth:         720,
+		MinHeight:        480,
+		BackgroundColour: application.NewRGB(255, 255, 255),
+		URL:              "/",
+		Windows: application.WindowsWindow{
+			Theme: application.SystemDefault,
+		},
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
 	}
 }

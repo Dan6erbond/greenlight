@@ -218,12 +218,6 @@ const (
 	CheckConflicts ReadinessCheckKind = "conflicts"
 )
 
-// AllReadinessCheckKinds feeds Wails' EnumBind.
-var AllReadinessCheckKinds = []struct {
-	Value  ReadinessCheckKind
-	TSName string
-}{{CheckApprovals, "Approvals"}, {CheckThreads, "Threads"}, {CheckCI, "CI"}, {CheckConflicts, "Conflicts"}}
-
 // ReadinessCheck is one line of the merge-readiness task list.
 type ReadinessCheck struct {
 	Kind   ReadinessCheckKind `json:"kind"`
@@ -246,12 +240,6 @@ const (
 	ReasonConflicts        ActionReason = "conflicts"
 	ReasonThreadAwaitsYou  ActionReason = "thread_awaits_you"
 )
-
-// AllActionReasons feeds Wails' EnumBind.
-var AllActionReasons = []struct {
-	Value  ActionReason
-	TSName string
-}{{ReasonChangesRequested, "ChangesRequested"}, {ReasonCIFailing, "CIFailing"}, {ReasonConflicts, "Conflicts"}, {ReasonThreadAwaitsYou, "ThreadAwaitsYou"}}
 
 // PRMine is the "My PRs" mode figures of one of your pull requests.
 type PRMine struct {
