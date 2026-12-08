@@ -55,13 +55,19 @@ type RepoInput struct {
 	// review" and "mine" are relative to it.
 	Viewer string
 	Items  []domain.ReviewItem
-	// IgnoreGlobs are the repo's effective ignore globs, for example built by
-	// MergeIgnoreGlobs from the app defaults, the repo settings and the repo's
-	// linguist-generated paths.
+	// IgnoreGlobs are the repo's effective ignore globs, built by
+	// MergeIgnoreGlobs from the app defaults and the repo settings.
 	IgnoreGlobs []string
-	// Capabilities are what the repo's provider can report. They are passed
-	// on to the view, and a forge without thread resolution gets no threads
-	// check in its merge readiness.
+	// Generated are the linguist-generated lines of the repo's
+	// .gitattributes, in file order, as the provider returned them. A file
+	// is left out of the counts when IgnoreGlobs match it or these lines say
+	// it is generated (see GeneratedMatcher).
+	Generated []domain.GeneratedPattern
+	// Capabilities are what the repo's server can report
+	// (domain.Server.Capabilities). They are passed on to the view, and on a
+	// server without thread resolution the core service ignores threads
+	// altogether: no threads check, no threads awaiting anyone, no author
+	// replies.
 	Capabilities domain.Capabilities
 	// RequiredApprovals is the repo's "Required approvals" setting: nil
 	// follows the forge (each pull request's ApprovalRequirement), a number
@@ -108,7 +114,8 @@ func BuildDashboard(in DashboardInput) DashboardView {
 			showDrafts: in.ShowDrafts,
 			excluded:   excluded,
 			viewer:     repo.Viewer,
-			matcher:    matcher,
+			ignore:     matcher,
+			generated:  NewGeneratedMatcher(repo.Generated),
 			caps:       repo.Capabilities,
 			required:   repo.RequiredApprovals,
 		}
@@ -176,9 +183,16 @@ type itemBuilder struct {
 	showDrafts bool
 	excluded   map[string]bool
 	viewer     string
-	matcher    *IgnoreMatcher
+	ignore     *IgnoreMatcher
+	generated  *GeneratedMatcher
 	caps       domain.Capabilities
 	required   *int
+}
+
+// leftOut reports whether a changed file is left out of the counts: the
+// ignore globs match it, or the repo's .gitattributes marks it generated.
+func (b itemBuilder) leftOut(path string) bool {
+	return b.ignore.Match(path) || b.generated.Match(path)
 }
 
 // build turns one review item into its view. It returns false when no pull

@@ -33,7 +33,8 @@ const (
 	// SourceGitLabCLI reads the logins of the glab command line tool.
 	SourceGitLabCLI SourceKind = "glab"
 	// SourceManual is a server added in Greenlight with a stored token. It
-	// does not exist yet; the constant reserves the name.
+	// does not exist yet; the constant reserves the name. It ranks before
+	// every other source of its provider (see provider.Registry).
 	SourceManual SourceKind = "manual"
 )
 
@@ -102,7 +103,9 @@ const (
 	// ApprovalsNotRequired: the forge requires no approval.
 	ApprovalsNotRequired ApprovalRequirementKind = "none"
 	// ApprovalsCount: the forge requires a known number of approvals
-	// (ApprovalRequirement.Required).
+	// (ApprovalRequirement.Required) and says whether the requirement is met
+	// (ApprovalRequirement.Met), which can take more than the count, for
+	// example GitLab's code owner rules.
 	ApprovalsCount ApprovalRequirementKind = "count"
 	// ApprovalsVerdict: the forge requires approvals but only says whether
 	// the requirement is met (ApprovalRequirement.Met), not how many it

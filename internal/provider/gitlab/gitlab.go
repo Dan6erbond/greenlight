@@ -46,8 +46,11 @@ func (*Provider) Name() string { return "GitLab" }
 // Capabilities implements provider.Provider. GitLab keeps the "Viewed"
 // checkboxes in the browser only, so the provider infers them from the
 // version you last reviewed. It has no native stacks, reports the required
-// approval count and whether the merge request is approved, resolves
-// discussions and reports commits behind (diverged commits).
+// approval count and whether the merge request is approved (approvals_left,
+// which covers approval rules such as code owners), resolves discussions and
+// reports commits behind (diverged commits). The API client may narrow this
+// per server after probing it, for example on GitLab Free, which has no
+// approval rules.
 func (*Provider) Capabilities() domain.Capabilities {
 	return domain.Capabilities{
 		ViewedFiles:      domain.ViewedFilesInferred,
@@ -64,7 +67,7 @@ func (p *Provider) Sources() []provider.Source { return []provider.Source{p.glab
 
 // Client implements provider.Provider. The GitLab API client comes with the
 // GitLab provider batch.
-func (*Provider) Client(domain.Server, domain.Account, provider.TokenFunc) (provider.Client, error) {
+func (*Provider) Client(domain.Server, domain.Account, provider.TokenSource, provider.Deps) (provider.Client, error) {
 	return nil, provider.ErrNoClient
 }
 
@@ -192,17 +195,20 @@ func (s *GlabSource) Discover(ctx context.Context) ([]domain.Server, []domain.Pr
 
 // server builds a server from a glab host entry. glab keeps one account
 // per host, so it is the active one. The API host and protocol come from
-// glab's api_host and api_protocol, which default to the host and https.
+// glab's api_host and api_protocol, which default to the host and https; the
+// REST API lives under /api/v4 and GraphQL under /api/graphql of that host.
+// The capabilities are left zero, so the server gets the provider's set.
 func server(host string, entry map[string]any, login string) *domain.Server {
 	proto := cmp.Or(strings.ToLower(yamlString(entry["api_protocol"])), "https")
 	if proto != "http" {
 		proto = "https"
 	}
-	apiHost := cmp.Or(yamlString(entry["api_host"]), host)
+	apiRoot := proto + "://" + cmp.Or(yamlString(entry["api_host"]), host) + "/api"
 	return &domain.Server{
 		Host:       host,
 		WebURL:     proto + "://" + host,
-		APIBaseURL: proto + "://" + apiHost + "/api/v4",
+		APIBaseURL: apiRoot + "/v4",
+		GraphQLURL: apiRoot + "/graphql",
 		Accounts:   []domain.Account{{Host: host, Login: login, Active: true}},
 	}
 }

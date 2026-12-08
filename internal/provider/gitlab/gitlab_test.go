@@ -132,3 +132,37 @@ func TestMissingConfigFileIsNotLoggedIn(t *testing.T) {
 		t.Fatalf("problems = %+v", problems)
 	}
 }
+
+// glab's api_host can name another host than the web host, for example an
+// API behind a separate name; the REST and GraphQL endpoints follow it, the
+// web URL and the account's host do not.
+func TestAPIHostDiffersFromHost(t *testing.T) {
+	r := &clitest.Runner{Answers: map[string]clitest.Call{
+		glabPath: clitest.File(t, "config.yml", "hosts:\n  gitlab.example.com:\n    token: x\n    user: bob\n    api_host: gitlab-api.internal.example.com:8443\n"),
+	}}
+	servers, problems := NewGlabSource(r, time.Second).Discover(context.Background())
+	if len(servers) != 1 || len(problems) != 0 {
+		t.Fatalf("Discover() = %+v, %+v", servers, problems)
+	}
+	s := servers[0]
+	if s.Host != "gitlab.example.com" || s.WebURL != "https://gitlab.example.com" ||
+		s.APIBaseURL != "https://gitlab-api.internal.example.com:8443/api/v4" ||
+		s.GraphQLURL != "https://gitlab-api.internal.example.com:8443/api/graphql" ||
+		s.Accounts[0].Host != "gitlab.example.com" {
+		t.Fatalf("server = %+v", s)
+	}
+	if s.Capabilities != (domain.Capabilities{}) {
+		t.Errorf("capabilities = %+v; want zero, so the registry applies the provider's set", s.Capabilities)
+	}
+}
+
+func TestGraphQLURLWithoutAPIHost(t *testing.T) {
+	s := server("gitlab.com", map[string]any{}, "bob")
+	if s.APIBaseURL != "https://gitlab.com/api/v4" || s.GraphQLURL != "https://gitlab.com/api/graphql" {
+		t.Errorf("server = %+v", s)
+	}
+	s = server("local.test", map[string]any{"api_protocol": "http"}, "bob")
+	if s.GraphQLURL != "http://local.test/api/graphql" {
+		t.Errorf("server = %+v", s)
+	}
+}

@@ -184,31 +184,72 @@ func BenchmarkIgnoreMatcherDefaults(b *testing.B) {
 
 func TestMergeIgnoreGlobs(t *testing.T) {
 	got := MergeIgnoreGlobs(
-		[]string{"*.snap", "go.sum"},
-		[]string{" go.sum ", "fixtures/**", ""},
-		[]string{"*.snap", "api/gen/**"},
+		[]string{"*.snap", "go.sum", "api/gen/**"},
+		[]string{" go.sum ", "fixtures/**", "", "*.snap"},
 	)
 	// A duplicate keeps its last position.
-	want := []string{"go.sum", "fixtures/**", "*.snap", "api/gen/**"}
+	want := []string{"api/gen/**", "go.sum", "fixtures/**", "*.snap"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
 // Merging must not change what the full list would match: a repo's negation
-// is overridden by a later linguist-generated copy of the same pattern.
+// of a default is kept after it, and a later repo copy of a negated pattern
+// ignores again.
 func TestMergeIgnoreGlobsKeepsNegationOrder(t *testing.T) {
-	defaults := []string{"*.snap"}
-	repo := []string{"!keep.snap"}
-	generated := []string{"*.snap", "!gen/x.go"}
-	full := NewIgnoreMatcher(slices.Concat(defaults, repo, generated))
-	merged := NewIgnoreMatcher(MergeIgnoreGlobs(defaults, repo, generated))
-	for _, p := range []string{"keep.snap", "a.snap", "gen/x.go"} {
+	defaults := []string{"*.snap", "!keep.snap"}
+	repo := []string{"!other.snap", "*.snap"}
+	full := NewIgnoreMatcher(slices.Concat(defaults, repo))
+	merged := NewIgnoreMatcher(MergeIgnoreGlobs(defaults, repo))
+	for _, p := range []string{"keep.snap", "other.snap", "a.snap"} {
 		if full.Match(p) != merged.Match(p) {
 			t.Errorf("%q: full list %v, merged %v", p, full.Match(p), merged.Match(p))
 		}
 	}
 	if !merged.Match("keep.snap") {
 		t.Error("the later *.snap must ignore keep.snap again")
+	}
+}
+
+// TestGlobEdgeCases documents how go-git's matcher treats the parts of git's
+// glob syntax it reads differently. Greenlight accepts these limitations
+// rather than rewriting the globs; the cases pin the behaviour so a go-git
+// upgrade that changes it shows up here.
+func TestGlobEdgeCases(t *testing.T) {
+	tests := []struct {
+		name  string
+		glob  string
+		path  string
+		match bool
+	}{
+		// Git reads a "**" inside a segment as "*"; go-git never matches it.
+		{"a double star inside a segment matches nothing", "src/**.ts", "src/a.ts", false},
+		{"a double star inside a segment matches nothing deeper either", "src/**.ts", "src/x/a.ts", false},
+		{"a leading double star before a name matches at any depth", "**.min.js", "web/app.min.js", true},
+		{"a whole-segment double star spans directories", "src/**/a.ts", "src/x/y/a.ts", true},
+		// Git reads "[!j]" as "not j"; go-git reads "!" as a literal.
+		{"an exclamation mark in a class is literal", "*.[!j]s", "a.!s", true},
+		{"an exclamation mark class matches its other characters", "*.[!j]s", "a.js", true},
+		{"an exclamation mark class does not negate", "*.[!j]s", "a.ts", false},
+		{"a caret negates a class", "*.[^j]s", "a.ts", true},
+		{"a caret class excludes its characters", "*.[^j]s", "a.js", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewIgnoreMatcher([]string{tt.glob})
+			if bad := m.Invalid(); len(bad) > 0 {
+				t.Fatalf("glob %q reported invalid: %v", tt.glob, bad)
+			}
+			if got := m.Match(tt.path); got != tt.match {
+				t.Errorf("glob %q, path %q: got %v, want %v", tt.glob, tt.path, got, tt.match)
+			}
+		})
+	}
+
+	// A closing bracket as the first character of a class is not supported,
+	// and the glob is reported instead of silently matching nothing.
+	if bad := NewIgnoreMatcher([]string{"[]a].txt"}).Invalid(); len(bad) != 1 || bad[0].Reason != ReasonInvalidSyntax {
+		t.Errorf("Invalid() = %v; want []a].txt reported as invalid syntax", bad)
 	}
 }

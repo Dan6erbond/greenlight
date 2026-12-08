@@ -14,8 +14,8 @@ import (
 // Readiness weighting: the checks count equally (a quarter each when all four
 // apply). The approvals and threads checks give partial credit (2 of 3
 // threads resolved is two thirds of that quarter); CI and conflicts are all
-// or nothing. The threads check is left out on a forge without thread
-// resolution.
+// or nothing. On a forge without thread resolution, threads are ignored
+// altogether: no threads check, no thread awaiting you or the reviewer.
 func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMine {
 	m := &PRMine{
 		Reviewers:         slices.Clone(pr.Reviewers),
@@ -33,6 +33,9 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 
 	threadAwaitsMe, threadAwaitsReviewer := false, false
 	for _, th := range pr.Threads {
+		if !b.caps.ThreadResolution {
+			break
+		}
 		if th.Resolved {
 			m.ResolvedThreads++
 			continue
@@ -101,8 +104,10 @@ func mineWaitingSince(pr domain.PullRequest) time.Time {
 
 // approvalStatus works out the requirement that applies to the pull
 // request and whether it is met. The repo's fixed "Required approvals"
-// setting wins over the forge; otherwise the forge's requirement applies, and
-// a forge that reported none requires nothing.
+// setting wins over the forge and decides by count. Otherwise the forge's
+// requirement applies: with a count, the forge's verdict (Met) decides, and
+// the count is kept for display and partial credit; a forge that reported
+// nothing requires nothing.
 func (b itemBuilder) approvalStatus(pr domain.PullRequest) ApprovalStatus {
 	st := ApprovalStatus{Given: pr.Approvals, Requirement: pr.ApprovalRequirement}
 	for _, r := range pr.Reviewers {
@@ -115,9 +120,14 @@ func (b itemBuilder) approvalStatus(pr domain.PullRequest) ApprovalStatus {
 		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: *b.required}
 	}
 	switch req := st.Requirement; {
-	case req.Kind == domain.ApprovalsCount && req.Required > 0:
+	case req.Kind == domain.ApprovalsCount && st.FromSetting && req.Required > 0:
 		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: req.Required}
 		st.Met = st.Given >= req.Required
+	case req.Kind == domain.ApprovalsCount && !st.FromSetting && (req.Required > 0 || !req.Met):
+		// A forge that requires no count but says "not met" still has a rule
+		// to satisfy, so it is not "none required".
+		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: req.Required, Met: req.Met}
+		st.Met = req.Met
 	case req.Kind == domain.ApprovalsVerdict:
 		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsVerdict, Met: req.Met}
 		st.Met = req.Met
@@ -132,9 +142,12 @@ func (b itemBuilder) approvalStatus(pr domain.PullRequest) ApprovalStatus {
 
 // approvalsCheck turns the approval status into the readiness check. A
 // required count gives partial credit (one of two approvals is half); a
-// verdict or no requirement is all or nothing. A pending change request
-// fails the check and zeroes its ratio until the reviewer approves or the
-// request is dismissed, whatever the requirement.
+// verdict or no requirement is all or nothing. When the forge says a count
+// is not met although it is reached (a code owner still has to approve), the
+// ratio stops short of one as if one more approval were needed. Done can
+// exceed Total, for example one approval where none is required. A pending
+// change request fails the check and zeroes its ratio until the reviewer
+// approves or the request is dismissed, whatever the requirement.
 func approvalsCheck(st ApprovalStatus) ReadinessCheck {
 	c := ReadinessCheck{
 		Kind:   CheckApprovals,
@@ -144,7 +157,14 @@ func approvalsCheck(st ApprovalStatus) ReadinessCheck {
 	switch {
 	case st.Requirement.Kind == domain.ApprovalsCount:
 		c.Total = st.Requirement.Required
-		c.Ratio = ratio(st.Given, c.Total)
+		switch {
+		case st.Met:
+			c.Ratio = 1
+		case st.Given >= c.Total:
+			c.Ratio = ratio(st.Given, st.Given+1)
+		default:
+			c.Ratio = ratio(st.Given, c.Total)
+		}
 	case st.Met:
 		c.Ratio = 1
 	}

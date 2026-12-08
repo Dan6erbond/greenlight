@@ -20,7 +20,7 @@ func TestLiveDiscovery(t *testing.T) {
 			t.Logf("problem: %s %s %s %s: %s", prob.Provider, prob.Source, prob.Host, prob.Kind, prob.Message)
 		}
 		for _, s := range p.Servers {
-			t.Logf("server %s from %s, API %s", s.Key(), s.Source, s.APIBaseURL)
+			t.Logf("server %s from %v, API %s, GraphQL %s", s.Key(), s.Sources, s.APIBaseURL, s.GraphQLURL)
 			for _, a := range s.Accounts {
 				n++
 				tok, err := reg.Token(context.Background(), a)

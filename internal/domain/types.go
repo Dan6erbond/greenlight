@@ -13,7 +13,9 @@ import (
 )
 
 // RepoRef points at a repo through the account used to read it. It is what a
-// dashboard stores for each pinned repo, so it also carries config tags.
+// dashboard stores for each pinned repo, so it also carries config tags. It
+// names the account by provider, host and login only, never by the source
+// the login came from, so it survives switching how you log in.
 type RepoRef struct {
 	Provider ProviderKind `json:"provider" mapstructure:"provider" yaml:"provider"`
 	Host     string       `json:"host" mapstructure:"host" yaml:"host"`
@@ -29,6 +31,12 @@ type RepoRef struct {
 // paths case-insensitively.
 func (r RepoRef) Key() string {
 	return strings.ToLower(string(r.Provider) + ":" + r.Host + "/" + r.FullPath)
+}
+
+// AccountRef is the account used to read the repo, as the provider registry
+// needs it to hand out a token or a client.
+func (r RepoRef) AccountRef() Account {
+	return Account{Provider: r.Provider, Host: r.Host, Login: r.Account}
 }
 
 // PRRef identifies one pull request for a light, batched fetch such as
@@ -143,8 +151,27 @@ type ApprovalRequirement struct {
 	Kind ApprovalRequirementKind `json:"kind"`
 	// Required is the number of approvals needed, for ApprovalsCount only.
 	Required int `json:"required"`
-	// Met is the forge's verdict, for ApprovalsVerdict only.
+	// Met is the forge's own verdict on whether the requirement is met, for
+	// ApprovalsVerdict and ApprovalsCount. With a count, it decides whenever
+	// the repo follows the forge, because the forge knows rules the count does
+	// not show: GitLab's
+	// approvals_left == 0 also covers approval rules such as code owners, so
+	// two approvals of two required can still be not met.
 	Met bool `json:"met"`
+}
+
+// GeneratedPattern is one .gitattributes line that sets or clears
+// linguist-generated, which GitHub's Linguist (and GitLab, which follows it)
+// uses to collapse generated files in diffs. A provider fetches a repo's
+// .gitattributes and returns these, in file order.
+type GeneratedPattern struct {
+	// Pattern is the path pattern as written in .gitattributes, with
+	// .gitattributes (not .gitignore) semantics.
+	Pattern string `json:"pattern"`
+	// Generated is true for "linguist-generated" and
+	// "linguist-generated=true", false for "-linguist-generated",
+	// "!linguist-generated" and "linguist-generated=false".
+	Generated bool `json:"generated"`
 }
 
 // ChangedFile is one file in a pull request's diff.

@@ -32,15 +32,20 @@ func (*Provider) Kind() domain.ProviderKind { return domain.ProviderGitHub }
 // Name implements provider.Provider.
 func (*Provider) Name() string { return "GitHub" }
 
-// Capabilities implements provider.Provider. GitHub stores the "Viewed"
-// ticks and native stacks, resolves review threads and reports commits
-// behind (Ref.compare). It reports whether the approval requirement is met
-// (reviewDecision) to everyone, but the required count only to admins, so a
-// count is not promised.
-func (*Provider) Capabilities() domain.Capabilities {
+// Capabilities implements provider.Provider: the set of github.com (see
+// capabilities).
+func (*Provider) Capabilities() domain.Capabilities { return capabilities("github.com") }
+
+// capabilities is what a GitHub host can report. GitHub stores the "Viewed"
+// ticks, resolves review threads and reports commits behind (Ref.compare). It
+// reports whether the approval requirement is met (reviewDecision) to
+// everyone, but the required count only to admins, so a count is not
+// promised. Native stacks exist on github.com and GitHub Enterprise Cloud
+// with data residency (*.ghe.com) only, not on GitHub Enterprise Server.
+func capabilities(host string) domain.Capabilities {
 	return domain.Capabilities{
 		ViewedFiles:      domain.ViewedFilesNative,
-		NativeStacks:     true,
+		NativeStacks:     isCloud(host),
 		ApprovalCount:    false,
 		ApprovalVerdict:  true,
 		ThreadResolution: true,
@@ -48,12 +53,20 @@ func (*Provider) Capabilities() domain.Capabilities {
 	}
 }
 
+// isCloud reports whether host is github.com or a GitHub Enterprise Cloud
+// host with data residency (*.ghe.com), as opposed to GitHub Enterprise
+// Server.
+func isCloud(host string) bool {
+	h := strings.ToLower(host)
+	return h == "github.com" || strings.HasSuffix(h, ".ghe.com")
+}
+
 // Sources implements provider.Provider.
 func (p *Provider) Sources() []provider.Source { return []provider.Source{p.gh} }
 
 // Client implements provider.Provider. The GitHub API client comes with the
 // GitHub provider batch.
-func (*Provider) Client(domain.Server, domain.Account, provider.TokenFunc) (provider.Client, error) {
+func (*Provider) Client(domain.Server, domain.Account, provider.TokenSource, provider.Deps) (provider.Client, error) {
 	return nil, provider.ErrNoClient
 }
 
@@ -103,7 +116,8 @@ func (s *GHSource) Discover(ctx context.Context) ([]domain.Server, []domain.Prob
 			switch {
 			case e.State == "success" && e.Login != "":
 				if srv == nil {
-					srv = &domain.Server{Host: h, WebURL: "https://" + h, APIBaseURL: apiBaseURL(h)}
+					srv = &domain.Server{Host: h, WebURL: "https://" + h, APIBaseURL: apiBaseURL(h),
+						GraphQLURL: graphQLURL(h), Capabilities: capabilities(h)}
 				}
 				srv.Accounts = append(srv.Accounts, domain.Account{Host: h, Login: e.Login, Active: e.Active})
 			case e.State == "timeout":
@@ -127,8 +141,7 @@ func (s *GHSource) Discover(ctx context.Context) ([]domain.Server, []domain.Prob
 
 // apiBaseURL is the REST API root of a GitHub host: api.github.com for
 // github.com, api.<tenant>.ghe.com for GitHub Enterprise Cloud with data
-// residency, and /api/v3 on a GitHub Enterprise Server host. The GraphQL
-// endpoint is derived from it by the API client.
+// residency, and /api/v3 on a GitHub Enterprise Server host.
 func apiBaseURL(host string) string {
 	h := strings.ToLower(host)
 	switch {
@@ -139,6 +152,16 @@ func apiBaseURL(host string) string {
 	default:
 		return "https://" + host + "/api/v3"
 	}
+}
+
+// graphQLURL is the GraphQL endpoint of a GitHub host. It is not always the
+// REST root plus "/graphql": GitHub Enterprise Server serves it at /api/graphql,
+// beside /api/v3.
+func graphQLURL(host string) string {
+	if isCloud(host) {
+		return apiBaseURL(host) + "/graphql"
+	}
+	return "https://" + host + "/api/graphql"
 }
 
 // Token returns the account's token from `gh auth token --hostname <host>

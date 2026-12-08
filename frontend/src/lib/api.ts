@@ -29,17 +29,23 @@ export { config, domain };
 export type ProviderKind = domain.ProviderKind | (string & {});
 export type SourceKind = domain.SourceKind | (string & {});
 
-export type Account = Omit<domain.Account, "provider" | "source"> & { provider: ProviderKind; source: SourceKind };
+/**
+ * A login on a server, identified by provider, host and login. `sources` lists
+ * every source that knows it, highest precedence first; its token comes from
+ * the first.
+ */
+export type Account = Omit<domain.Account, "provider" | "sources"> & { provider: ProviderKind; sources: SourceKind[] };
 export type Problem = Omit<domain.Problem, "provider" | "source"> & { provider: ProviderKind; source: SourceKind };
 export type Capabilities = domain.Capabilities;
 /**
- * A server a provider reaches, with its accounts. Go sends a nil slice as
- * null, so the generated types allow null; providersQuery turns every null
- * list into an empty one, so components always get arrays.
+ * A server a provider reaches, merged across the sources that know it, with
+ * its own capabilities and its accounts. Go sends a nil slice as null, so the
+ * generated types allow null; providersQuery turns every null list into an
+ * empty one, so components always get arrays.
  */
-export type Server = Omit<domain.Server, "provider" | "source" | "accounts"> & {
+export type Server = Omit<domain.Server, "provider" | "sources" | "accounts"> & {
   provider: ProviderKind;
-  source: SourceKind;
+  sources: SourceKind[];
   accounts: Account[];
 };
 export type ProviderStatus = Omit<domain.ProviderStatus, "kind" | "servers" | "problems"> & {
@@ -90,7 +96,11 @@ export const providersQuery = queryOptions({
     return (res.providers ?? []).map((p) => ({
       ...p,
       problems: p.problems ?? [],
-      servers: (p.servers ?? []).map((s) => ({ ...s, accounts: s.accounts ?? [] })),
+      servers: (p.servers ?? []).map((s) => ({
+        ...s,
+        sources: s.sources ?? [],
+        accounts: (s.accounts ?? []).map((a) => ({ ...a, sources: a.sources ?? [] })),
+      })),
     }));
   },
   // Logins change rarely, and discovery runs a CLI per source.

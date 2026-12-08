@@ -13,8 +13,10 @@ import (
 //
 // The patterns are .gitignore patterns, matched by go-git's gitignore
 // matcher, as if they were the lines of one .gitignore file at the repo root.
-// The same rules serve the shipped defaults, the repo settings and the
-// linguist-generated paths from .gitattributes:
+// The same rules serve the shipped defaults and the repo settings. The
+// linguist-generated paths from .gitattributes follow the attributes rules
+// instead and have their own GeneratedMatcher; a file is left out when either
+// matcher says so.
 //
 //   - A pattern without a slash ("pnpm-lock.yaml", "*.snap") matches a file
 //     or directory name at any depth; a matching directory ignores
@@ -26,8 +28,8 @@ import (
 //   - "**" matches any number of directories: "**/gen/**", "api/**/*.json".
 //     A trailing "/**" matches everything inside a directory, but not a file
 //     of that name, as in git.
-//   - "*", "?" and "[...]" match within one path segment. Braces ("{a,b}")
-//     have no special meaning, as in git.
+//   - "*", "?" and "[...]" match within one path segment; "[^...]" is a
+//     negated class. Braces ("{a,b}") have no special meaning, as in git.
 //   - "!" negates: a later "!keep.lock" un-ignores what an earlier pattern
 //     ignored. The last matching pattern wins, so order matters; see
 //     MergeIgnoreGlobs. Unlike git, which never looks inside an excluded
@@ -41,6 +43,19 @@ import (
 //     instead.
 //
 // Matching is case-sensitive, like git on Linux and the forges' diff paths.
+//
+// Known limitations, accepted because they come from go-git's matcher (which
+// matches each segment with filepath.Match) and Greenlight does not work
+// around them:
+//
+//   - A "**" that is not a whole path segment does not behave like "*" as in
+//     git: "src/**.ts" matches nothing. A leading "**" before a name
+//     ("**.min.js") matches the name at any depth.
+//   - "[!...]" is not a negated class as in git: "!" is a literal character,
+//     so "*.[!j]s" matches "a.js" and "a.!s" but not "a.ts". Write
+//     "[^...]" instead.
+//   - A "]" as the first character of a class is not supported; such a glob
+//     is reported as invalid.
 type IgnoreMatcher struct {
 	matcher gitignore.Matcher
 	invalid []InvalidGlob
@@ -139,16 +154,17 @@ func (m *IgnoreMatcher) Invalid() []InvalidGlob {
 }
 
 // MergeIgnoreGlobs builds a repo's effective ignore globs from the app-wide
-// defaults, the repo's own globs and the repo's linguist-generated paths, in
-// that order, so a later "!" negation (from the repo settings, or a
-// linguist-generated=false line) can un-ignore what an earlier source
-// ignored. It trims whitespace and drops empty entries and duplicates. A
+// defaults and the repo's own globs, in that order, so a later "!" negation
+// in the repo settings can un-ignore what a default ignored. The repo's
+// linguist-generated paths are not part of it: they go to a GeneratedMatcher,
+// so a cleared linguist-generated can never un-ignore a default or a repo
+// glob. It trims whitespace and drops empty entries and duplicates. A
 // duplicate keeps its last position, because with "the last matching pattern
 // wins" only the last copy of a pattern can decide a match, so the result
 // matches exactly what the full list would.
-func MergeIgnoreGlobs(appDefaults, repoGlobs, generatedPaths []string) []string {
+func MergeIgnoreGlobs(appDefaults, repoGlobs []string) []string {
 	var all []string
-	for _, g := range slices.Concat(appDefaults, repoGlobs, generatedPaths) {
+	for _, g := range slices.Concat(appDefaults, repoGlobs) {
 		if g = strings.TrimSpace(g); g != "" {
 			all = append(all, g)
 		}

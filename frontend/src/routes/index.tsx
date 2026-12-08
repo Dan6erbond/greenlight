@@ -103,9 +103,7 @@ function ProviderCard({ provider }: { provider: ProviderStatus }) {
                 : "Turned off in the settings."}
             </CardDescription>
           </div>
-          {provider.enabled ? (
-            <CapabilityBadges capabilities={provider.capabilities} />
-          ) : (
+          {provider.enabled ? null : (
             <Badge variant="outline">
               <PowerOff aria-hidden />
               Off
@@ -119,7 +117,7 @@ function ProviderCard({ provider }: { provider: ProviderStatus }) {
             ) : (
               <ul className="flex flex-col gap-3">
                 {provider.servers.map((s) => (
-                  <ServerItem key={`${s.host}:${s.source}`} server={s} />
+                  <ServerItem key={s.host} server={s} />
                 ))}
               </ul>
             )}
@@ -131,7 +129,7 @@ function ProviderCard({ provider }: { provider: ProviderStatus }) {
   );
 }
 
-/** What the provider's forge can report, as small badges. */
+/** What a server can report, as small badges. */
 function CapabilityBadges({ capabilities }: { capabilities: Capabilities }) {
   const labels = [
     viewedLabel[capabilities.viewedFiles],
@@ -141,7 +139,7 @@ function CapabilityBadges({ capabilities }: { capabilities: Capabilities }) {
     capabilities.commitsBehind ? "Commits behind" : null,
   ].filter((l): l is string => Boolean(l));
   return (
-    <ul className="flex flex-wrap gap-1.5 @sm:max-w-1/2 @sm:justify-end" aria-label="What this provider reports">
+    <ul className="flex flex-wrap gap-1.5" aria-label="What this server reports">
       {labels.map((l) => (
         <li key={l}>
           <Badge variant="secondary">{l}</Badge>
@@ -159,23 +157,33 @@ function ServerItem({ server }: { server: Server }) {
           <ServerIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate font-medium">{server.host}</span>
         </div>
-        <span className="truncate text-xs text-muted-foreground">
-          From {sourceLabel[server.source] ?? server.source}
-        </span>
+        <span className="truncate text-xs text-muted-foreground">From {sourceList(server.sources)}</span>
+      </div>
+      <div className="mt-2">
+        <CapabilityBadges capabilities={server.capabilities} />
       </div>
       <ul className="mt-2 divide-y">
         {server.accounts.map((acc) => (
-          <AccountRow key={acc.login} account={acc} />
+          <AccountRow key={acc.login} account={acc} showSources={server.sources.length > 1} />
         ))}
       </ul>
     </li>
   );
 }
 
-function AccountRow({ account }: { account: Account }) {
+/**
+ * One login. When several sources know the server, the row says which of them
+ * know this login; the first one hands out its token.
+ */
+function AccountRow({ account, showSources }: { account: Account; showSources: boolean }) {
   return (
     <li className="flex min-h-10 items-center justify-between gap-4 py-1.5">
-      <span className="truncate text-sm">{account.login}</span>
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-sm">{account.login}</span>
+        {showSources ? (
+          <span className="truncate text-xs text-muted-foreground">From {sourceList(account.sources)}</span>
+        ) : null}
+      </div>
       {account.active ? <Badge>Active</Badge> : null}
     </li>
   );
@@ -213,6 +221,11 @@ function ProblemList({ kind, problems }: { kind: string; problems: Problem[] }) 
       </ul>
     </section>
   );
+}
+
+/** The sources that know a server or account, highest precedence first. */
+function sourceList(sources: string[]): string {
+  return sources.map((s) => sourceLabel[s] ?? s).join(", ");
 }
 
 function plural(n: number, word: string): string {

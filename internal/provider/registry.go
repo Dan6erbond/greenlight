@@ -4,26 +4,54 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 )
 
 // Registry holds the providers in a fixed order and knows which are
-// enabled. Every provider is enabled until SetEnabled switches it off. It is
-// safe for concurrent use.
+// enabled. Every provider is enabled until SetEnabled switches it off. It
+// remembers what the last discovery of each provider found, merged across
+// sources (see the package comment), so Token, Client and Server can find the
+// right source and server from an account's provider, host and login alone.
+// It is safe for concurrent use.
 type Registry struct {
 	providers []Provider
 
 	mu       sync.RWMutex
 	disabled map[domain.ProviderKind]bool
+	found    map[domain.ProviderKind]*foundIndex
+	deps     Deps
+
+	// discovery lets concurrent lookups that miss share one rediscovery of
+	// their provider.
+	discovery singleflight.Group
+}
+
+// foundIndex is what the last discovery of one provider found.
+type foundIndex struct {
+	// servers by Server.Key.
+	servers map[string]domain.Server
+	// accounts by Account.Key.
+	accounts map[string]accountEntry
+}
+
+// accountEntry is a merged account with the sources that know it, highest
+// precedence first.
+type accountEntry struct {
+	acc     domain.Account
+	sources []Source
 }
 
 // NewRegistry registers the providers in the given order, which is also the
 // order of Discover's result. It fails on an invalid or duplicate provider
-// kind, or a provider with two sources of the same kind.
+// kind, or a provider with two sources of the same kind. The clients get a
+// Deps with http.DefaultClient until SetDeps replaces it.
 func NewRegistry(providers ...Provider) (*Registry, error) {
 	seen := map[domain.ProviderKind]bool{}
 	for _, p := range providers {
@@ -43,7 +71,23 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 			sources[s.Kind()] = true
 		}
 	}
-	return &Registry{providers: slices.Clone(providers), disabled: map[domain.ProviderKind]bool{}}, nil
+	return &Registry{
+		providers: slices.Clone(providers),
+		disabled:  map[domain.ProviderKind]bool{},
+		found:     map[domain.ProviderKind]*foundIndex{},
+		deps:      Deps{HTTP: http.DefaultClient},
+	}, nil
+}
+
+// SetDeps replaces the dependencies passed to every client created from now
+// on. A nil HTTP client means http.DefaultClient.
+func (r *Registry) SetDeps(d Deps) {
+	if d.HTTP == nil {
+		d.HTTP = http.DefaultClient
+	}
+	r.mu.Lock()
+	r.deps = d
+	r.mu.Unlock()
 }
 
 // SetEnabled sets which providers are enabled, for example from the app
@@ -95,118 +139,278 @@ func (r *Registry) lookup(kind domain.ProviderKind) (Provider, bool) {
 }
 
 // Discover asks every source of every enabled provider, all at once, for
-// its servers and accounts. Disabled providers are listed with Enabled false
+// its servers and accounts, and merges what several sources know about the
+// same server or account. Disabled providers are listed with Enabled false
 // and are not asked. It never fails as a whole: one provider's or source's
 // problems never hide the others' servers. Every list in the result is
-// non-nil, servers are sorted by host and then source, and accounts by login.
+// non-nil, servers are sorted by host and accounts by login.
 func (r *Registry) Discover(ctx context.Context) domain.Discovery {
+	statuses := make([]domain.ProviderStatus, len(r.providers))
+	var wg sync.WaitGroup
+	for i, p := range r.providers {
+		if !r.Enabled(p.Kind()) {
+			statuses[i] = newStatus(p, false)
+			continue
+		}
+		wg.Go(func() { statuses[i] = r.discoverProvider(ctx, p) })
+	}
+	wg.Wait()
+	return domain.Discovery{Providers: statuses}
+}
+
+func newStatus(p Provider, enabled bool) domain.ProviderStatus {
+	return domain.ProviderStatus{
+		Kind:         p.Kind(),
+		Name:         p.Name(),
+		Enabled:      enabled,
+		Capabilities: p.Capabilities(),
+		Servers:      []domain.Server{},
+		Problems:     []domain.Problem{},
+	}
+}
+
+// rankSources orders sources by precedence: a manual source first, then the
+// others in the provider's order.
+func rankSources(sources []Source) []Source {
+	ranked := slices.Clone(sources)
+	slices.SortStableFunc(ranked, func(a, b Source) int {
+		return cmp.Compare(rank(a.Kind()), rank(b.Kind()))
+	})
+	return ranked
+}
+
+func rank(k domain.SourceKind) int {
+	if k == domain.SourceManual {
+		return 0
+	}
+	return 1
+}
+
+func serverKey(kind domain.ProviderKind, host string) string {
+	return domain.Server{Provider: kind, Host: host}.Key()
+}
+
+// discoverProvider asks every source of one provider and merges their
+// servers and accounts by key, in source precedence order, so the first
+// source to report a server or an account decides its fields. Unless ctx was
+// cancelled, it then replaces what the registry remembers for the provider.
+func (r *Registry) discoverProvider(ctx context.Context, p Provider) domain.ProviderStatus {
 	type found struct {
 		servers  []domain.Server
 		problems []domain.Problem
 	}
-	statuses := make([]domain.ProviderStatus, len(r.providers))
-	results := make([][]found, len(r.providers))
+	sources := rankSources(p.Sources())
+	results := make([]found, len(sources))
 	var wg sync.WaitGroup
-	for i, p := range r.providers {
-		statuses[i] = domain.ProviderStatus{
-			Kind:         p.Kind(),
-			Name:         p.Name(),
-			Enabled:      r.Enabled(p.Kind()),
-			Capabilities: p.Capabilities(),
-			Servers:      []domain.Server{},
-			Problems:     []domain.Problem{},
-		}
-		if !statuses[i].Enabled {
-			continue
-		}
-		sources := p.Sources()
-		results[i] = make([]found, len(sources))
-		for j, s := range sources {
-			wg.Go(func() { results[i][j].servers, results[i][j].problems = s.Discover(ctx) })
-		}
+	for j, s := range sources {
+		wg.Go(func() { results[j].servers, results[j].problems = s.Discover(ctx) })
 	}
 	wg.Wait()
 
-	for i, p := range r.providers {
-		st := &statuses[i]
-		for j, s := range p.Sources() {
-			if j >= len(results[i]) {
-				break
+	st := newStatus(p, true)
+	servers := map[string]*domain.Server{}
+	// accountSources holds indexes into sources, because Source values need
+	// not be comparable.
+	accountSources := map[string][]int{}
+	var order []string
+	for j, s := range sources {
+		for _, in := range results[j].servers {
+			k := serverKey(p.Kind(), in.Host)
+			srv, ok := servers[k]
+			if !ok {
+				first := in
+				srv = &first
+				srv.Provider = p.Kind()
+				if srv.Capabilities == (domain.Capabilities{}) {
+					srv.Capabilities = p.Capabilities()
+				}
+				srv.Sources, srv.Accounts = nil, nil
+				servers[k] = srv
+				order = append(order, k)
 			}
-			for _, srv := range results[i][j].servers {
-				st.Servers = append(st.Servers, normalizeServer(srv, p.Kind(), s.Kind()))
-			}
-			for _, prob := range results[i][j].problems {
-				prob.Provider, prob.Source = p.Kind(), s.Kind()
-				st.Problems = append(st.Problems, prob)
+			srv.Sources = appendNew(srv.Sources, s.Kind())
+			for _, a := range in.Accounts {
+				a.Provider, a.Host = p.Kind(), srv.Host
+				ak := a.Key()
+				i := slices.IndexFunc(srv.Accounts, func(b domain.Account) bool { return b.Key() == ak })
+				if i < 0 {
+					a.Sources = nil
+					srv.Accounts = append(srv.Accounts, a)
+					i = len(srv.Accounts) - 1
+				}
+				srv.Accounts[i].Sources = appendNew(srv.Accounts[i].Sources, s.Kind())
+				srv.Accounts[i].Active = srv.Accounts[i].Active || a.Active
+				accountSources[ak] = appendNew(accountSources[ak], j)
 			}
 		}
-		slices.SortStableFunc(st.Servers, func(a, b domain.Server) int {
-			return cmp.Or(
-				cmp.Compare(strings.ToLower(a.Host), strings.ToLower(b.Host)),
-				cmp.Compare(a.Source, b.Source),
-			)
+		for _, prob := range results[j].problems {
+			prob.Provider, prob.Source = p.Kind(), s.Kind()
+			st.Problems = append(st.Problems, prob)
+		}
+	}
+
+	idx := &foundIndex{servers: map[string]domain.Server{}, accounts: map[string]accountEntry{}}
+	for _, k := range order {
+		srv := *servers[k]
+		slices.SortStableFunc(srv.Accounts, func(a, b domain.Account) int {
+			return cmp.Compare(strings.ToLower(a.Login), strings.ToLower(b.Login))
 		})
+		if srv.Accounts == nil {
+			srv.Accounts = []domain.Account{}
+		}
+		for _, a := range srv.Accounts {
+			e := accountEntry{acc: a}
+			for _, j := range accountSources[a.Key()] {
+				e.sources = append(e.sources, sources[j])
+			}
+			idx.accounts[a.Key()] = e
+		}
+		idx.servers[k] = srv
+		st.Servers = append(st.Servers, srv)
 	}
-	return domain.Discovery{Providers: statuses}
-}
-
-// normalizeServer stamps the provider and source on a server and its
-// accounts, and sorts the accounts by login.
-func normalizeServer(s domain.Server, p domain.ProviderKind, src domain.SourceKind) domain.Server {
-	s.Provider, s.Source = p, src
-	accs := make([]domain.Account, 0, len(s.Accounts))
-	for _, a := range s.Accounts {
-		a.Provider, a.Source, a.Host = p, src, s.Host
-		accs = append(accs, a)
-	}
-	slices.SortStableFunc(accs, func(a, b domain.Account) int {
-		return cmp.Compare(strings.ToLower(a.Login), strings.ToLower(b.Login))
+	slices.SortStableFunc(st.Servers, func(a, b domain.Server) int {
+		return cmp.Compare(strings.ToLower(a.Host), strings.ToLower(b.Host))
 	})
-	s.Accounts = accs
-	return s
+
+	if ctx.Err() == nil {
+		r.mu.Lock()
+		r.found[p.Kind()] = idx
+		r.mu.Unlock()
+	}
+	return st
 }
 
-// source finds the source an account came from, if its provider is enabled.
-func (r *Registry) source(acc domain.Account) (Source, error) {
+func appendNew[T comparable](list []T, v T) []T {
+	if slices.Contains(list, v) {
+		return list
+	}
+	return append(list, v)
+}
+
+// known looks an account and its server up in what the last discovery found.
+func (r *Registry) known(kind domain.ProviderKind, acc domain.Account) (accountEntry, domain.Server, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	idx := r.found[kind]
+	if idx == nil {
+		return accountEntry{}, domain.Server{}, false
+	}
+	e, ok := idx.accounts[acc.Key()]
+	if !ok || len(e.sources) == 0 {
+		return accountEntry{}, domain.Server{}, false
+	}
+	return e, idx.servers[serverKey(kind, acc.Host)], true
+}
+
+// knownServer looks a server up in what the last discovery found.
+func (r *Registry) knownServer(kind domain.ProviderKind, host string) (domain.Server, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if idx := r.found[kind]; idx != nil {
+		srv, ok := idx.servers[serverKey(kind, host)]
+		return srv, ok
+	}
+	return domain.Server{}, false
+}
+
+// rediscover runs one discovery of the provider for every concurrent caller
+// that missed. The shared discovery does not end when one caller gives up
+// (each CLI call has its own timeout); each caller waits on its own context.
+func (r *Registry) rediscover(ctx context.Context, p Provider) error {
+	ch := r.discovery.DoChan(string(p.Kind()), func() (any, error) {
+		r.discoverProvider(context.WithoutCancel(ctx), p)
+		return nil, nil
+	})
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// resolve finds the enabled provider, the merged account and its server for
+// an account given by provider, host and login. When the last discovery did
+// not find the account, it discovers the provider again once.
+func (r *Registry) resolve(ctx context.Context, acc domain.Account) (Provider, accountEntry, domain.Server, error) {
 	p, err := r.Provider(acc.Provider)
 	if err != nil {
-		return nil, err
+		return nil, accountEntry{}, domain.Server{}, err
 	}
-	for _, s := range p.Sources() {
-		if s.Kind() == acc.Source {
-			return s, nil
-		}
+	if e, srv, ok := r.known(p.Kind(), acc); ok {
+		return p, e, srv, nil
 	}
-	return nil, fmt.Errorf("the %s provider has no source %q", p.Name(), acc.Source)
+	if err := r.rediscover(ctx, p); err != nil {
+		return nil, accountEntry{}, domain.Server{}, fmt.Errorf("looking up the account %s: %w", acc.Key(), err)
+	}
+	if e, srv, ok := r.known(p.Kind(), acc); ok {
+		return p, e, srv, nil
+	}
+	return nil, accountEntry{}, domain.Server{}, fmt.Errorf("no source of the %s provider knows the account %s", p.Name(), acc.Key())
 }
 
-// Token returns the account's token from the source it came from.
+// Token returns the account's token from the highest-precedence source that
+// knows it. Only the account's provider, host and login are used.
 func (r *Registry) Token(ctx context.Context, acc domain.Account) (string, error) {
-	s, err := r.source(acc)
+	_, e, _, err := r.resolve(ctx, acc)
 	if err != nil {
 		return "", err
 	}
-	return s.Token(ctx, acc)
+	return e.sources[0].Token(ctx, e.acc)
 }
 
 // Forget drops the account's cached token, for example after the API
-// rejected it.
+// rejected it. It never runs a discovery: an account the registry does not
+// know has no cached token.
 func (r *Registry) Forget(acc domain.Account) {
-	if s, err := r.source(acc); err == nil {
-		s.Forget(acc)
+	if !r.Enabled(acc.Provider) {
+		return
+	}
+	if e, _, ok := r.known(acc.Provider, acc); ok {
+		e.sources[0].Forget(e.acc)
 	}
 }
 
-// Client returns the API client for an account on a server, with the token
-// fetched through the registry.
-func (r *Registry) Client(server domain.Server, acc domain.Account) (Client, error) {
-	p, err := r.Provider(acc.Provider)
+// Server returns the merged server of a provider on host, as the last
+// discovery found it (discovering the provider again if it did not), for
+// example for its capabilities.
+func (r *Registry) Server(ctx context.Context, kind domain.ProviderKind, host string) (domain.Server, error) {
+	p, err := r.Provider(kind)
+	if err != nil {
+		return domain.Server{}, err
+	}
+	if srv, ok := r.knownServer(kind, host); ok {
+		return srv, nil
+	}
+	if err := r.rediscover(ctx, p); err != nil {
+		return domain.Server{}, fmt.Errorf("looking up the server %s: %w", serverKey(kind, host), err)
+	}
+	if srv, ok := r.knownServer(kind, host); ok {
+		return srv, nil
+	}
+	return domain.Server{}, fmt.Errorf("no source of the %s provider knows the server %s", p.Name(), host)
+}
+
+// Client returns the API client for an account, given by provider, host and
+// login (for example rebuilt with RepoRef.AccountRef). The client gets the
+// account's server, a token source that always asks the registry (so it
+// follows the highest-precedence source) and the registry's Deps.
+func (r *Registry) Client(ctx context.Context, acc domain.Account) (Client, error) {
+	p, e, srv, err := r.resolve(ctx, acc)
 	if err != nil {
 		return nil, err
 	}
-	if server.Provider != acc.Provider || !strings.EqualFold(server.Host, acc.Host) {
-		return nil, fmt.Errorf("account %s does not belong to server %s", acc.Key(), server.Key())
-	}
-	return p.Client(server, acc, func(ctx context.Context) (string, error) { return r.Token(ctx, acc) })
+	r.mu.RLock()
+	deps := r.deps
+	r.mu.RUnlock()
+	return p.Client(srv, e.acc, accountTokens{r: r, acc: e.acc}, deps)
 }
+
+// accountTokens is the TokenSource the registry hands to a client.
+type accountTokens struct {
+	r   *Registry
+	acc domain.Account
+}
+
+func (t accountTokens) Token(ctx context.Context) (string, error) { return t.r.Token(ctx, t.acc) }
+func (t accountTokens) Forget()                                   { t.r.Forget(t.acc) }

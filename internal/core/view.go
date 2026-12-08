@@ -7,8 +7,8 @@ import (
 )
 
 // The view model is what the frontend renders. It is JSON-tagged in camelCase
-// and carries no provider-specific details beyond links and each repo's
-// provider capabilities, which the frontend adapts to (for example by hiding
+// and carries no provider-specific details beyond links and the capabilities of
+// each repo's server, which the frontend adapts to (for example by hiding
 // "commits behind" on a forge that does not report it).
 //
 // Times are absolute timestamps (time.Time, serialised as RFC 3339), never
@@ -80,7 +80,7 @@ type RepoView struct {
 	Provider domain.ProviderKind `json:"provider"`
 	Host     string              `json:"host"`
 	FullPath string              `json:"fullPath"`
-	// Capabilities are what the repo's provider can report.
+	// Capabilities are what the repo's server can report.
 	Capabilities domain.Capabilities `json:"capabilities"`
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,13 +46,13 @@ func plainOK() clitest.Call {
 	return clitest.Call{Out: []byte(`{"hosts":[{"host":"plain.example.com","state":"success","user":"dave","token_source":"config"}]}`)}
 }
 
-// accounts flattens a discovery into "provider:host/login (source)" lines.
+// accounts flattens a discovery into "provider:host/login (sources)" lines.
 func accounts(d domain.Discovery) []string {
 	var out []string
 	for _, p := range d.Providers {
 		for _, s := range p.Servers {
 			for _, a := range s.Accounts {
-				out = append(out, fmt.Sprintf("%s:%s/%s (%s, active %v)", a.Provider, a.Host, a.Login, a.Source, a.Active))
+				out = append(out, fmt.Sprintf("%s:%s/%s (%v, active %v)", a.Provider, a.Host, a.Login, a.Sources, a.Active))
 			}
 		}
 	}
@@ -69,10 +70,10 @@ func TestDiscoverMergesBothCLIs(t *testing.T) {
 		t.Fatalf("providers = %+v; want GitHub, then GitLab", got.Providers)
 	}
 	want := []string{
-		"github:github.com/alice (gh, active false)",
-		"github:github.com/Work (gh, active true)",
-		"gitlab:git.example.com/bob (glab, active true)",
-		"gitlab:plain.example.com/dave (glab, active true)",
+		"github:github.com/alice ([gh], active false)",
+		"github:github.com/Work ([gh], active true)",
+		"gitlab:git.example.com/bob ([glab], active true)",
+		"gitlab:plain.example.com/dave ([glab], active true)",
 	}
 	if fmt.Sprint(accounts(got)) != fmt.Sprint(want) {
 		t.Fatalf("accounts = %v\nwant %v", accounts(got), want)
@@ -92,7 +93,8 @@ func TestDiscoverMergesBothCLIs(t *testing.T) {
 	if len(gl.Problems) != 1 || gl.Problems[0].Host != "gone.example.com" || gl.Problems[0].Provider != domain.ProviderGitLab {
 		t.Errorf("GitLab problems = %+v", gl.Problems)
 	}
-	if s := gh.Servers[0]; s.Provider != domain.ProviderGitHub || s.Source != domain.SourceGitHubCLI || s.Key() != "github:github.com" {
+	if s := gh.Servers[0]; s.Provider != domain.ProviderGitHub || !slices.Equal(s.Sources, []domain.SourceKind{domain.SourceGitHubCLI}) ||
+		s.Key() != "github:github.com" || !s.Capabilities.NativeStacks || s.GraphQLURL != "https://api.github.com/graphql" {
 		t.Errorf("GitHub server = %+v", s)
 	}
 }
@@ -146,21 +148,31 @@ func TestDisabledProviderIsNotAsked(t *testing.T) {
 	if r.Count(glabPath) != 0 {
 		t.Fatal("discovery ran glab although GitLab is disabled")
 	}
-	if _, err := reg.Token(context.Background(), domain.Account{Provider: domain.ProviderGitLab, Source: domain.SourceGitLabCLI, Host: "h"}); err == nil {
+	if _, err := reg.Token(context.Background(), domain.Account{Provider: domain.ProviderGitLab, Host: "h"}); err == nil {
 		t.Fatal("Token() handed out a token of a disabled provider")
 	}
 }
 
+// The accounts as a pinned repo names them: provider, host and login only.
 var (
-	ghAcc = domain.Account{Provider: domain.ProviderGitHub, Source: domain.SourceGitHubCLI, Host: "github.com", Login: "alice"}
-	glAcc = domain.Account{Provider: domain.ProviderGitLab, Source: domain.SourceGitLabCLI, Host: "git.example.com", Login: "bob"}
+	ghAcc = domain.Account{Provider: domain.ProviderGitHub, Host: "github.com", Login: "alice"}
+	glAcc = domain.Account{Provider: domain.ProviderGitLab, Host: "git.example.com", Login: "bob"}
 )
 
+// withLogins adds the discovery answers a token lookup needs: the registry
+// discovers a provider before it hands out the first token of an account.
+func withLogins(t *testing.T, answers map[string]clitest.Call) map[string]clitest.Call {
+	answers[ghStatusCmd] = clitest.Call{Out: []byte(ghJSON)}
+	answers[glabPath] = clitest.File(t, "config.yml", glabConfigYAML)
+	answers[plainCheck] = plainOK()
+	return answers
+}
+
 func TestTokenIsFetchedOnceAndTrimmed(t *testing.T) {
-	r := &clitest.Runner{Answers: map[string]clitest.Call{
+	r := &clitest.Runner{Answers: withLogins(t, map[string]clitest.Call{
 		ghToken:   {Out: []byte("gho_fake\n")},
 		glabToken: {Out: []byte("glpat-fake\r\n")},
-	}}
+	})}
 	reg := NewWithRunner(r, time.Second)
 	for range 2 {
 		if tok, err := reg.Token(context.Background(), ghAcc); err != nil || tok != "gho_fake" {
@@ -170,25 +182,32 @@ func TestTokenIsFetchedOnceAndTrimmed(t *testing.T) {
 			t.Fatalf("GitLab token = %q, %v", tok, err)
 		}
 	}
-	if n := len(r.Calls()); n != 2 {
-		t.Fatalf("CLI called %d times, want 2 (tokens cached): %v", n, r.Calls())
+	if r.Count(ghToken) != 1 || r.Count(glabToken) != 1 || r.Count(ghStatusCmd) != 1 || r.Count(glabPath) != 1 {
+		t.Fatalf("CLI calls = %v; want one discovery and one token call per account (tokens cached)", r.Calls())
 	}
 	reg.Forget(ghAcc)
-	if _, err := reg.Token(context.Background(), ghAcc); err != nil || len(r.Calls()) != 3 {
-		t.Fatalf("Forget did not drop the cached token: %v, %d calls", err, len(r.Calls()))
+	if _, err := reg.Token(context.Background(), ghAcc); err != nil || r.Count(ghToken) != 2 {
+		t.Fatalf("Forget did not drop the cached token: %v, %d token calls", err, r.Count(ghToken))
+	}
+	if r.Count(ghStatusCmd) != 1 {
+		t.Fatal("Forget must not make the registry discover again")
 	}
 }
 
-func TestTokenNeedsAKnownSource(t *testing.T) {
+func TestTokenNeedsAKnownAccount(t *testing.T) {
 	acc := ghAcc
-	acc.Source = domain.SourceManual
-	if _, err := NewWithRunner(&clitest.Runner{}, time.Second).Token(context.Background(), acc); err == nil {
-		t.Fatal("Token() accepted an account from a source the provider does not have")
+	acc.Login = "nobody"
+	r := &clitest.Runner{Answers: withLogins(t, map[string]clitest.Call{})}
+	if _, err := NewWithRunner(r, time.Second).Token(context.Background(), acc); err == nil {
+		t.Fatal("Token() handed out a token for a login no source knows")
+	}
+	if r.Count("gh auth token --hostname github.com --user nobody") != 0 {
+		t.Fatal("Token() asked gh for a login gh does not know")
 	}
 }
 
 func TestConcurrentTokenRequestsShareOneCLICall(t *testing.T) {
-	r := &clitest.Runner{Answers: map[string]clitest.Call{ghToken: {Out: []byte("gho_fake\n"), Delay: 50 * time.Millisecond}}}
+	r := &clitest.Runner{Answers: withLogins(t, map[string]clitest.Call{ghToken: {Out: []byte("gho_fake\n"), Delay: 50 * time.Millisecond}})}
 	reg := NewWithRunner(r, time.Second)
 	var wg sync.WaitGroup
 	var bad atomic.Int32
@@ -209,8 +228,9 @@ func TestConcurrentTokenRequestsShareOneCLICall(t *testing.T) {
 }
 
 func TestTokenCallerCancellationDoesNotFailOthers(t *testing.T) {
-	r := &clitest.Runner{Answers: map[string]clitest.Call{ghToken: {Out: []byte("gho_fake"), Delay: 100 * time.Millisecond}}}
+	r := &clitest.Runner{Answers: withLogins(t, map[string]clitest.Call{ghToken: {Out: []byte("gho_fake"), Delay: 100 * time.Millisecond}})}
 	reg := NewWithRunner(r, time.Second)
+	reg.Discover(context.Background())
 	ctx, cancel := context.WithCancel(context.Background())
 	first := make(chan error, 1)
 	go func() { _, err := reg.Token(ctx, ghAcc); first <- err }()
@@ -228,8 +248,9 @@ func TestTokenCallerCancellationDoesNotFailOthers(t *testing.T) {
 }
 
 func TestTokenErrorsNeverCarryStdout(t *testing.T) {
-	acc := domain.Account{Provider: domain.ProviderGitLab, Source: domain.SourceGitLabCLI, Host: "h", Login: "x"}
+	acc := domain.Account{Provider: domain.ProviderGitLab, Host: "h", Login: "x"}
 	r := &clitest.Runner{Answers: map[string]clitest.Call{
+		glabPath:                         clitest.File(t, "config.yml", hostH),
 		"glab config get token --host h": {Err: &cli.ExitError{Name: "glab config", Code: 1, Stdout: []byte("secret"), Stderr: "boom"}},
 	}}
 	_, err := NewWithRunner(r, time.Second).Token(context.Background(), acc)
@@ -240,9 +261,19 @@ func TestTokenErrorsNeverCarryStdout(t *testing.T) {
 }
 
 func TestTokenRejectsEmptyOutput(t *testing.T) {
-	acc := domain.Account{Provider: domain.ProviderGitLab, Source: domain.SourceGitLabCLI, Host: "h"}
-	r := &clitest.Runner{Answers: map[string]clitest.Call{"glab config get token --host h": {Out: []byte("\n")}}}
+	acc := domain.Account{Provider: domain.ProviderGitLab, Host: "h", Login: "x"}
+	r := &clitest.Runner{Answers: map[string]clitest.Call{
+		glabPath:                         clitest.File(t, "config.yml", hostH),
+		"glab config get token --host h": {Out: []byte("\n")},
+	}}
 	if _, err := NewWithRunner(r, time.Second).Token(context.Background(), acc); err == nil {
 		t.Fatal("Token() accepted empty output")
 	}
 }
+
+// hostH is a glab config with one login, x on host h.
+const hostH = `hosts:
+    h:
+        token: x
+        user: x
+`

@@ -92,12 +92,13 @@ func reviewer(login string, state domain.ReviewerState) prOpt {
 	}
 }
 
-// approvals sets the approvals given and the forge's required count; a
-// required count of zero means the forge requires none.
+// approvals sets the approvals given and the forge's required count, with
+// the forge's verdict following the count; a required count of zero means
+// the forge requires none.
 func approvals(got, needed int) prOpt {
 	return func(p *domain.PullRequest) {
 		p.Approvals = got
-		p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: needed}
+		p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: needed, Met: got >= needed}
 		if needed == 0 {
 			p.ApprovalRequirement = domain.ApprovalRequirement{Kind: domain.ApprovalsNotRequired}
 		}

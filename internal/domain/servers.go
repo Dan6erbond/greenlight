@@ -2,9 +2,12 @@ package domain
 
 import "strings"
 
-// Capabilities declare what a provider's forge can report. The core service
-// and the frontend adapt to them rather than to the provider kind, so a new
-// provider only has to describe itself honestly.
+// Capabilities declare what a forge can report. Every provider declares its
+// default set, and each server carries its own copy, which a source (or later
+// an API client, after probing the server) may narrow: GitHub Enterprise
+// Server has no native stacks, GitLab Free has no approval rules. The core
+// service and the frontend adapt to a server's capabilities rather than to
+// the provider kind, so a new provider only has to describe itself honestly.
 type Capabilities struct {
 	// ViewedFiles says whether per-file "Viewed" states are stored by the
 	// forge, inferred by the provider, or unknown.
@@ -19,22 +22,30 @@ type Capabilities struct {
 	// approval requirement is met (ApprovalsVerdict), even without a count.
 	ApprovalVerdict bool `json:"approvalVerdict"`
 	// ThreadResolution is true when review threads can be resolved, so
-	// "threads resolved" is a merge-readiness check.
+	// "threads resolved" is a merge-readiness check and threads can await an
+	// answer. Without it the core service ignores threads altogether.
 	ThreadResolution bool `json:"threadResolution"`
 	// CommitsBehind is true when the forge reports how many commits a pull
 	// request's head is behind its base branch.
 	CommitsBehind bool `json:"commitsBehind"`
 }
 
-// Account is one login on one server.
+// Account is one login on one server. It is identified by provider, host and
+// login only (see Key), not by the source it came from, so a pinned repo
+// keeps working when you switch how you log in (for example from the gh CLI
+// to a token added in Greenlight). An Account rebuilt from a RepoRef (see
+// RepoRef.AccountRef) is enough to get a token or a client from the provider
+// registry, which finds the source itself.
 type Account struct {
 	Provider ProviderKind `json:"provider"`
 	Host     string       `json:"host"`
 	Login    string       `json:"login"`
-	// Source is where the login came from; its token is fetched from there.
-	Source SourceKind `json:"source"`
-	// Active is true for the account the source uses by default on this
-	// server, for example gh's active account.
+	// Sources are every source that knows this login, highest precedence
+	// first; the account's token comes from the first. Discovery fills it in;
+	// it is not part of the account's identity.
+	Sources []SourceKind `json:"sources"`
+	// Active is true when a source that knows the login uses it by default on
+	// this server, for example gh's active account.
 	Active bool `json:"active"`
 }
 
@@ -44,8 +55,9 @@ func (a Account) Key() string {
 }
 
 // Server is one forge instance a provider can reach (github.com, a GitHub
-// Enterprise host, gitlab.com, a self-hosted GitLab), as found by one source,
-// with the accounts that source knows on it.
+// Enterprise host, gitlab.com, a self-hosted GitLab), merged across every
+// source that knows it, with the accounts on it. It is identified by provider
+// and host (see Key).
 type Server struct {
 	Provider ProviderKind `json:"provider"`
 	// Host is the web host name, for example "github.com" or "git.example.com".
@@ -53,10 +65,19 @@ type Server struct {
 	// WebURL is the root of the web UI, for example "https://github.com".
 	WebURL string `json:"webUrl"`
 	// APIBaseURL is the root of the forge's REST API, for example
-	// "https://api.github.com" or "https://git.example.com/api/v4". The API
-	// code only ever needs this and an account's token.
-	APIBaseURL string     `json:"apiBaseUrl"`
-	Source     SourceKind `json:"source"`
+	// "https://api.github.com" or "https://git.example.com/api/v4".
+	APIBaseURL string `json:"apiBaseUrl"`
+	// GraphQLURL is the forge's GraphQL endpoint, for example
+	// "https://api.github.com/graphql" or "https://git.example.com/api/graphql";
+	// empty when the forge has none.
+	GraphQLURL string `json:"graphqlUrl"`
+	// Capabilities are what this server can report. A source that leaves
+	// them zero gets the provider's default set.
+	Capabilities Capabilities `json:"capabilities"`
+	// Sources are every source that knows the server, highest precedence
+	// first. When sources disagree on the URLs or capabilities, the first
+	// one's win.
+	Sources []SourceKind `json:"sources"`
 	// Accounts are sorted by login.
 	Accounts []Account `json:"accounts"`
 }
@@ -84,9 +105,11 @@ type ProviderStatus struct {
 	Name string `json:"name"`
 	// Enabled is false for a provider switched off in the settings; it then
 	// has no servers and no problems, because discovery skipped it.
-	Enabled      bool         `json:"enabled"`
+	Enabled bool `json:"enabled"`
+	// Capabilities are the provider's default set; each server carries its
+	// own, possibly narrower, set.
 	Capabilities Capabilities `json:"capabilities"`
-	// Servers are sorted by host, then source.
+	// Servers are sorted by host, one per host.
 	Servers  []Server  `json:"servers"`
 	Problems []Problem `json:"problems"`
 }

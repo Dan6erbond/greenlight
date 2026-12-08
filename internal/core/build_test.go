@@ -193,8 +193,8 @@ func TestReposWithDifferentViewers(t *testing.T) {
 	// Threads are judged against each repo's own viewer.
 	th := thread(domain.Thread{LastCommentAuthor: "bob"})
 	in.Repos = []RepoInput{
-		{Repo: a, Viewer: "me", Items: []domain.ReviewItem{single(newPR(1, author("me"), th))}},
-		{Repo: b, Viewer: "bob", Items: []domain.ReviewItem{single(newPR(1, author("bob"), th, approvals(1, 1)))}},
+		{Repo: a, Viewer: "me", Capabilities: allCaps, Items: []domain.ReviewItem{single(newPR(1, author("me"), th))}},
+		{Repo: b, Viewer: "bob", Capabilities: allCaps, Items: []domain.ReviewItem{single(newPR(1, author("bob"), th, approvals(1, 1)))}},
 	}
 	for _, iv := range BuildDashboard(in).Items {
 		m := iv.PRs[0].Mine
