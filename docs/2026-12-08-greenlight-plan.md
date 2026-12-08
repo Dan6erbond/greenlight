@@ -188,7 +188,7 @@ An `http_cache` table stores, per account and request URL, the last `ETag` and t
 
 ## How the build is coordinated
 
-I (the main session) coordinate and do not write feature code myself. Each batch goes to a builder subagent with a brief that contains only what it needs: this plan's relevant sections, the interfaces it must use and the files it owns. When a batch is done, a separate reviewer subagent reads the diff without the builder's reasoning, a fixer subagent addresses the confirmed findings, and I check the result (it builds, it runs) before committing it and starting the next batch. Batches that do not touch the same files run in parallel.
+I (the main session) coordinate and do not write feature code myself. Each batch goes to a builder subagent with a brief that contains only what it needs: this plan's relevant sections, the interfaces it must use and the files it owns. When a batch is done, a separate reviewer subagent reads the diff without the builder's reasoning, a fixer subagent addresses the confirmed findings, and I check the result (it builds, it runs) before committing it and starting the next batch. Batches that do not touch the same files run in parallel. To spare the machine, agents check their work in one long-running `wails3 dev` session with hot reload instead of repeated full builds, and run `wails3 build` once at the end of a batch.
 
 ## Tasks
 
