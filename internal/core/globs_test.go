@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Dan6erbond/greenlight/internal/config"
+	"github.com/Dan6erbond/greenlight/internal/defaults"
 )
 
 func TestIgnoreMatcher(t *testing.T) {
@@ -105,7 +105,7 @@ func TestIgnoreMatcherInvalidAndComments(t *testing.T) {
 // The shipped defaults must all compile, and the directory ones must match
 // at any depth.
 func TestShippedDefaultGlobs(t *testing.T) {
-	m := NewIgnoreMatcher(config.DefaultIgnoreGlobs)
+	m := NewIgnoreMatcher(defaults.IgnoreGlobs)
 	if bad := m.Invalid(); len(bad) > 0 {
 		t.Fatalf("invalid shipped defaults: %v", bad)
 	}
@@ -122,7 +122,7 @@ func TestShippedDefaultGlobs(t *testing.T) {
 // BenchmarkIgnoreMatcherDefaults matches 5,000 paths against the shipped
 // default globs.
 func BenchmarkIgnoreMatcherDefaults(b *testing.B) {
-	m := NewIgnoreMatcher(config.DefaultIgnoreGlobs)
+	m := NewIgnoreMatcher(defaults.IgnoreGlobs)
 	if len(m.Invalid()) > 0 {
 		b.Fatalf("invalid defaults: %v", m.Invalid())
 	}
