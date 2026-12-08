@@ -14,7 +14,7 @@ import (
 // AppSettings returns the app settings with the app-wide ignore globs.
 func (s *Store) AppSettings(ctx context.Context) (AppSettings, error) {
 	var out AppSettings
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		out, err = readAppSettings(ctx, q)
 		return err
@@ -34,6 +34,7 @@ func readAppSettings(ctx context.Context, q *db.Queries) (AppSettings, error) {
 	return AppSettings{
 		ReadingPaceLinesPerHour: int(row.ReadingPaceLinesPerHour),
 		RefreshIntervalMinutes:  int(row.RefreshIntervalMinutes),
+		Theme:                   Theme(row.Theme),
 		IgnoreGlobs:             globs,
 	}, nil
 }
@@ -60,6 +61,7 @@ func writeAppSettings(ctx context.Context, q *db.Queries, in AppSettings) error 
 	if err := q.UpdateAppSettings(ctx, db.UpdateAppSettingsParams{
 		ReadingPaceLinesPerHour: int64(in.ReadingPaceLinesPerHour),
 		RefreshIntervalMinutes:  int64(in.RefreshIntervalMinutes),
+		Theme:                   string(in.Theme),
 	}); err != nil {
 		return fmt.Errorf("saving the app settings: %w", err)
 	}
@@ -92,8 +94,13 @@ func (s *Store) RestoreDefaultIgnoreGlobs(ctx context.Context) (AppSettings, int
 			return err
 		}
 		globs := slices.Clone(cur.IgnoreGlobs)
+		have := make(map[string]bool, len(globs))
+		for _, g := range globs {
+			have[g] = true
+		}
 		for _, g := range defaults.IgnoreGlobs {
-			if !slices.Contains(globs, g) {
+			if !have[g] {
+				have[g] = true
 				globs = append(globs, g)
 				added++
 			}
@@ -114,7 +121,36 @@ func (s *Store) RestoreDefaultIgnoreGlobs(ctx context.Context) (AppSettings, int
 
 // Providers lists the provider kinds with a stored row, by kind.
 func (s *Store) Providers(ctx context.Context) ([]Provider, error) {
-	return readProviders(ctx, s.q)
+	var out []Provider
+	err := s.readTx(ctx, func(q *db.Queries) error {
+		var err error
+		out, err = readProviders(ctx, q)
+		return err
+	})
+	return out, err
+}
+
+// Servers lists the known servers, by provider kind and host.
+func (s *Store) Servers(ctx context.Context) ([]Server, error) {
+	var out []Server
+	err := s.readTx(ctx, func(q *db.Queries) error {
+		var err error
+		out, err = readServers(ctx, q)
+		return err
+	})
+	return out, err
+}
+
+func readServers(ctx context.Context, q *db.Queries) ([]Server, error) {
+	rows, err := q.ListServers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the servers: %w", err)
+	}
+	out := make([]Server, len(rows))
+	for i, r := range rows {
+		out[i] = Server{ProviderKind: r.ProviderKind, Host: r.Host}
+	}
+	return out, nil
 }
 
 func readProviders(ctx context.Context, q *db.Queries) ([]Provider, error) {
@@ -136,14 +172,19 @@ func (s *Store) ProviderEnabled(ctx context.Context, kind string) (bool, error) 
 	if kind == "" {
 		return false, &ValidationError{Problems: []string{"a provider kind is needed"}}
 	}
-	row, err := s.q.GetProvider(ctx, kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading the provider %q: %w", kind, err)
-	}
-	return row.Enabled != 0, nil
+	enabled := true
+	err := s.readTx(ctx, func(q *db.Queries) error {
+		row, err := q.GetProvider(ctx, kind)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading the provider %q: %w", kind, err)
+		}
+		enabled = row.Enabled != 0
+		return nil
+	})
+	return enabled, err
 }
 
 // SetProviderEnabled switches a provider kind on or off, creating its row if
@@ -168,7 +209,7 @@ func (s *Store) RepoSettings(ctx context.Context, key RepoKey) (RepoSettings, er
 		return RepoSettings{}, err
 	}
 	var out RepoSettings
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		out, err = readRepoSettings(ctx, q, key)
 		return err
@@ -208,7 +249,7 @@ func repoSettingsFromRow(row db.RepoSetting, globs []string) RepoSettings {
 // ListRepoSettings returns every repo with stored settings.
 func (s *Store) ListRepoSettings(ctx context.Context) ([]RepoSettings, error) {
 	var out []RepoSettings
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		out, err = readAllRepoSettings(ctx, q)
 		return err
@@ -271,8 +312,8 @@ func writeRepoSettings(ctx context.Context, q *db.Queries, in RepoSettings) erro
 		}
 		return q.DeleteRepoSettings(ctx, row.ID)
 	}
-	if err := q.EnsureProvider(ctx, in.ProviderKind); err != nil {
-		return fmt.Errorf("saving the provider %q: %w", in.ProviderKind, err)
+	if err := ensureServer(ctx, q, in.ProviderKind, in.ServerHost); err != nil {
+		return err
 	}
 	approvals := sql.NullInt64{}
 	if in.RequiredApprovals != nil {

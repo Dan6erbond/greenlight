@@ -1,6 +1,7 @@
 // Package store keeps Greenlight's settings in one SQLite database,
 // greenlight.db in the app data folder: the app settings with the app-wide
-// ignore globs, the providers, the dashboards and the per-repo settings.
+// ignore globs, the providers and their servers, the dashboards and the
+// per-repo settings.
 //
 // The schema is a set of goose migrations embedded in the binary and applied
 // on open. The queries are SQL in queries/, turned into typed Go code in db/
@@ -68,7 +69,8 @@ type Store struct {
 }
 
 // Open opens (and creates, if needed) greenlight.db in dir, applies the
-// migrations and seeds the shipped ignore globs on first run.
+// migrations and seeds the shipped ignore globs on first run. A database
+// written by a newer Greenlight is refused with ErrNewerDatabase.
 func Open(ctx context.Context, dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating %s: %w", dir, err)
@@ -113,11 +115,26 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("preparing the migrations: %w", err)
 	}
+	// A database migrated by a newer Greenlight has tables or columns this
+	// version does not know; writing to it could lose or break that data, so
+	// it is refused before any migration runs.
+	current, latest, err := p.GetVersions(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the database version: %w", err)
+	}
+	if current > latest {
+		return ErrNewerDatabase
+	}
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("applying the migrations: %w", err)
 	}
 	return nil
 }
+
+// ErrNewerDatabase is returned by Open for a database that a newer version
+// of Greenlight has migrated past the migrations this version knows. Its
+// text is shown to the user as it is.
+var ErrNewerDatabase = errors.New("This database was created by a newer version of Greenlight.")
 
 // seed writes the shipped ignore globs into the app settings once, on the
 // first open. Later versions' new defaults reach an existing database only
@@ -144,9 +161,23 @@ func (s *Store) Close() error { return s.db.Close() }
 // Path is the database file.
 func (s *Store) Path() string { return s.path }
 
-// tx runs fn in one transaction and commits it when fn returns no error.
+// tx runs fn in one write transaction and commits it when fn returns no
+// error. The DSN's _txlock=immediate makes it BEGIN IMMEDIATE, so it takes
+// the write lock at the start.
 func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	return s.runTx(ctx, nil, fn)
+}
+
+// readTx runs fn in one read-only transaction, so its reads see one
+// consistent state. modernc.org/sqlite starts a read-only transaction with a
+// plain (deferred) BEGIN whatever _txlock says, so a read never waits for the
+// write lock.
+func (s *Store) readTx(ctx context.Context, fn func(q *db.Queries) error) error {
+	return s.runTx(ctx, &sql.TxOptions{ReadOnly: true}, fn)
+}
+
+func (s *Store) runTx(ctx context.Context, opts *sql.TxOptions, fn func(q *db.Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -154,6 +185,18 @@ func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
 		return errors.Join(err, tx.Rollback())
 	}
 	return tx.Commit()
+}
+
+// ensureServer records a server, and its provider kind, unless they are
+// already known. Pinned repos and repo settings reference the server row.
+func ensureServer(ctx context.Context, q *db.Queries, kind, host string) error {
+	if err := q.EnsureProvider(ctx, kind); err != nil {
+		return fmt.Errorf("saving the provider %q: %w", kind, err)
+	}
+	if err := q.EnsureServer(ctx, db.EnsureServerParams{ProviderKind: kind, Host: host}); err != nil {
+		return fmt.Errorf("saving the server %s: %w", host, err)
+	}
+	return nil
 }
 
 func boolInt(b bool) int64 {

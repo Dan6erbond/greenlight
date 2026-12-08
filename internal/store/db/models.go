@@ -17,6 +17,7 @@ type AppSetting struct {
 	ID                      int64
 	ReadingPaceLinesPerHour int64
 	RefreshIntervalMinutes  int64
+	Theme                   string
 	IgnoreDefaultsSeeded    int64
 }
 
@@ -62,4 +63,10 @@ type RepoSetting struct {
 	ServerHost        string
 	RepoFullPath      string
 	RequiredApprovals sql.NullInt64
+}
+
+type Server struct {
+	ID           int64
+	ProviderKind string
+	Host         string
 }

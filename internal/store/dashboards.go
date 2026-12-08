@@ -15,7 +15,7 @@ import (
 // and excluded authors.
 func (s *Store) Dashboards(ctx context.Context) ([]Dashboard, error) {
 	var out []Dashboard
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		out, err = readDashboards(ctx, q)
 		return err
@@ -54,7 +54,7 @@ func readDashboards(ctx context.Context, q *db.Queries) ([]Dashboard, error) {
 // Dashboard returns one dashboard, or ErrNotFound.
 func (s *Store) Dashboard(ctx context.Context, id int64) (Dashboard, error) {
 	var out Dashboard
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		out, err = readDashboard(ctx, q, id)
 		return err
@@ -180,8 +180,8 @@ func (s *Store) UpdateDashboard(ctx context.Context, id int64, in DashboardInput
 // authors; the caller has removed the old ones.
 func writeDashboardChildren(ctx context.Context, q *db.Queries, id int64, in DashboardInput) error {
 	for i, r := range in.Repos {
-		if err := q.EnsureProvider(ctx, r.ProviderKind); err != nil {
-			return fmt.Errorf("saving the provider %q: %w", r.ProviderKind, err)
+		if err := ensureServer(ctx, q, r.ProviderKind, r.ServerHost); err != nil {
+			return err
 		}
 		if err := q.InsertDashboardRepo(ctx, db.InsertDashboardRepoParams{
 			DashboardID: id, Position: int64(i), ProviderKind: r.ProviderKind,

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 
+	"github.com/Dan6erbond/greenlight/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -20,7 +21,9 @@ func main() {
 		Description: "Pull request review progress across GitHub and GitLab",
 		Services: []application.Service{
 			application.NewService(NewAccountService()),
-			application.NewService(NewSettingsService()),
+			// The settings service creates the main window once it has read
+			// the stored theme.
+			application.NewService(NewSettingsService(openMainWindow)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -30,20 +33,42 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// openMainWindow creates the main window with a theme. Wails v3.1.0 reads a
+// window's theme (Windows.Theme, Mac.Appearance) only when it creates the
+// window and offers no call to change it later, so this runs during the
+// settings service's startup, after the database is open. A window created
+// then starts together with the app's other pending windows.
+func openMainWindow(theme store.Theme) {
+	background := application.NewRGB(255, 255, 255)
+	winTheme := application.SystemDefault
+	macAppearance := application.DefaultAppearance
+	switch theme {
+	case store.ThemeLight:
+		winTheme = application.Light
+		macAppearance = application.NSAppearanceNameAqua
+	case store.ThemeDark:
+		winTheme = application.Dark
+		macAppearance = application.NSAppearanceNameDarkAqua
+		background = application.NewRGB(24, 24, 27)
+	}
+	application.Get().Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Greenlight",
 		Width:            1280,
 		Height:           832,
 		MinWidth:         720,
 		MinHeight:        480,
-		BackgroundColour: application.NewRGB(255, 255, 255),
+		BackgroundColour: background,
 		URL:              "/",
 		Windows: application.WindowsWindow{
-			Theme: application.SystemDefault,
+			Theme: winTheme,
+		},
+		Mac: application.MacWindow{
+			Appearance: macAppearance,
 		},
 	})
-
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
-	}
 }

@@ -69,6 +69,31 @@ func (q *Queries) GetDashboard(ctx context.Context, id int64) (Dashboard, error)
 	return i, err
 }
 
+const getDashboardRepo = `-- name: GetDashboardRepo :one
+SELECT dashboard_id, position, provider_kind, server_host, account_login, repo_full_path
+FROM dashboard_repos
+WHERE dashboard_id = ? AND position = ?
+`
+
+type GetDashboardRepoParams struct {
+	DashboardID int64
+	Position    int64
+}
+
+func (q *Queries) GetDashboardRepo(ctx context.Context, arg GetDashboardRepoParams) (DashboardRepo, error) {
+	row := q.db.QueryRowContext(ctx, getDashboardRepo, arg.DashboardID, arg.Position)
+	var i DashboardRepo
+	err := row.Scan(
+		&i.DashboardID,
+		&i.Position,
+		&i.ProviderKind,
+		&i.ServerHost,
+		&i.AccountLogin,
+		&i.RepoFullPath,
+	)
+	return i, err
+}
+
 const insertDashboard = `-- name: InsertDashboard :one
 INSERT INTO dashboards (name, mode, default_filter, default_sort, show_drafts, position)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -413,6 +438,34 @@ func (q *Queries) UpdateDashboard(ctx context.Context, arg UpdateDashboardParams
 		arg.DefaultSort,
 		arg.ShowDrafts,
 		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateDashboardRepo = `-- name: UpdateDashboardRepo :execrows
+UPDATE dashboard_repos
+SET server_host = ?1, account_login = ?2, repo_full_path = ?3
+WHERE dashboard_id = ?4 AND position = ?5
+`
+
+type UpdateDashboardRepoParams struct {
+	ServerHost   string
+	AccountLogin string
+	RepoFullPath string
+	DashboardID  int64
+	Position     int64
+}
+
+func (q *Queries) UpdateDashboardRepo(ctx context.Context, arg UpdateDashboardRepoParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateDashboardRepo,
+		arg.ServerHost,
+		arg.AccountLogin,
+		arg.RepoFullPath,
+		arg.DashboardID,
+		arg.Position,
 	)
 	if err != nil {
 		return 0, err

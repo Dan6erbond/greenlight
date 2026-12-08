@@ -9,13 +9,23 @@ import * as domain$0 from "../domain/models.js";
  * AppSettings are the app-wide settings.
  */
 export interface AppSettings {
+    /**
+     * ReadingPaceLinesPerHour feeds the time estimate, between 1 and
+     * MaxReadingPaceLinesPerHour.
+     */
     "readingPaceLinesPerHour": number;
 
     /**
-     * RefreshIntervalMinutes is the background refresh interval, at least
-     * MinRefreshIntervalMinutes.
+     * RefreshIntervalMinutes is the background refresh interval, between
+     * MinRefreshIntervalMinutes and MaxRefreshIntervalMinutes.
      */
     "refreshIntervalMinutes": number;
+
+    /**
+     * Theme is the colour theme: "system" (the default), "light" or "dark".
+     * An empty theme is saved as "system".
+     */
+    "theme": Theme;
 
     /**
      * IgnoreGlobs are the app-wide ignore globs, in order.
@@ -122,6 +132,16 @@ export interface RepoSettings {
 }
 
 /**
+ * Server is one server of a provider kind, such as github.com or a GitLab
+ * instance. Servers are discovered at runtime; the store records every server
+ * a pinned repo or a repo setting uses.
+ */
+export interface Server {
+    "providerKind": string;
+    "host": string;
+}
+
+/**
  * Snapshot is every setting (not the cache): what export writes and import
  * replaces.
  */
@@ -129,6 +149,37 @@ export interface Snapshot {
     "version": number;
     "settings": AppSettings;
     "providers": Provider[] | null;
+
+    /**
+     * Servers are the known servers. Import also records every server a
+     * pinned repo or a repo setting uses, so a file may leave them out.
+     */
+    "servers": Server[] | null;
     "dashboards": Dashboard[] | null;
     "repos": RepoSettings[] | null;
 }
+
+/**
+ * Theme is the app's colour theme.
+ */
+export enum Theme {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ThemeSystem follows the operating system's light or dark setting.
+     */
+    ThemeSystem = "system",
+
+    /**
+     * ThemeLight is always light.
+     */
+    ThemeLight = "light",
+
+    /**
+     * ThemeDark is always dark.
+     */
+    ThemeDark = "dark",
+};

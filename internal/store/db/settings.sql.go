@@ -27,6 +27,15 @@ func (q *Queries) DeleteProviders(ctx context.Context) error {
 	return err
 }
 
+const deleteServers = `-- name: DeleteServers :exec
+DELETE FROM servers
+`
+
+func (q *Queries) DeleteServers(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteServers)
+	return err
+}
+
 const ensureProvider = `-- name: EnsureProvider :exec
 INSERT INTO providers (kind) VALUES (?) ON CONFLICT (kind) DO NOTHING
 `
@@ -36,9 +45,24 @@ func (q *Queries) EnsureProvider(ctx context.Context, kind string) error {
 	return err
 }
 
+const ensureServer = `-- name: EnsureServer :exec
+INSERT INTO servers (provider_kind, host) VALUES (?, ?)
+ON CONFLICT (provider_kind, host) DO NOTHING
+`
+
+type EnsureServerParams struct {
+	ProviderKind string
+	Host         string
+}
+
+func (q *Queries) EnsureServer(ctx context.Context, arg EnsureServerParams) error {
+	_, err := q.db.ExecContext(ctx, ensureServer, arg.ProviderKind, arg.Host)
+	return err
+}
+
 const getAppSettings = `-- name: GetAppSettings :one
 
-SELECT reading_pace_lines_per_hour, refresh_interval_minutes, ignore_defaults_seeded
+SELECT reading_pace_lines_per_hour, refresh_interval_minutes, theme, ignore_defaults_seeded
 FROM app_settings
 WHERE id = 1
 `
@@ -46,6 +70,7 @@ WHERE id = 1
 type GetAppSettingsRow struct {
 	ReadingPaceLinesPerHour int64
 	RefreshIntervalMinutes  int64
+	Theme                   string
 	IgnoreDefaultsSeeded    int64
 }
 
@@ -53,7 +78,12 @@ type GetAppSettingsRow struct {
 func (q *Queries) GetAppSettings(ctx context.Context) (GetAppSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getAppSettings)
 	var i GetAppSettingsRow
-	err := row.Scan(&i.ReadingPaceLinesPerHour, &i.RefreshIntervalMinutes, &i.IgnoreDefaultsSeeded)
+	err := row.Scan(
+		&i.ReadingPaceLinesPerHour,
+		&i.RefreshIntervalMinutes,
+		&i.Theme,
+		&i.IgnoreDefaultsSeeded,
+	)
 	return i, err
 }
 
@@ -65,6 +95,27 @@ func (q *Queries) GetProvider(ctx context.Context, kind string) (Provider, error
 	row := q.db.QueryRowContext(ctx, getProvider, kind)
 	var i Provider
 	err := row.Scan(&i.Kind, &i.Enabled)
+	return i, err
+}
+
+const getServer = `-- name: GetServer :one
+SELECT provider_kind, host FROM servers WHERE provider_kind = ? AND host = ?
+`
+
+type GetServerParams struct {
+	ProviderKind string
+	Host         string
+}
+
+type GetServerRow struct {
+	ProviderKind string
+	Host         string
+}
+
+func (q *Queries) GetServer(ctx context.Context, arg GetServerParams) (GetServerRow, error) {
+	row := q.db.QueryRowContext(ctx, getServer, arg.ProviderKind, arg.Host)
+	var i GetServerRow
+	err := row.Scan(&i.ProviderKind, &i.Host)
 	return i, err
 }
 
@@ -138,6 +189,41 @@ func (q *Queries) ListProviders(ctx context.Context) ([]Provider, error) {
 	return items, nil
 }
 
+const listServers = `-- name: ListServers :many
+
+SELECT provider_kind, host FROM servers ORDER BY provider_kind, host
+`
+
+type ListServersRow struct {
+	ProviderKind string
+	Host         string
+}
+
+// Servers. A server row is created whenever a pinned repo or a repo setting
+// uses a server; the host compares case-insensitively.
+func (q *Queries) ListServers(ctx context.Context) ([]ListServersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServersRow{}
+	for rows.Next() {
+		var i ListServersRow
+		if err := rows.Scan(&i.ProviderKind, &i.Host); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markIgnoreDefaultsSeeded = `-- name: MarkIgnoreDefaultsSeeded :exec
 UPDATE app_settings SET ignore_defaults_seeded = 1 WHERE id = 1
 `
@@ -147,19 +233,41 @@ func (q *Queries) MarkIgnoreDefaultsSeeded(ctx context.Context) error {
 	return err
 }
 
+const renameServer = `-- name: RenameServer :execrows
+UPDATE servers SET host = ?1
+WHERE provider_kind = ?2 AND host = ?3
+`
+
+type RenameServerParams struct {
+	NewHost      string
+	ProviderKind string
+	OldHost      string
+}
+
+// Renaming a server's host cascades to its pinned repos and repo settings
+// through their ON UPDATE CASCADE foreign keys.
+func (q *Queries) RenameServer(ctx context.Context, arg RenameServerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameServer, arg.NewHost, arg.ProviderKind, arg.OldHost)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateAppSettings = `-- name: UpdateAppSettings :exec
 UPDATE app_settings
-SET reading_pace_lines_per_hour = ?, refresh_interval_minutes = ?
+SET reading_pace_lines_per_hour = ?, refresh_interval_minutes = ?, theme = ?
 WHERE id = 1
 `
 
 type UpdateAppSettingsParams struct {
 	ReadingPaceLinesPerHour int64
 	RefreshIntervalMinutes  int64
+	Theme                   string
 }
 
 func (q *Queries) UpdateAppSettings(ctx context.Context, arg UpdateAppSettingsParams) error {
-	_, err := q.db.ExecContext(ctx, updateAppSettings, arg.ReadingPaceLinesPerHour, arg.RefreshIntervalMinutes)
+	_, err := q.db.ExecContext(ctx, updateAppSettings, arg.ReadingPaceLinesPerHour, arg.RefreshIntervalMinutes, arg.Theme)
 	return err
 }
 

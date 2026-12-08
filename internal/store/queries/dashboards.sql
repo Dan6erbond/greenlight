@@ -70,3 +70,13 @@ DELETE FROM dashboard_excluded_authors WHERE dashboard_id = ?;
 
 -- name: InsertExcludedAuthor :exec
 INSERT INTO dashboard_excluded_authors (dashboard_id, position, login) VALUES (?, ?, ?);
+
+-- name: GetDashboardRepo :one
+SELECT dashboard_id, position, provider_kind, server_host, account_login, repo_full_path
+FROM dashboard_repos
+WHERE dashboard_id = ? AND position = ?;
+
+-- name: UpdateDashboardRepo :execrows
+UPDATE dashboard_repos
+SET server_host = sqlc.arg(server_host), account_login = sqlc.arg(account_login), repo_full_path = sqlc.arg(repo_full_path)
+WHERE dashboard_id = sqlc.arg(dashboard_id) AND position = sqlc.arg(position);

@@ -36,6 +36,8 @@ export type AccountDiscovery = {
  * query functions below normalize defensively and these types drop the null.
  */
 export type AppSettings = Omit<store.AppSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
+/** The colour theme: system (the default), light or dark. */
+export type Theme = store.Theme;
 export type PinnedRepo = store.PinnedRepo;
 export type Dashboard = Omit<store.Dashboard, "repos" | "excludedAuthors"> & {
   repos: PinnedRepo[];
@@ -50,7 +52,14 @@ export type Provider = store.Provider;
 export type RepoKey = store.RepoKey;
 /** requiredApprovals: null means automatic (follow the forge), a number overrides it. */
 export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
-export type SettingsSnapshot = store.Snapshot;
+export type Server = store.Server;
+export type SettingsSnapshot = Omit<store.Snapshot, "settings" | "providers" | "servers" | "dashboards" | "repos"> & {
+  settings: AppSettings;
+  providers: Provider[];
+  servers: Server[];
+  dashboards: Dashboard[];
+  repos: RepoSettings[];
+};
 export type RestoreResult = { settings: AppSettings; added: number };
 export type ImportResult = FileResult & { settings: SettingsSnapshot };
 export type { FileResult, StorageInfo };
@@ -90,6 +99,17 @@ function dashboard(d: store.Dashboard): Dashboard {
 
 function repoSettings(r: store.RepoSettings): RepoSettings {
   return { ...r, ignoreGlobs: r.ignoreGlobs ?? [] };
+}
+
+function snapshot(s: store.Snapshot): SettingsSnapshot {
+  return {
+    ...s,
+    settings: appSettings(s.settings),
+    providers: s.providers ?? [],
+    servers: s.servers ?? [],
+    dashboards: (s.dashboards ?? []).map(dashboard),
+    repos: (s.repos ?? []).map(repoSettings),
+  };
 }
 
 /**
@@ -225,7 +245,12 @@ export const reorderDashboardsMutation = mutationOptions({
   mutationKey: ["settings", "dashboards", "reorder"],
   mutationFn: async (ids: number[]): Promise<Dashboard[]> =>
     ((await SettingsService.ReorderDashboards(ids)) ?? []).map(dashboard),
-  onSuccess: (ds, _vars, _result, { client }) => client.setQueryData(settingsKeys.dashboards, ds),
+  onSuccess: (ds, _vars, _result, { client }) => {
+    client.setQueryData(settingsKeys.dashboards, ds);
+    // A reorder changes every dashboard's position, so the single-dashboard
+    // queries get the fresh copies too.
+    for (const d of ds) client.setQueryData(settingsKeys.dashboard(d.id), d);
+  },
 });
 
 export const saveRepoSettingsMutation = mutationOptions({
@@ -259,7 +284,7 @@ export const importSettingsMutation = mutationOptions({
   mutationKey: ["settings", "import"],
   mutationFn: async (): Promise<ImportResult> => {
     const res = await SettingsService.ImportSettings();
-    return { cancelled: res.cancelled, path: res.path, settings: res.settings };
+    return { cancelled: res.cancelled, path: res.path, settings: snapshot(res.settings) };
   },
   onSuccess: (res, _vars, _result, { client }) => {
     if (res.cancelled) return;

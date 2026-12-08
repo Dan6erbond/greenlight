@@ -38,7 +38,8 @@ export function DeleteDashboard(id: number): $CancellablePromise<void> {
 
 /**
  * ExportSettings asks for a file with the native save dialog and writes every
- * setting (not the cache) to it as YAML.
+ * setting (not the cache) to it as YAML. The dialog is shown without holding
+ * the store, so a dialog left open never delays shutdown.
  */
 export function ExportSettings(): $CancellablePromise<$models.FileResult> {
     return $Call.ByID(2603016047);
@@ -76,7 +77,8 @@ export function GetStorageInfo(): $CancellablePromise<$models.StorageInfo> {
 /**
  * ImportSettings asks for a file with the native open dialog and replaces
  * every setting with its contents. The file is validated as a whole first;
- * an invalid file changes nothing.
+ * an invalid file changes nothing. The dialog is shown without holding the
+ * store, so a dialog left open never delays shutdown.
  */
 export function ImportSettings(): $CancellablePromise<$models.ImportResult> {
     return $Call.ByID(2066498364);
@@ -112,6 +114,22 @@ export function ListRepoSettings(): $CancellablePromise<store$0.RepoSettings[] |
 }
 
 /**
+ * ListServers returns the known servers, by provider kind and host.
+ */
+export function ListServers(): $CancellablePromise<store$0.Server[] | null> {
+    return $Call.ByID(3355023420);
+}
+
+/**
+ * RenameServer changes a server's host (for a self-hosted forge that moved);
+ * every pinned repo and repo setting on it follows. It is refused when the
+ * provider kind already has a server with the new host.
+ */
+export function RenameServer(providerKind: string, oldHost: string, newHost: string): $CancellablePromise<store$0.Server> {
+    return $Call.ByID(3720849849, providerKind, oldHost, newHost);
+}
+
+/**
  * ReorderDashboards sets the sidebar order; ids lists every dashboard once.
  */
 export function ReorderDashboards(ids: number[] | null): $CancellablePromise<store$0.Dashboard[] | null> {
@@ -128,7 +146,11 @@ export function RestoreDefaultIgnoreGlobs(): $CancellablePromise<$models.Restore
 
 /**
  * SaveAppSettings validates and stores the app settings and returns them as
- * stored.
+ * stored. An empty theme is stored as "system".
+ * 
+ * Wails v3.1.0 has no call to change a window's theme once it exists, so a
+ * new theme reaches the native window frame (title bar, menus) at the next
+ * start. Styling the page itself is up to the frontend.
  */
 export function SaveAppSettings($in: store$0.AppSettings): $CancellablePromise<store$0.AppSettings> {
     return $Call.ByID(1886202517, $in);

@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Dan6erbond/greenlight/internal/defaults"
+	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/store/db"
 )
 
@@ -24,23 +25,54 @@ const exportHeader = "# Greenlight settings, exported for a backup or another ma
 // Snapshot is every setting (not the cache): what export writes and import
 // replaces.
 type Snapshot struct {
-	Version    int            `json:"version" yaml:"version"`
-	Settings   AppSettings    `json:"settings" yaml:"settings"`
-	Providers  []Provider     `json:"providers" yaml:"providers"`
+	Version   int         `json:"version" yaml:"version"`
+	Settings  AppSettings `json:"settings" yaml:"settings"`
+	Providers []Provider  `json:"providers" yaml:"providers"`
+	// Servers are the known servers. Import also records every server a
+	// pinned repo or a repo setting uses, so a file may leave them out.
+	Servers    []Server       `json:"servers" yaml:"servers"`
 	Dashboards []Dashboard    `json:"dashboards" yaml:"dashboards"`
 	Repos      []RepoSettings `json:"repos" yaml:"repos"`
 }
 
-// Export reads every setting in one consistent transaction. Dashboards come
-// in sidebar order.
+// snapshotFile is the export file as read. It differs from Snapshot only in
+// its dashboards, whose showDrafts may be missing.
+type snapshotFile struct {
+	Version    int             `yaml:"version"`
+	Settings   AppSettings     `yaml:"settings"`
+	Providers  []Provider      `yaml:"providers"`
+	Servers    []Server        `yaml:"servers"`
+	Dashboards []dashboardFile `yaml:"dashboards"`
+	Repos      []RepoSettings  `yaml:"repos"`
+}
+
+// dashboardFile is a dashboard as read from an export file. ShowDrafts is a
+// pointer so that a missing key takes the mode's default (on for "My PRs")
+// instead of false.
+type dashboardFile struct {
+	ID              int64                `yaml:"id"`
+	Name            string               `yaml:"name"`
+	Mode            domain.DashboardMode `yaml:"mode"`
+	DefaultFilter   domain.Filter        `yaml:"defaultFilter"`
+	DefaultSort     domain.Sort          `yaml:"defaultSort"`
+	ShowDrafts      *bool                `yaml:"showDrafts"`
+	Repos           []PinnedRepo         `yaml:"repos"`
+	ExcludedAuthors []string             `yaml:"excludedAuthors"`
+}
+
+// Export reads every setting in one consistent read transaction. Dashboards
+// come in sidebar order.
 func (s *Store) Export(ctx context.Context) (Snapshot, error) {
 	snap := Snapshot{Version: SnapshotVersion}
-	err := s.tx(ctx, func(q *db.Queries) error {
+	err := s.readTx(ctx, func(q *db.Queries) error {
 		var err error
 		if snap.Settings, err = readAppSettings(ctx, q); err != nil {
 			return err
 		}
 		if snap.Providers, err = readProviders(ctx, q); err != nil {
+			return err
+		}
+		if snap.Servers, err = readServers(ctx, q); err != nil {
 			return err
 		}
 		if snap.Dashboards, err = readDashboards(ctx, q); err != nil {
@@ -74,20 +106,37 @@ func (s *Store) ExportYAML(ctx context.Context, w io.Writer) error {
 
 // ParseSnapshot decodes an export file. Unknown keys are an error, so a typo
 // does not silently drop a setting. App settings missing from the file take
-// the shipped defaults.
+// the shipped defaults, and a dashboard without showDrafts takes its mode's
+// default.
 func ParseSnapshot(r io.Reader) (Snapshot, error) {
-	snap := Snapshot{Settings: AppSettings{
+	file := snapshotFile{Settings: AppSettings{
 		ReadingPaceLinesPerHour: DefaultReadingPaceLinesPerHour,
 		RefreshIntervalMinutes:  DefaultRefreshIntervalMinutes,
+		Theme:                   ThemeSystem,
 		IgnoreGlobs:             slices.Clone(defaults.IgnoreGlobs),
 	}}
 	dec := yaml.NewDecoder(r)
 	dec.KnownFields(true)
-	if err := dec.Decode(&snap); err != nil {
+	if err := dec.Decode(&file); err != nil {
 		if errors.Is(err, io.EOF) {
 			return Snapshot{}, &ValidationError{Problems: []string{"the file is empty"}}
 		}
 		return Snapshot{}, &ValidationError{Problems: []string{"the file is not a Greenlight settings file: " + err.Error()}}
+	}
+	snap := Snapshot{
+		Version: file.Version, Settings: file.Settings, Providers: file.Providers,
+		Servers: file.Servers, Repos: file.Repos,
+		Dashboards: make([]Dashboard, len(file.Dashboards)),
+	}
+	for i, d := range file.Dashboards {
+		showDrafts := DefaultShowDraftsFor(d.Mode)
+		if d.ShowDrafts != nil {
+			showDrafts = *d.ShowDrafts
+		}
+		snap.Dashboards[i] = Dashboard{
+			ID: d.ID, Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
+			ShowDrafts: showDrafts, Position: i, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+		}
 	}
 	return snap, nil
 }
@@ -103,9 +152,9 @@ func (s *Store) ImportYAML(ctx context.Context, r io.Reader) (Snapshot, error) {
 }
 
 // Import replaces every setting with the snapshot: app settings, providers,
-// dashboards and repo settings. It validates the whole snapshot first and
-// writes it in one transaction, so an invalid snapshot changes nothing. It
-// returns the settings as stored.
+// servers, dashboards and repo settings. It validates the whole snapshot
+// first and writes it in one transaction, so an invalid snapshot changes
+// nothing. It returns the settings as stored.
 func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 	snap, err := normalizeSnapshot(snap)
 	if err != nil {
@@ -118,6 +167,9 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 		}
 		if err := q.DeleteAllDashboards(ctx); err != nil {
 			return fmt.Errorf("clearing the dashboards: %w", err)
+		}
+		if err := q.DeleteServers(ctx); err != nil {
+			return fmt.Errorf("clearing the servers: %w", err)
 		}
 		if err := q.DeleteProviders(ctx); err != nil {
 			return fmt.Errorf("clearing the providers: %w", err)
@@ -135,8 +187,14 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 				return fmt.Errorf("saving the provider %q: %w", p.Kind, err)
 			}
 		}
+		for _, sv := range snap.Servers {
+			if err := ensureServer(ctx, q, sv.ProviderKind, sv.Host); err != nil {
+				return err
+			}
+		}
 		// Dashboards with an id keep it, so links to them still work; the
-		// others get a new one after those.
+		// others get a new one after those (the ids are AUTOINCREMENT, so
+		// they also come after every id used before the import).
 		for pass := range 2 {
 			for i, d := range snap.Dashboards {
 				if (pass == 0) != (d.ID != 0) {
@@ -151,6 +209,7 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 					Name: d.Name, Mode: string(d.Mode), DefaultFilter: string(d.DefaultFilter),
 					DefaultSort: string(d.DefaultSort), ShowDrafts: boolInt(d.ShowDrafts), Position: int64(i),
 				}
+				var err error
 				if id != 0 {
 					err = q.InsertDashboardWithID(ctx, db.InsertDashboardWithIDParams{
 						ID: id, Name: params.Name, Mode: params.Mode, DefaultFilter: params.DefaultFilter,
@@ -181,7 +240,8 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 }
 
 // normalizeSnapshot validates a whole snapshot and returns it normalized,
-// collecting every problem rather than stopping at the first.
+// collecting the problems rather than stopping at the first. Duplicate
+// checks use maps, so the work grows linearly with the file.
 func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 	var p problems
 	if snap.Version != SnapshotVersion {
@@ -192,20 +252,40 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 	snap.Settings = settings
 
 	providers := make([]Provider, 0, len(snap.Providers))
+	kinds := make(map[string]bool, len(snap.Providers))
 	for _, pr := range snap.Providers {
 		pr.Kind = normalizeKind(pr.Kind)
 		switch {
 		case pr.Kind == "":
 			p.add("a provider has no kind")
-		case slices.ContainsFunc(providers, func(o Provider) bool { return o.Kind == pr.Kind }):
+		case p.tooLong(pr.Kind, "a provider kind"):
+		case kinds[pr.Kind]:
 			p.add("the provider %q is listed twice", pr.Kind)
 		default:
+			kinds[pr.Kind] = true
 			providers = append(providers, pr)
 		}
 	}
 	snap.Providers = providers
 
-	ids := map[int64]bool{}
+	servers := make([]Server, 0, len(snap.Servers))
+	serverKeys := make(map[string]bool, len(snap.Servers))
+	for _, sv := range snap.Servers {
+		sv = normalizeServer(&p, sv)
+		key := strings.ToLower(sv.ProviderKind + "\x00" + sv.Host)
+		if serverKeys[key] {
+			p.add("the server %s of %q is listed twice", sv.Host, sv.ProviderKind)
+			continue
+		}
+		serverKeys[key] = true
+		servers = append(servers, sv)
+	}
+	snap.Servers = servers
+
+	if p.tooMany(len(snap.Dashboards), MaxDashboards, "the list of dashboards") {
+		snap.Dashboards = nil
+	}
+	ids := make(map[int64]bool, len(snap.Dashboards))
 	dashboards := make([]Dashboard, len(snap.Dashboards))
 	for i, d := range snap.Dashboards {
 		if d.ID < 0 {
@@ -228,12 +308,12 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 	}
 	snap.Dashboards = dashboards
 
-	keys := map[string]bool{}
+	keys := make(map[string]bool, len(snap.Repos))
 	repos := make([]RepoSettings, 0, len(snap.Repos))
 	for _, r := range snap.Repos {
 		r, err := normalizeRepoSettings(r)
 		p.addErr(err)
-		key := strings.ToLower(r.ProviderKind + ":" + r.ServerHost + "/" + r.RepoFullPath)
+		key := repoKeyString(r.ProviderKind, r.ServerHost, r.RepoFullPath)
 		if keys[key] {
 			p.add("the repo %s on %s has settings twice", r.RepoFullPath, r.ServerHost)
 		}
@@ -242,18 +322,4 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 	}
 	snap.Repos = repos
 	return snap, p.err()
-}
-
-// addErr merges the problems of a ValidationError, or the text of any other
-// error.
-func (p *problems) addErr(err error) {
-	if err == nil {
-		return
-	}
-	var ve *ValidationError
-	if errors.As(err, &ve) {
-		*p = append(*p, ve.Problems...)
-		return
-	}
-	*p = append(*p, err.Error())
 }
