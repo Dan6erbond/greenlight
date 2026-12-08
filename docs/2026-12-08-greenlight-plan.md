@@ -1,0 +1,209 @@
+# Greenlight: plan
+
+**Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
+
+**State**: the goals, the user experience and the API strategy are agreed. The local Git repository is initialized with the personal identity (RaviAnand Mohabir, moravrav@gmail.com) and has no commits yet. Nothing is scaffolded.
+
+**Next**: start the build with the foundation batch, coordinated through subagents as described in "How the build is coordinated".
+
+**Needs you**: the go-ahead to start the build.
+
+Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
+
+## Important points
+
+### GitLab has no API for "Viewed" files
+GitLab stores the per-file "Viewed" checkbox only in the browser's local storage. Greenlight therefore infers it: a file counts as viewed when it is unchanged between the merge request version you last reviewed and the latest version. This is close to GitHub's behaviour, which also resets "Viewed" when a file changes, but it will not reflect boxes you tick in GitLab's web UI without leaving a review.
+
+### Stacks use GitHub's native API first
+GitHub's GraphQL schema has `PullRequest.stack`, which returns a `PullRequestStack` with its number, base branch, size and ordered entries (generally available since October 6, 2026). Greenlight uses that first. Stacks GitHub does not know about (Graphite, hand-made branch chains, and all of GitLab) are inferred: a pull request whose base branch is another open pull request's head branch belongs to the same stack. A pull request in a native stack is never inferred a second time.
+
+### Ignore defaults are seeded into the config file
+On first run, Greenlight writes its shipped default ignore globs into `config.yaml`, where you can see and edit them. The trade-off is that defaults added in a later version do not reach an existing config on their own. The app settings will offer a "restore shipped defaults" action that merges in any missing ones.
+
+### Rate limits shape the data layer
+GitHub's GraphQL budget is 5,000 points per hour, and its secondary limits punish bursts of concurrent requests. Greenlight therefore renders from a local cache, detects changes cheaply before fetching details, fetches details in bulk, and refreshes in the background only while its window is visible. The details are in "API usage and caching".
+
+## Agreed design
+
+<details open>
+<summary>Stack, configuration and authentication</summary>
+
+- **Technology**: Wails v2, React with TypeScript and Vite, Tailwind, shadcn/ui, DiceUI for the dashboard components (progress circle and similar) and Lucide icons. The TanStack libraries each have one job:
+  - **Router**: the views, with the dashboard's filter and sort as typed search parameters, so every view state is linkable and survives a reload.
+  - **Query**: all data from the Go backend, including refetch on focus and the background interval.
+  - **Form**: the dashboard sheet (name, mode, the repo list as an array field, filter, excluded authors), repo settings and app settings, validated with Zod.
+  - **Store**: the little client state that is neither server data nor URL state: the sync and rate-limit status pushed from Go through Wails events, and which stacks are expanded.
+  - **Pacer**: debouncing the repo search input.
+- **Configuration**: Viper reads `config.yaml` from the first of `~/.greenlight/`, `$XDG_CONFIG_HOME/greenlight/` and `%APPDATA%\greenlight\` that exists, and creates `~/.greenlight/config.yaml` when none does. It holds the dashboards, the repo settings and the app settings. Viper drops YAML comments when it writes, which is fine for an app-managed file.
+- **Accounts**: Greenlight reuses the logged-in CLIs. GitHub accounts and tokens come from `gh` (`gh auth token --user <login> --hostname <host>`), GitLab ones from `glab`'s config and keyring. Every account the CLIs know is usable, so work and personal accounts can be mixed. The Go code calls the APIs directly with those tokens rather than running a CLI per request.
+
+</details>
+
+<details open>
+<summary>Go provider interface</summary>
+
+A provider resolves everything from accounts to pull requests and stacks, and fetches through the cache and sync layer. The core service, not the provider, applies modes, filters, ignore globs, sorting and progress totals, so both providers stay thin and behave the same.
+
+```go
+type Provider interface {
+    Kind() ProviderKind // github or gitlab
+    Accounts(ctx context.Context) ([]Account, error)
+    SearchRepos(ctx context.Context, acc Account, query string) ([]Repo, error)
+    ReviewItems(ctx context.Context, acc Account, repos []RepoRef) ([]ReviewItem, error) // bulk across repos
+    GeneratedPaths(ctx context.Context, acc Account, repo RepoRef) ([]string, error)      // linguist-generated globs from .gitattributes
+}
+
+// A ReviewItem is either a single pull request or a stack of them.
+type ReviewItem struct {
+    Stack *Stack        // nil for a single pull request
+    PRs   []PullRequest // one entry for a single pull request, in stack order for a stack
+}
+
+type PullRequest struct {
+    Number, Title, URL, Author string
+    Draft                      bool
+    CreatedAt, UpdatedAt       time.Time
+    HeadSHA                    string
+    ReviewRequested, Assigned  bool // relative to the account
+    AuthoredByMe               bool
+    Files                      []ChangedFile // path, additions, deletions, viewed
+    LastReview                 *LastReview   // your last review: time, reviewed commit, "changes since" URL, lines changed since
+    Reviewers                  []Reviewer    // name, state (pending, approved, changes requested, commented), last activity
+    Threads                    []Thread      // resolved, started by you, last comment author and time
+    CI                         CIStatus      // passing, failing, pending, none, with a link to the failing job
+    Approvals, ApprovalsNeeded int
+    Mergeable                  MergeState    // clean, conflicts, unknown
+    BehindBy                   int           // commits behind the base branch
+}
+```
+
+The exact fields are settled in the foundation batch; this sketch fixes the shape. Both providers can fill every field: on GitHub through `reviewRequests`, `latestOpinionatedReviews`, `reviewThreads` (with `isResolved`), `statusCheckRollup`, `mergeable` and `Ref.compare` (`behindBy`), all verified in the live schema; on GitLab through reviewer states (including "requested changes"), resolvable discussions, approvals, pipelines and the merge status.
+
+</details>
+
+<details open>
+<summary>Dashboards and modes</summary>
+
+- **Dashboards (start screen)**: one card per dashboard showing its mode and its headline. A "Reviewing" dashboard shows its remaining lines, files and time estimate. A "My PRs" dashboard shows how many pull requests need you and how many wait on reviewers.
+- **Creating and editing a dashboard**: one sheet for both, with the name, the mode, pinned repos (choose provider and account, then search repos), the default filter and excluded authors (bots such as Dependabot and Renovate). The mode can be changed later.
+- **Links**: every pull request, stack, repo, review, thread, failing CI job and "changes since" opens in the browser. On GitHub, "changes since last review" is `/pull/N/changes/<reviewed-sha>..<head-sha>`. On GitLab, it compares the version you last reviewed with the latest version (`/-/merge_requests/N/diffs?diff_id=<latest>&start_sha=<reviewed>`).
+- **Refresh**: a manual refresh button plus background refresh as described in "API usage and caching".
+- **Left out on purpose**: daily progress and review streaks.
+
+</details>
+
+<details open>
+<summary>"Reviewing" mode</summary>
+
+- **Header**: the dashboard total: remaining lines, remaining files and the time estimate.
+- **Stack cards**: combined progress, then each pull request of the stack with its own progress.
+- **Each pull request**: a DiceUI progress circle for lines reviewed, a smaller "12 of 30 files" bar, its totals (files changed, plus and minus lines), how long it has been waiting, CI status, approvals, "Last review at", a "Changes since last review" link, and when you reviewed before, a re-review badge ("+85 lines since your review").
+- **Your threads**: the open threads you started, and among them the ones where the author answered but did not resolve. Those are flagged as an action item for you, because the author is waiting for your reply.
+- **Filters**: "Needs my review" (review requested or assigned), "Not mine" (not authored by you) and "All open". Each dashboard stores its default, because your AI projects open pull requests under your own account. Drafts are hidden by default, with a toggle.
+- **Sorting**: the default is "Quick wins": author replies and re-reviews first, then least left to review. "Waiting longest" is the alternative.
+- **Time estimate**: remaining lines divided by the reading pace from the app settings (default 300 lines per hour).
+
+</details>
+
+<details open>
+<summary>"My PRs" mode</summary>
+
+- **Header**: "3 PRs need you, 5 are waiting on reviewers".
+- **Progress circle**: merge readiness, built from four checks: approvals against the required number, review threads resolved against the total, CI passing, and no merge conflicts. Hovering it shows a tooltip with the four checks as a task list with Lucide check and open-circle icons and the numbers behind each.
+- **Each pull request**: reviewers and their states (approved, changes requested, pending), open and resolved threads, CI status with a link to the failing job, conflicts and commits behind the base branch.
+- **Waiting since last reviewer activity**: shown prominently on each pull request, so you can tell when to nudge someone.
+- **Stacks**: combined readiness, each pull request with its own, and a note when a pull request is blocked only because the one below it is not merged yet.
+- **Sorting**: the default is "Needs my action": changes requested, failing CI, conflicts and threads waiting for your answer first, then pull requests waiting on others, longest wait first.
+
+</details>
+
+<details open>
+<summary>Ignored files</summary>
+
+A file is left out of the counts when it matches one of three sources:
+
+- **Shipped defaults**: lockfiles, `*.min.js`, `*.snap`, `*.gen.go`, `__generated__/` and similar, seeded into the config on first run and editable in the app settings.
+- **Repo settings**: custom globs per repo, stored under that repo in the config, so they apply on every dashboard that pins the repo.
+- **The repo's `.gitattributes`**: paths marked `linguist-generated`.
+
+Each pull request notes how many files were excluded, so the totals never silently disagree with the web UI. Changing globs recomputes from the cache without refetching.
+
+</details>
+
+## API usage and caching
+
+### Render from a local cache first
+A SQLite cache (by default `cache.db` next to whichever `config.yaml` was found; the config's `cache.path` can override it, where a relative path resolves against the config file's folder, `~` expands to the home folder and an absolute path is used as it is; using the pure-Go `modernc.org/sqlite` driver so the Windows ARM build needs no C compiler) stores the normalized pull request data per provider, host, repo and number, together with each pull request's `updatedAt`, head commit and the ETags of list requests. On start, the app shows the cached dashboards at once and refreshes behind them, marking each dashboard with its last sync time.
+
+### Detect changes cheaply, then fetch details in bulk
+- **GitHub change detection**: list the open pull requests per repo through REST with `If-None-Match`. An unchanged list answers `304 Not Modified`, which does not count against the rate limit.
+- **GitHub details**: one GraphQL query per refresh fetches all changed pull requests across all pinned repos, using aliases and `nodes(ids:)` to batch them, and asks for `rateLimit { cost remaining resetAt }` so the app tracks its budget. Unchanged pull requests are not refetched.
+- **Your "Viewed" ticks do not change `updatedAt`**, so files viewed would go stale. A lighter query that fetches only `files { path viewerViewedState }` for the "Reviewing" dashboard's pull requests runs on manual refresh and when the window regains focus, batched the same way.
+- **`.gitattributes`** is refetched only when the default branch's head commit changes.
+- **GitLab**: the merge request list per project, compared by `updated_at`, then GraphQL for the changed merge requests' details, with REST only where GraphQL lacks data (diff versions for the viewed inference).
+
+### ETags survive restarts through the SQLite cache
+An `http_cache` table stores, per account and request URL, the last `ETag` and the response it belonged to. Every list request sends that `ETag` as `If-None-Match`. A `304` reuses the stored response; a `200` replaces it. The account is part of the key because GitHub's `ETag`s vary with the token. Because the table lives in the cache database, the first refresh after a restart is as cheap as any other.
+
+### Refresh through TanStack Query
+- Each dashboard has two queries: the full data, and the light viewed-state query for "Reviewing" dashboards. Each calls a Go binding, and Go decides how little it needs to fetch.
+- `staleTime` of one minute plus `refetchOnWindowFocus` gives "refresh on focus only if older than a minute".
+- `refetchInterval` (5 minutes by default, configurable, at least 2 minutes) with `refetchIntervalInBackground: false` gives "only while visible", with a small random offset per dashboard so pinned repos don't refresh in lockstep.
+- TanStack Query detects focus through the page's `visibilitychange` event, which in a desktop window only fires on minimize and restore, not when you switch to another app and back. The app therefore registers its own focus listener with Query's `focusManager`, fed by the window's `focus` and `blur` events.
+
+### Refresh politely
+- Requests per host run one or two at a time, never in parallel bursts.
+- The app honours `Retry-After` and the rate limit headers, backs off when the remaining budget is low, and shows the budget and any backoff in the status bar.
+
+## How the build is coordinated
+
+I (the main session) coordinate and do not write feature code myself. Each batch goes to a builder subagent with a brief that contains only what it needs: this plan's relevant sections, the interfaces it must use and the files it owns. When a batch is done, a separate reviewer subagent reads the diff without the builder's reasoning, a fixer subagent addresses the confirmed findings, and I check the result (it builds, it runs) before committing it and starting the next batch. Batches that do not touch the same files run in parallel.
+
+## Tasks
+
+### 🟡 Foundation: scaffold, domain types, configuration and account discovery
+**Status**: open
+**Scope**: the Wails project with React, TypeScript, Tailwind, shadcn/ui, DiceUI, Lucide, TanStack Router and Query, and an empty app shell with the routes; the Go domain types and the provider interface; the Viper configuration with dashboards (including the mode), repo settings, app settings and the seeded ignore defaults; discovery of `gh` and `glab` accounts and tokens.
+**Done when**: `wails build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back.
+
+### 🟡 Cache and sync layer
+**Status**: open
+**Scope**: the SQLite cache, the per-host request scheduler with limited concurrency, ETag and `updatedAt` change detection, rate-limit tracking and backoff, and the visibility-aware background refresh.
+**Runs in parallel with**: the core service.
+
+### 🟡 Core service: modes, filters, ignore globs, totals, sorting and time estimate
+**Status**: open
+**Scope**: the service the frontend calls through Wails bindings. It applies the dashboard mode, filters, excluded authors and ignore globs; computes lines-reviewed progress and merge readiness at pull request, stack and dashboard level; flags author replies and re-reviews; sorts and estimates the time left. It is tested with fake providers.
+**Runs in parallel with**: the cache and sync layer.
+
+### 🟡 GitHub provider
+**Status**: open
+**Scope**: repo search; bulk GraphQL fetching of open pull requests with files and viewed state, native stacks with the inferred fallback, your last review and the "changes since" link, re-review line count, reviewers and their states, threads, CI, approvals, mergeability and commits behind; `linguist-generated` paths. It uses the cache and sync layer.
+**Runs in parallel with**: the GitLab provider.
+
+### 🟡 GitLab provider
+**Status**: open
+**Scope**: project search; open merge requests with the viewed state inferred from the version you last reviewed, inferred stacks, your last review and the version comparison link, re-review line count, reviewers and their states, discussions, pipelines, approvals, merge status and commits behind; `linguist-generated` paths. It uses the cache and sync layer.
+**Runs in parallel with**: the GitHub provider.
+
+### 🟡 Frontend: dashboards, dashboard sheet, repo picker and settings
+**Status**: open
+**Scope**: the start screen with dashboard cards for both modes, the create and edit sheet with mode, account selection and repo search, repo settings with ignore globs, and app settings (ignore defaults with "restore shipped defaults", reading pace, refresh interval).
+
+### 🟡 Frontend: dashboard views for both modes
+**Status**: open
+**Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh.
+
+### 🟡 End-to-end check against real repos
+**Status**: open
+**Scope**: run the app against a personal GitHub repo with a native stack and a GitLab project on an internal GitLab, compare the counts with the web UIs, and check the rate-limit cost of a refresh.
+
+### 🔴 Create the GitHub repository and push
+**Status**: needs decision
+**Notes**: only when you say so. The repository's own config already uses RaviAnand Mohabir and moravrav@gmail.com. Before pushing, `gh auth status` must show Dan6erbond as the active account. Dan6erbond is also the account stored in Git Credential Manager, which handles HTTPS pushes.
+
+## Log
+
+- 2026-12-08: name chosen (Greenlight); GitLab viewed state inferred from the last reviewed version; dashboards, filters, ignore globs per repo, re-review badge, CI and approvals, and time estimate agreed; streaks dropped; the native GitHub stacks API confirmed in the live schema.
+- 2026-12-08: dashboard modes "Reviewing" and "My PRs" added, with merge readiness and its tooltip, waiting since last reviewer activity, and author replies as action items; ignore defaults seeded into the config; cache and rate-limit strategy agreed; local Git repository initialized without commits.
