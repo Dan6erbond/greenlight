@@ -1,0 +1,25 @@
+# Wails build output, and the Windows resource file wails dev and build
+# generate in the project root
+build/bin/
+*.syso
+
+# Frontend dependencies and build output. The dist/gitkeep placeholder stays
+# tracked, because main.go embeds frontend/dist and go:embed fails on a
+# missing folder; the Vite build writes it back after emptying dist/.
+node_modules/
+frontend/dist/*
+!frontend/dist/gitkeep
+frontend/package.json.md5
+frontend/.tanstack/
+
+# Logs and local files
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json

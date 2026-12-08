@@ -35,6 +35,12 @@ GitHub's GraphQL budget is 5,000 points per hour, and its secondary limits punis
   - **Form**: the dashboard sheet (name, mode, the repo list as an array field, filter, excluded authors), repo settings and app settings, validated with Zod.
   - **Store**: the little client state that is neither server data nor URL state: the sync and rate-limit status pushed from Go through Wails events, and which stacks are expanded.
   - **Pacer**: debouncing the repo search input.
+- **Responsive from the ground up**: every view works from a phone width up to a wide desktop window, so a mobile version stays possible later. Page layouts use Tailwind's viewport breakpoints. Self-contained components (pull request rows, stack cards, dashboard cards, the header totals) use container queries (`@container` with `@sm:`, `@md:` and similar variants), so they adapt to the space they get, not to the window. Touch targets are at least 40 pixels, and nothing depends on hover alone: the merge-readiness tooltip also opens on tap.
+- **Portability seams for a later mobile version and CLI-free accounts**: Wails has no storage or SQLite bindings on any platform; storage is plain Go. The Go code therefore depends on three small interfaces, with the desktop implementations behind them:
+  - **Config store** (load and save the config): the desktop implementation is the YAML file with the Viper search order. A mobile one could keep the same YAML in the app's sandbox folder or use another store.
+  - **App data folder**: handed in by the platform shell instead of derived from the home folder, because mobile apps have no home folder. The desktop shell passes the folder of the config file that was found.
+  - **Credential source** (list accounts, get a token): the CLI source reads `gh` and `glab`. A later token source stores a personal access token or an OAuth device-flow token in the OS keychain. The GitHub and GitLab providers only ever see a token, so they already are "pure HTTP" providers; only where the token comes from differs.
+- **Backend access goes through one module**: components never call the Wails bindings directly, only the query and mutation functions in `frontend/src/lib/api.ts`. A later mobile or web shell can then swap the bindings for HTTP calls in one place.
 - **Configuration**: Viper reads `config.yaml` from the first of `~/.greenlight/`, `$XDG_CONFIG_HOME/greenlight/` and `%APPDATA%\greenlight\` that exists, and creates `~/.greenlight/config.yaml` when none does. It holds the dashboards, the repo settings and the app settings. Viper drops YAML comments when it writes, which is fine for an app-managed file.
 - **Accounts**: Greenlight reuses the logged-in CLIs. GitHub accounts and tokens come from `gh` (`gh auth token --user <login> --hostname <host>`), GitLab ones from `glab`'s config and keyring. Every account the CLIs know is usable, so work and personal accounts can be mixed. The Go code calls the APIs directly with those tokens rather than running a CLI per request.
 
@@ -98,7 +104,7 @@ The exact fields are settled in the foundation batch; this sketch fixes the shap
 
 - **Header**: the dashboard total: remaining lines, remaining files and the time estimate.
 - **Stack cards**: combined progress, then each pull request of the stack with its own progress.
-- **Each pull request**: a DiceUI progress circle for lines reviewed, a smaller "12 of 30 files" bar, its totals (files changed, plus and minus lines), how long it has been waiting, CI status, approvals, "Last review at", a "Changes since last review" link, and when you reviewed before, a re-review badge ("+85 lines since your review").
+- **Each pull request**: a DiceUI progress circle for lines reviewed, a smaller "12 of 30 files" bar, its totals (files changed, plus and minus lines), how long it has been waiting (since your review was last requested, or since it was opened when no request exists), CI status, approvals, "Last review at", a "Changes since last review" link, and when you reviewed before, a re-review badge ("+85 lines since your review").
 - **Your threads**: the open threads you started, and among them the ones where the author answered but did not resolve. Those are flagged as an action item for you, because the author is waiting for your reply.
 - **Filters**: "Needs my review" (review requested or assigned), "Not mine" (not authored by you) and "All open". Each dashboard stores its default, because your AI projects open pull requests under your own account. Drafts are hidden by default, with a toggle.
 - **Sorting**: the default is "Quick wins": author replies and re-reviews first, then least left to review. "Waiting longest" is the alternative.
@@ -166,6 +172,18 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 **Status**: open
 **Scope**: the Wails project with React, TypeScript, Tailwind, shadcn/ui, DiceUI, Lucide, TanStack Router and Query, and an empty app shell with the routes; the Go domain types and the provider interface; the Viper configuration with dashboards (including the mode), repo settings, app settings and the seeded ignore defaults; discovery of `gh` and `glab` accounts and tokens.
 **Done when**: `wails build` succeeds, the app opens and lists the accounts it found, and the configuration file is created with the defaults and read back.
+
+### 🔴 Stay on Wails v2 or move to Wails v3 now
+**Status**: needs decision
+**Notes**: Wails v2 only targets Windows, macOS and Linux. Mobile (iOS and Android) exists only in Wails v3, which is in beta for desktop and labels mobile as experimental. Moving now touches only `main.go`, `app.go` and the generated bindings; later it touches every binding and event the next batches add.
+
+### 🟡 Portability seams: config store, app data folder and credential source
+**Status**: open
+**Scope**: introduce the three interfaces from "Portability seams" in the agreed design, with the YAML config store and the `gh`/`glab` credential source as the desktop implementations. Runs after the foundation fixes and before the providers.
+
+### 🟡 Accounts without the CLIs
+**Status**: open
+**Scope**: later: a credential source that stores personal access tokens or OAuth device-flow tokens in the OS keychain, and an "add account" flow in the settings.
 
 ### 🟡 Cache and sync layer
 **Status**: open

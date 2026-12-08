@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.woff2 binary
+
+# Generated files: collapsed in diffs on GitHub and GitLab
+frontend/src/routeTree.gen.ts linguist-generated
+frontend/wailsjs/** linguist-generated
+frontend/pnpm-lock.yaml linguist-generated
