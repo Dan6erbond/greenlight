@@ -1,4 +1,4 @@
-package auth
+package cli
 
 import (
 	"bytes"

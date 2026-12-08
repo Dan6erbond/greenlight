@@ -1,11 +1,40 @@
 package domain
 
-// ProviderKind names the forge a repo or account belongs to.
+import "regexp"
+
+// ProviderKind identifies a provider (a kind of forge). It is an open
+// identifier, not a closed list: GitHub and GitLab are built in, and another
+// provider (Gitea, Forgejo) brings its own kind without the core service or
+// the frontend having to know it. Code that needs to know what a forge can do
+// asks for the provider's Capabilities instead of comparing kinds.
 type ProviderKind string
 
+// The built-in provider kinds.
 const (
 	ProviderGitHub ProviderKind = "github"
 	ProviderGitLab ProviderKind = "gitlab"
+)
+
+var providerKindPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// Valid reports whether p is a well-formed provider kind: lower-case letters,
+// digits, "-" and "_", starting with a letter. It does not say whether a
+// provider of that kind is registered; the provider registry knows that.
+func (p ProviderKind) Valid() bool { return providerKindPattern.MatchString(string(p)) }
+
+// SourceKind names where a server and its accounts came from. Like
+// ProviderKind it is open: each provider brings its own sources.
+type SourceKind string
+
+// The built-in sources.
+const (
+	// SourceGitHubCLI reads the logins of the gh command line tool.
+	SourceGitHubCLI SourceKind = "gh"
+	// SourceGitLabCLI reads the logins of the glab command line tool.
+	SourceGitLabCLI SourceKind = "glab"
+	// SourceManual is a server added in Greenlight with a stored token. It
+	// does not exist yet; the constant reserves the name.
+	SourceManual SourceKind = "manual"
 )
 
 // DashboardMode decides what a dashboard shows: other people's pull requests
@@ -45,14 +74,15 @@ const (
 	ReviewerCommented        ReviewerState = "commented"
 )
 
-// CIState summarises the checks or pipeline of a pull request's head commit.
-type CIState string
+// CheckState summarises the checks of a pull request's head commit: GitHub's
+// status checks, a GitLab pipeline, or whatever a forge runs on a commit.
+type CheckState string
 
 const (
-	CIPassing CIState = "passing"
-	CIFailing CIState = "failing"
-	CIPending CIState = "pending"
-	CINone    CIState = "none"
+	ChecksPassing CheckState = "passing"
+	ChecksFailing CheckState = "failing"
+	ChecksPending CheckState = "pending"
+	ChecksNone    CheckState = "none"
 )
 
 // MergeState says whether a pull request merges cleanly into its base.
@@ -64,17 +94,50 @@ const (
 	MergeUnknown   MergeState = "unknown"
 )
 
-// AccountProblemKind says why account discovery could not use a CLI or a host.
-type AccountProblemKind string
+// ApprovalRequirementKind says what a forge reports about the approvals a
+// pull request needs before it may be merged.
+type ApprovalRequirementKind string
 
 const (
-	ProblemCLINotInstalled AccountProblemKind = "cli_not_installed" // "CLI not installed"
-	ProblemNotLoggedIn     AccountProblemKind = "not_logged_in"     // "not logged in or token invalid"
-	ProblemCLIFailed       AccountProblemKind = "cli_failed"        // "CLI failed"
+	// ApprovalsNotRequired: the forge requires no approval.
+	ApprovalsNotRequired ApprovalRequirementKind = "none"
+	// ApprovalsCount: the forge requires a known number of approvals
+	// (ApprovalRequirement.Required).
+	ApprovalsCount ApprovalRequirementKind = "count"
+	// ApprovalsVerdict: the forge requires approvals but only says whether
+	// the requirement is met (ApprovalRequirement.Met), not how many it
+	// needs. GitHub's reviewDecision is such a verdict; the required count
+	// itself needs admin rights to read.
+	ApprovalsVerdict ApprovalRequirementKind = "verdict"
 )
 
-// Valid reports whether p is a known provider kind.
-func (p ProviderKind) Valid() bool { return p == ProviderGitHub || p == ProviderGitLab }
+// ViewedFilesSupport says how a forge knows which files you have viewed.
+type ViewedFilesSupport string
+
+const (
+	// ViewedFilesNative: the forge stores a per-file "Viewed" state.
+	ViewedFilesNative ViewedFilesSupport = "native"
+	// ViewedFilesInferred: the provider infers it, for example from the files
+	// unchanged since the version you last reviewed.
+	ViewedFilesInferred ViewedFilesSupport = "inferred"
+	// ViewedFilesUnsupported: nothing is known; every file counts as unviewed.
+	ViewedFilesUnsupported ViewedFilesSupport = "unsupported"
+)
+
+// ProblemKind says why discovery found fewer servers or accounts than it
+// might have.
+type ProblemKind string
+
+const (
+	// ProblemSourceMissing: the tool behind a source is not installed, for
+	// example the gh or glab command line tool.
+	ProblemSourceMissing ProblemKind = "source_missing"
+	// ProblemNotLoggedIn: a login is missing, failed or has no usable token.
+	ProblemNotLoggedIn ProblemKind = "not_logged_in"
+	// ProblemSourceFailed: the source could not be read, for example because
+	// the command line tool failed, timed out or printed something unreadable.
+	ProblemSourceFailed ProblemKind = "source_failed"
+)
 
 // Valid reports whether m is a known dashboard mode.
 func (m DashboardMode) Valid() bool { return m == ModeReviewing || m == ModeMyPRs }

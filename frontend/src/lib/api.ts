@@ -19,15 +19,33 @@ import * as domain from "../../bindings/github.com/Dan6erbond/greenlight/interna
 // `$zero` member for the Go zero value ("").
 export { config, domain };
 
-export type Account = domain.Account;
-export type AccountProblem = domain.AccountProblem;
 /**
- * The accounts and problems from account discovery. Go sends a nil slice as
- * null, so the generated type allows null; accountsQuery turns null into an
- * empty list, so components always get arrays.
+ * Provider and source kinds are open identifiers in Go: a provider added
+ * later (Gitea, Forgejo) brings its own kind, which the generated enums do
+ * not list. Components therefore treat them as plain strings, show the
+ * provider's `name` from the backend, and adapt to its `capabilities` rather
+ * than to its kind.
  */
-export type AccountDiscovery = {
-  [K in keyof domain.AccountDiscovery]: NonNullable<domain.AccountDiscovery[K]>;
+export type ProviderKind = domain.ProviderKind | (string & {});
+export type SourceKind = domain.SourceKind | (string & {});
+
+export type Account = Omit<domain.Account, "provider" | "source"> & { provider: ProviderKind; source: SourceKind };
+export type Problem = Omit<domain.Problem, "provider" | "source"> & { provider: ProviderKind; source: SourceKind };
+export type Capabilities = domain.Capabilities;
+/**
+ * A server a provider reaches, with its accounts. Go sends a nil slice as
+ * null, so the generated types allow null; providersQuery turns every null
+ * list into an empty one, so components always get arrays.
+ */
+export type Server = Omit<domain.Server, "provider" | "source" | "accounts"> & {
+  provider: ProviderKind;
+  source: SourceKind;
+  accounts: Account[];
+};
+export type ProviderStatus = Omit<domain.ProviderStatus, "kind" | "servers" | "problems"> & {
+  kind: ProviderKind;
+  servers: Server[];
+  problems: Problem[];
 };
 export type { ConfigInfo, RestoreResult };
 
@@ -65,13 +83,17 @@ export function enumValues<T extends string>(e: Record<string, T>): [T, ...T[]] 
  * the query is aborted (for example when its last observer unmounts), which
  * cancels the Go method's context.
  */
-export const accountsQuery = queryOptions({
-  queryKey: ["accounts"],
-  queryFn: async ({ signal }): Promise<AccountDiscovery> => {
-    const res = await AccountService.ListAccounts().cancelOn(signal);
-    return { accounts: res.accounts ?? [], problems: res.problems ?? [] };
+export const providersQuery = queryOptions({
+  queryKey: ["providers"],
+  queryFn: async ({ signal }): Promise<ProviderStatus[]> => {
+    const res = await AccountService.ListProviders().cancelOn(signal);
+    return (res.providers ?? []).map((p) => ({
+      ...p,
+      problems: p.problems ?? [],
+      servers: (p.servers ?? []).map((s) => ({ ...s, accounts: s.accounts ?? [] })),
+    }));
   },
-  // Logins change rarely, and discovery runs two CLIs.
+  // Logins change rarely, and discovery runs a CLI per source.
   staleTime: 5 * 60_000,
 });
 

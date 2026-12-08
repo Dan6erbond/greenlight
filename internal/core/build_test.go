@@ -280,10 +280,10 @@ func TestPRInStackAndAloneCountsOnce(t *testing.T) {
 
 func TestMyPRsSortReadyToMerge(t *testing.T) {
 	v := BuildDashboard(input(domain.ModeMyPRs,
-		single(newPR(1, mine(), reviewerActivity(5), approvals(0, 1))),                        // waiting on reviewers, longest wait
-		single(newPR(2, mine(), reviewerActivity(40), approvals(1, 1))),                       // ready to merge
-		single(newPR(3, mine(), reviewerActivity(50), approvals(1, 1), ci(domain.CIFailing))), // needs me
-		single(newPR(4, mine(), reviewerActivity(10), approvals(1, 1))),                       // ready to merge, waiting longer
+		single(newPR(1, mine(), reviewerActivity(5), approvals(0, 1))),                            // waiting on reviewers, longest wait
+		single(newPR(2, mine(), reviewerActivity(40), approvals(1, 1))),                           // ready to merge
+		single(newPR(3, mine(), reviewerActivity(50), approvals(1, 1), ci(domain.ChecksFailing))), // needs me
+		single(newPR(4, mine(), reviewerActivity(10), approvals(1, 1))),                           // ready to merge, waiting longer
 		// The bottom is ready to merge, so the stack is.
 		stack("s", newPR(5, mine(), reviewerActivity(30), approvals(1, 1)), newPR(6, mine(), reviewerActivity(30), approvals(0, 1))),
 		// Ready, but blocked by the one below: waiting on others.

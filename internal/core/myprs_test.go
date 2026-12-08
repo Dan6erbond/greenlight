@@ -53,7 +53,7 @@ func TestMyPRsReadinessChecks(t *testing.T) {
 		},
 		{
 			"partial approvals and threads, failing CI, conflicts",
-			newPR(1, mine(), approvals(1, 2), thread(resolved), thread(open), ci(domain.CIFailing), mergeable(domain.MergeConflicts)),
+			newPR(1, mine(), approvals(1, 2), thread(resolved), thread(open), ci(domain.ChecksFailing), mergeable(domain.MergeConflicts)),
 			[]ReadinessCheck{
 				{CheckApprovals, false, 1, 2, 0.5},
 				{CheckThreads, false, 1, 2, 0.5},
@@ -63,15 +63,15 @@ func TestMyPRsReadinessChecks(t *testing.T) {
 			0.25, false,
 		},
 		{
-			"no approvals required still expects one",
+			"no approvals required passes without any",
 			newPR(1, mine(), approvals(0, 0)),
 			[]ReadinessCheck{
-				{CheckApprovals, false, 0, 1, 0},
+				{CheckApprovals, true, 0, 0, 1},
 				{CheckThreads, true, 0, 0, 1},
 				{CheckCI, true, 1, 1, 1},
 				{CheckConflicts, true, 1, 1, 1},
 			},
-			0.75, false,
+			1, true,
 		},
 		{
 			"changes requested voids the approvals",
@@ -86,7 +86,7 @@ func TestMyPRsReadinessChecks(t *testing.T) {
 		},
 		{
 			"no CI and unknown mergeability pass, pending CI does not",
-			newPR(1, mine(), approvals(1, 1), ci(domain.CIPending), mergeable(domain.MergeUnknown)),
+			newPR(1, mine(), approvals(1, 1), ci(domain.ChecksPending), mergeable(domain.MergeUnknown)),
 			[]ReadinessCheck{
 				{CheckApprovals, true, 1, 1, 1},
 				{CheckThreads, true, 0, 0, 1},
@@ -97,7 +97,7 @@ func TestMyPRsReadinessChecks(t *testing.T) {
 		},
 		{
 			"CI none passes",
-			newPR(1, mine(), approvals(1, 1), ci(domain.CINone)),
+			newPR(1, mine(), approvals(1, 1), ci(domain.ChecksNone)),
 			[]ReadinessCheck{
 				{CheckApprovals, true, 1, 1, 1},
 				{CheckThreads, true, 0, 0, 1},
@@ -130,7 +130,7 @@ func TestMyPRsNeedsMyAction(t *testing.T) {
 		{"nothing to do, waiting for approvals", newPR(1, mine(), approvals(0, 1)), []ActionReason{}, true},
 		{"nothing to do, approved", newPR(1, mine(), approvals(1, 1)), []ActionReason{}, false},
 		{"changes requested", newPR(1, mine(), reviewer("bob", domain.ReviewerChangesRequested)), []ActionReason{ReasonChangesRequested}, false},
-		{"CI failing", newPR(1, mine(), ci(domain.CIFailing)), []ActionReason{ReasonCIFailing}, false},
+		{"CI failing", newPR(1, mine(), ci(domain.ChecksFailing)), []ActionReason{ReasonCIFailing}, false},
 		{"conflicts", newPR(1, mine(), mergeable(domain.MergeConflicts)), []ActionReason{ReasonConflicts}, false},
 		{
 			"reviewer commented last in an unresolved thread",
@@ -149,7 +149,7 @@ func TestMyPRsNeedsMyAction(t *testing.T) {
 		},
 		{
 			"I answered last but also have to fix CI",
-			newPR(1, mine(), approvals(1, 1), ci(domain.CIFailing), thread(domain.Thread{LastCommentAuthor: viewer, LastCommentByMe: true})),
+			newPR(1, mine(), approvals(1, 1), ci(domain.ChecksFailing), thread(domain.Thread{LastCommentAuthor: viewer, LastCommentByMe: true})),
 			[]ActionReason{ReasonCIFailing}, false,
 		},
 		{
@@ -164,7 +164,7 @@ func TestMyPRsNeedsMyAction(t *testing.T) {
 		},
 		{
 			"several reasons at once",
-			newPR(1, mine(), ci(domain.CIFailing), mergeable(domain.MergeConflicts), reviewer("bob", domain.ReviewerChangesRequested)),
+			newPR(1, mine(), ci(domain.ChecksFailing), mergeable(domain.MergeConflicts), reviewer("bob", domain.ReviewerChangesRequested)),
 			[]ActionReason{ReasonChangesRequested, ReasonCIFailing, ReasonConflicts}, false,
 		},
 	}
@@ -182,10 +182,10 @@ func TestMyPRsNeedsMyAction(t *testing.T) {
 }
 
 func TestMyPRsStackReadinessAndBlockedByBelow(t *testing.T) {
-	bottom := newPR(1, mine(), approvals(0, 1))                    // waiting for an approval
-	middle := newPR(2, mine(), approvals(1, 1))                    // ready, but the bottom is open
-	top := newPR(3, mine(), approvals(1, 1), ci(domain.CIFailing)) // not ready
-	other := newPR(4, author("bob"), approvals(1, 1))              // not mine: dimmed
+	bottom := newPR(1, mine(), approvals(0, 1))                        // waiting for an approval
+	middle := newPR(2, mine(), approvals(1, 1))                        // ready, but the bottom is open
+	top := newPR(3, mine(), approvals(1, 1), ci(domain.ChecksFailing)) // not ready
+	other := newPR(4, author("bob"), approvals(1, 1))                  // not mine: dimmed
 
 	v := BuildDashboard(input(domain.ModeMyPRs, stack("s", bottom, middle, top, other)))
 	iv := v.Items[0]
@@ -203,7 +203,7 @@ func TestMyPRsStackReadinessAndBlockedByBelow(t *testing.T) {
 	}
 	// Someone else's pull request is dimmed and gets no "My PRs" figures, so
 	// it is never "blocked by below", "needs my action" or ready.
-	if o := iv.PRs[3]; !o.Dimmed || o.Mine != nil || o.Number != 4 || o.CI.State != domain.CIPassing || !o.WaitingSince.Equal(at(0)) {
+	if o := iv.PRs[3]; !o.Dimmed || o.Mine != nil || o.Number != 4 || o.CheckStatus.State != domain.ChecksPassing || !o.WaitingSince.Equal(at(0)) {
 		t.Errorf("dimmed pull request = %+v", o)
 	}
 	if iv.PRs[1].Mine.ReadyToMerge || iv.Readiness.ReadyToMerge {
@@ -229,7 +229,7 @@ func TestMyPRsStackReadinessAndBlockedByBelow(t *testing.T) {
 func TestMyPRsWaitingSinceAndPassThrough(t *testing.T) {
 	pr := newPR(1, mine(), created(2), reviewerActivity(40),
 		reviewer("bob", domain.ReviewerApproved), reviewer("carol", domain.ReviewerPending))
-	pr.BehindBy = 7
+	pr.CommitsBehind = 7
 	pv := BuildDashboard(input(domain.ModeMyPRs, single(pr), single(newPR(2, mine(), created(5))))).Items
 	byNumber := map[int]PRView{}
 	for _, iv := range pv {
@@ -248,7 +248,7 @@ func TestMyPRsSortNeedsMyAction(t *testing.T) {
 	v := BuildDashboard(input(domain.ModeMyPRs,
 		single(newPR(1, mine(), reviewerActivity(30), approvals(0, 1))),
 		single(newPR(2, mine(), reviewerActivity(10), approvals(0, 1))),
-		single(newPR(3, mine(), reviewerActivity(50), ci(domain.CIFailing))),
+		single(newPR(3, mine(), reviewerActivity(50), ci(domain.ChecksFailing))),
 		single(newPR(4, mine(), reviewerActivity(20), mergeable(domain.MergeConflicts))),
 		stack("s", newPR(5, mine(), created(40)), newPR(6, mine(), created(1), thread(domain.Thread{LastCommentAuthor: "bob"}))),
 		single(newPR(7, mine(), created(5))),

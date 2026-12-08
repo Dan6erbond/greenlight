@@ -11,27 +11,25 @@ import (
 // hasOpenBelow is true when the pull request sits on top of another open pull
 // request in a stack.
 //
-// Readiness weighting: the four checks count equally (a quarter each). The
-// approvals and threads checks give partial credit (2 of 3 threads resolved
-// is two thirds of that quarter); CI and conflicts are all or nothing.
+// Readiness weighting: the checks count equally (a quarter each when all four
+// apply). The approvals and threads checks give partial credit (2 of 3
+// threads resolved is two thirds of that quarter); CI and conflicts are all
+// or nothing. The threads check is left out on a forge without thread
+// resolution.
 func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMine {
 	m := &PRMine{
 		Reviewers:         slices.Clone(pr.Reviewers),
 		ThreadsAwaitingMe: []ThreadView{},
 		ActionReasons:     []ActionReason{},
-		Mergeable:         pr.Mergeable,
-		CommitsBehind:     pr.BehindBy,
+		MergeState:        pr.MergeState,
+		CommitsBehind:     pr.CommitsBehind,
 	}
 	if m.Reviewers == nil {
 		m.Reviewers = []domain.Reviewer{}
 	}
 
-	changesRequested := false
-	for _, r := range pr.Reviewers {
-		if r.State == domain.ReviewerChangesRequested {
-			changesRequested = true
-		}
-	}
+	m.Approval = b.approvalStatus(pr)
+	changesRequested := m.Approval.ChangesRequested
 
 	threadAwaitsMe, threadAwaitsReviewer := false, false
 	for _, th := range pr.Threads {
@@ -53,7 +51,7 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 		return a.LastCommentAt.Compare(b.LastCommentAt)
 	})
 
-	approvals := approvalsCheck(pr.Approvals, pr.ApprovalsNeeded, changesRequested)
+	approvals := approvalsCheck(m.Approval)
 	threads := ReadinessCheck{
 		Kind:   CheckThreads,
 		Done:   m.ResolvedThreads,
@@ -61,9 +59,12 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 		Passed: m.OpenThreads == 0,
 	}
 	threads.Ratio = ratio(threads.Done, threads.Total)
-	ci := binaryCheck(CheckCI, pr.CI.State == domain.CIPassing || pr.CI.State == domain.CINone || pr.CI.State == "")
-	conflicts := binaryCheck(CheckConflicts, pr.Mergeable != domain.MergeConflicts)
+	ci := binaryCheck(CheckCI, pr.CheckStatus.State == domain.ChecksPassing || pr.CheckStatus.State == domain.ChecksNone || pr.CheckStatus.State == "")
+	conflicts := binaryCheck(CheckConflicts, pr.MergeState != domain.MergeConflicts)
 	m.Checks = []ReadinessCheck{approvals, threads, ci, conflicts}
+	if !b.caps.ThreadResolution {
+		m.Checks = []ReadinessCheck{approvals, ci, conflicts}
+	}
 
 	m.Ready = true
 	for _, c := range m.Checks {
@@ -76,10 +77,10 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 	if changesRequested {
 		m.ActionReasons = append(m.ActionReasons, ReasonChangesRequested)
 	}
-	if pr.CI.State == domain.CIFailing {
+	if pr.CheckStatus.State == domain.ChecksFailing {
 		m.ActionReasons = append(m.ActionReasons, ReasonCIFailing)
 	}
-	if pr.Mergeable == domain.MergeConflicts {
+	if pr.MergeState == domain.MergeConflicts {
 		m.ActionReasons = append(m.ActionReasons, ReasonConflicts)
 	}
 	if threadAwaitsMe {
@@ -98,21 +99,56 @@ func mineWaitingSince(pr domain.PullRequest) time.Time {
 	return pr.CreatedAt
 }
 
-// approvalsCheck compares the approvals with the required number. A repo that
-// requires none still needs one approval here, because a dashboard of pull
-// requests waiting on reviewers is only useful if one review is expected. A
-// pending change request fails the check and zeroes its ratio until the
-// reviewer approves or the request is dismissed.
-func approvalsCheck(approvals, needed int, changesRequested bool) ReadinessCheck {
-	required := max(needed, 1)
+// approvalStatus works out the requirement that applies to the pull
+// request and whether it is met. The repo's fixed "Required approvals"
+// setting wins over the forge; otherwise the forge's requirement applies, and
+// a forge that reported none requires nothing.
+func (b itemBuilder) approvalStatus(pr domain.PullRequest) ApprovalStatus {
+	st := ApprovalStatus{Given: pr.Approvals, Requirement: pr.ApprovalRequirement}
+	for _, r := range pr.Reviewers {
+		if r.State == domain.ReviewerChangesRequested {
+			st.ChangesRequested = true
+		}
+	}
+	if b.required != nil {
+		st.FromSetting = true
+		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: *b.required}
+	}
+	switch req := st.Requirement; {
+	case req.Kind == domain.ApprovalsCount && req.Required > 0:
+		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: req.Required}
+		st.Met = st.Given >= req.Required
+	case req.Kind == domain.ApprovalsVerdict:
+		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsVerdict, Met: req.Met}
+		st.Met = req.Met
+	default:
+		// No approval required: the forge says so, the count is zero, the
+		// setting is zero, or the provider reported nothing.
+		st.Requirement = domain.ApprovalRequirement{Kind: domain.ApprovalsNotRequired}
+		st.Met = true
+	}
+	return st
+}
+
+// approvalsCheck turns the approval status into the readiness check. A
+// required count gives partial credit (one of two approvals is half); a
+// verdict or no requirement is all or nothing. A pending change request
+// fails the check and zeroes its ratio until the reviewer approves or the
+// request is dismissed, whatever the requirement.
+func approvalsCheck(st ApprovalStatus) ReadinessCheck {
 	c := ReadinessCheck{
 		Kind:   CheckApprovals,
-		Done:   approvals,
-		Total:  required,
-		Passed: approvals >= required && !changesRequested,
-		Ratio:  ratio(approvals, required),
+		Done:   st.Given,
+		Passed: st.Met && !st.ChangesRequested,
 	}
-	if changesRequested {
+	switch {
+	case st.Requirement.Kind == domain.ApprovalsCount:
+		c.Total = st.Requirement.Required
+		c.Ratio = ratio(st.Given, c.Total)
+	case st.Met:
+		c.Ratio = 1
+	}
+	if st.ChangesRequested {
 		c.Ratio = 0
 	}
 	return c

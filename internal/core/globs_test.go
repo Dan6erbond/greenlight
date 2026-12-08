@@ -23,8 +23,11 @@ func TestIgnoreMatcher(t *testing.T) {
 		{"star name does not match other extensions", "*.snap", "src/a.snapshot", false},
 		{"question mark matches one character", "file?.txt", "deep/file1.txt", true},
 		{"question mark needs exactly one character", "file?.txt", "deep/file12.txt", false},
-		{"braces match alternatives", "*.{min.js,min.css}", "static/app.min.css", true},
-		{"braces do not match other names", "*.{min.js,min.css}", "static/app.js", false},
+		{"braces are not alternatives, as in git", "*.{min.js,min.css}", "static/app.min.css", false},
+		{"braces match only themselves", "*.{min.js,min.css}", "static/app.{min.js,min.css}", true},
+		{"character class matches one of its characters", "*.[jt]s", "src/a.ts", true},
+		{"character class does not match others", "*.[jt]s", "src/a.rs", false},
+		{"character class escapes a star", "a[*].txt", "a*.txt", true},
 		{"name matches a directory and its content", "node_modules", "pkg/node_modules/x/index.js", true},
 		{"trailing double star matches at root", "dist/**", "dist/app.js", true},
 		{"trailing double star is anchored, like gitignore", "dist/**", "packages/web/dist/app.js", false},
@@ -75,17 +78,16 @@ func TestIgnoreMatcher(t *testing.T) {
 }
 
 func TestIgnoreMatcherInvalidAndComments(t *testing.T) {
-	m := NewIgnoreMatcher([]string{"[unclosed", "# a comment", "  ", "*.lock", "!keep.lock", "/"})
+	m := NewIgnoreMatcher([]string{"[unclosed", "# a comment", "  ", "*.lock", "src/x[/y", "/", "!", "!//"})
 	want := []InvalidGlob{
 		{Glob: "[unclosed", Reason: ReasonInvalidSyntax},
-		{Glob: "!keep.lock", Reason: ReasonNegationUnsupported},
-		{Glob: "/", Reason: ReasonInvalidSyntax},
+		{Glob: "src/x[/y", Reason: ReasonInvalidSyntax},
+		{Glob: "/", Reason: ReasonEmptyPattern},
+		{Glob: "!", Reason: ReasonEmptyPattern},
+		{Glob: "!//", Reason: ReasonEmptyPattern},
 	}
 	if got := m.Invalid(); !slices.Equal(got, want) {
 		t.Errorf("Invalid() = %v", got)
-	}
-	if !m.Match("x/keep.lock") {
-		t.Error("a negation must not un-ignore anything")
 	}
 	if got := NewIgnoreMatcher(nil).Invalid(); got == nil || len(got) != 0 {
 		t.Errorf("Invalid() without invalid globs = %#v, want an empty list", got)
@@ -99,6 +101,38 @@ func TestIgnoreMatcherInvalidAndComments(t *testing.T) {
 	var nilMatcher *IgnoreMatcher
 	if nilMatcher.Match("a") {
 		t.Error("nil matcher must match nothing")
+	}
+}
+
+// TestIgnoreMatcherNegation checks .gitignore's "!": the last matching
+// pattern wins, so a later negation un-ignores and a later pattern ignores
+// again.
+func TestIgnoreMatcherNegation(t *testing.T) {
+	tests := []struct {
+		name  string
+		globs []string
+		path  string
+		match bool
+	}{
+		{"negation un-ignores a name", []string{"*.lock", "!keep.lock"}, "x/keep.lock", false},
+		{"negation leaves other matches ignored", []string{"*.lock", "!keep.lock"}, "x/other.lock", true},
+		{"a later pattern ignores again", []string{"*.lock", "!keep.lock", "x/keep.lock"}, "x/keep.lock", true},
+		{"a negation before the pattern has no effect", []string{"!keep.lock", "*.lock"}, "keep.lock", true},
+		{"anchored negation inside an ignored directory content", []string{"gen/**", "!gen/keep.go"}, "gen/keep.go", false},
+		{"anchored negation leaves the rest of the directory", []string{"gen/**", "!gen/keep.go"}, "gen/other.go", true},
+		{"negated directory content pattern", []string{"*.go", "!src/**"}, "src/a/b.go", false},
+		{"negation alone ignores nothing", []string{"!*.go"}, "a.go", false},
+		// Git never looks inside an excluded directory, so it cannot
+		// re-include a file there; Greenlight matches each file's full path,
+		// so the negation works.
+		{"negation re-includes a file inside an ignored directory", []string{`gen\`, `!gen\keep.go`}, "gen/keep.go", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NewIgnoreMatcher(tt.globs).Match(tt.path); got != tt.match {
+				t.Errorf("globs %q, path %q: got %v, want %v", tt.globs, tt.path, got, tt.match)
+			}
+		})
 	}
 }
 
@@ -154,8 +188,27 @@ func TestMergeIgnoreGlobs(t *testing.T) {
 		[]string{" go.sum ", "fixtures/**", ""},
 		[]string{"*.snap", "api/gen/**"},
 	)
-	want := []string{"*.snap", "go.sum", "fixtures/**", "api/gen/**"}
+	// A duplicate keeps its last position.
+	want := []string{"go.sum", "fixtures/**", "*.snap", "api/gen/**"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Merging must not change what the full list would match: a repo's negation
+// is overridden by a later linguist-generated copy of the same pattern.
+func TestMergeIgnoreGlobsKeepsNegationOrder(t *testing.T) {
+	defaults := []string{"*.snap"}
+	repo := []string{"!keep.snap"}
+	generated := []string{"*.snap", "!gen/x.go"}
+	full := NewIgnoreMatcher(slices.Concat(defaults, repo, generated))
+	merged := NewIgnoreMatcher(MergeIgnoreGlobs(defaults, repo, generated))
+	for _, p := range []string{"keep.snap", "a.snap", "gen/x.go"} {
+		if full.Match(p) != merged.Match(p) {
+			t.Errorf("%q: full list %v, merged %v", p, full.Match(p), merged.Match(p))
+		}
+	}
+	if !merged.Match("keep.snap") {
+		t.Error("the later *.snap must ignore keep.snap again")
 	}
 }

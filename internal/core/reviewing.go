@@ -15,8 +15,7 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		ReviewRequested: pr.ReviewRequested,
 		Assigned:        pr.Assigned,
 		LastReview:      pr.LastReview,
-		Approvals:       pr.Approvals,
-		ApprovalsNeeded: pr.ApprovalsNeeded,
+		Approval:        b.approvalStatus(pr),
 		MyOpenThreads:   []ThreadView{},
 	}
 	t := &r.Totals

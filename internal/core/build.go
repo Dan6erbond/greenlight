@@ -59,6 +59,14 @@ type RepoInput struct {
 	// MergeIgnoreGlobs from the app defaults, the repo settings and the repo's
 	// linguist-generated paths.
 	IgnoreGlobs []string
+	// Capabilities are what the repo's provider can report. They are passed
+	// on to the view, and a forge without thread resolution gets no threads
+	// check in its merge readiness.
+	Capabilities domain.Capabilities
+	// RequiredApprovals is the repo's "Required approvals" setting: nil
+	// follows the forge (each pull request's ApprovalRequirement), a number
+	// (zero included) replaces it for every pull request of the repo.
+	RequiredApprovals *int
 }
 
 // BuildDashboard computes the dashboard view for in.
@@ -101,6 +109,8 @@ func BuildDashboard(in DashboardInput) DashboardView {
 			excluded:   excluded,
 			viewer:     repo.Viewer,
 			matcher:    matcher,
+			caps:       repo.Capabilities,
+			required:   repo.RequiredApprovals,
 		}
 		for _, item := range repo.Items {
 			if item.Stack == nil && len(item.PRs) > 0 && inStack[prKey(repo.Repo, item.PRs[0].Number)] {
@@ -167,6 +177,8 @@ type itemBuilder struct {
 	excluded   map[string]bool
 	viewer     string
 	matcher    *IgnoreMatcher
+	caps       domain.Capabilities
+	required   *int
 }
 
 // build turns one review item into its view. It returns false when no pull
@@ -176,7 +188,7 @@ func (b itemBuilder) build(repo domain.RepoRef, item domain.ReviewItem) (ItemVie
 		return ItemView{}, false
 	}
 	iv := ItemView{
-		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath},
+		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath, Capabilities: b.caps},
 		PRs:  make([]PRView, 0, len(item.PRs)),
 	}
 	if item.Stack != nil {
@@ -258,17 +270,17 @@ func (b itemBuilder) authoredByViewer(pr domain.PullRequest) bool {
 
 func basePRView(pr domain.PullRequest) PRView {
 	return PRView{
-		ID:         pr.ID,
-		Number:     pr.Number,
-		Title:      pr.Title,
-		URL:        pr.URL,
-		Author:     pr.Author,
-		Draft:      pr.Draft,
-		CreatedAt:  pr.CreatedAt,
-		UpdatedAt:  pr.UpdatedAt,
-		BaseBranch: pr.BaseBranch,
-		HeadBranch: pr.HeadBranch,
-		CI:         pr.CI,
+		ID:          pr.ID,
+		Number:      pr.Number,
+		Title:       pr.Title,
+		URL:         pr.URL,
+		Author:      pr.Author,
+		Draft:       pr.Draft,
+		CreatedAt:   pr.CreatedAt,
+		UpdatedAt:   pr.UpdatedAt,
+		BaseBranch:  pr.BaseBranch,
+		HeadBranch:  pr.HeadBranch,
+		CheckStatus: pr.CheckStatus,
 	}
 }
 
