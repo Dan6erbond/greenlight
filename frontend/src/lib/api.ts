@@ -1,7 +1,10 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { AccountService, SettingsService } from "../../bindings/github.com/Dan6erbond/greenlight";
-import type { FileResult, StorageInfo } from "../../bindings/github.com/Dan6erbond/greenlight";
+import { Events } from "@wailsio/runtime";
+import { GreenlightRateLimit, GreenlightSyncStatus } from "../../bindings/events";
+import { AccountService, SettingsService, SyncService, SyncState } from "../../bindings/github.com/Dan6erbond/greenlight";
+import type { FileResult, StorageInfo, SyncStatusEvent } from "../../bindings/github.com/Dan6erbond/greenlight";
 import * as domain from "../../bindings/github.com/Dan6erbond/greenlight/internal/domain";
+import type * as fetch from "../../bindings/github.com/Dan6erbond/greenlight/internal/fetch";
 import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal/store";
 
 /**
@@ -87,6 +90,25 @@ export type SettingsSnapshot = Omit<store.Snapshot, "settings" | "providers" | "
 export type RestoreResult = { settings: AppSettings; added: number };
 export type ImportResult = FileResult & { settings: SettingsSnapshot };
 export type { FileResult, StorageInfo };
+
+/**
+ * A dashboard's sync started, succeeded or failed (`state`), at `at` (an
+ * ISO timestamp); `message` is the plain-language reason of a failure.
+ */
+export type { SyncStatusEvent };
+export { SyncState };
+/** One account's latest rate-limit budget on a host, from the response headers. */
+export type RateLimitBudget = fetch.Budget;
+/**
+ * The rate-limit state of one host. `backoffUntil` is when Greenlight stops
+ * holding requests back (a past time means the backoff is over), null when it
+ * never did.
+ */
+export type RateLimitStatus = Omit<fetch.RateLimitStatus, "budgets"> & { budgets: RateLimitBudget[] };
+
+function rateLimitStatus(s: fetch.RateLimitStatus): RateLimitStatus {
+  return { ...s, budgets: s.budgets ?? [] };
+}
 
 /**
  * The sorts of a dashboard view, mirroring domain.Sort in
@@ -326,6 +348,35 @@ export const importSettingsMutation = mutationOptions({
     return client.invalidateQueries({ queryKey: settingsKeys.all });
   },
 });
+
+/**
+ * Empties the cache (stored responses, pull request snapshots, sync times) and
+ * leaves the settings alone. Every query is invalidated, so the open views
+ * refetch from the forges.
+ */
+export const clearCacheMutation = mutationOptions({
+  mutationKey: ["settings", "cache", "clear"],
+  mutationFn: (): Promise<void> => SettingsService.ClearCache(),
+  onSuccess: (_d, _vars, _result, { client }) => client.invalidateQueries(),
+});
+
+/**
+ * The sync layer's events. Go publishes them as they happen; these functions
+ * subscribe and return the function that unsubscribes. The rate-limit status
+ * Go already has when a window opens comes from fetchRateLimits.
+ */
+export function onSyncStatus(callback: (event: SyncStatusEvent) => void): () => void {
+  return Events.On(GreenlightSyncStatus, (event) => callback(event.data));
+}
+
+export function onRateLimit(callback: (status: RateLimitStatus) => void): () => void {
+  return Events.On(GreenlightRateLimit, (event) => callback(rateLimitStatus(event.data)));
+}
+
+/** The latest rate-limit status of every host Go has talked to, by host. */
+export async function fetchRateLimits(): Promise<RateLimitStatus[]> {
+  return ((await SyncService.RateLimits()) ?? []).map(rateLimitStatus);
+}
 
 /**
  * Wails v3 rejects binding promises with an Error whose message is the Go

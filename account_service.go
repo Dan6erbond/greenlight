@@ -5,7 +5,6 @@ import (
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/provider"
-	"github.com/Dan6erbond/greenlight/internal/provider/builtin"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -17,10 +16,11 @@ type AccountService struct {
 	providers *provider.Registry
 }
 
-// NewAccountService creates the bound account service with the built-in
-// providers. Which providers are enabled will come from the app settings.
-func NewAccountService() *AccountService {
-	return &AccountService{providers: builtin.New()}
+// NewAccountService creates the bound account service over the app's
+// provider registry. Which providers are enabled comes from the settings:
+// the settings service applies the stored switches to the registry.
+func NewAccountService(providers *provider.Registry) *AccountService {
+	return &AccountService{providers: providers}
 }
 
 // ListProviders returns every provider with the servers and accounts its

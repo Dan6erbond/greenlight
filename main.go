@@ -16,14 +16,20 @@ import (
 var assets embed.FS
 
 func main() {
+	// The settings service creates the main window once it has read the
+	// stored theme; wiring.go creates the shared registry, HTTP client and
+	// caches.
+	b := defaultBackend(openMainWindow)
 	app := application.New(application.Options{
 		Name:        "Greenlight",
 		Description: "Pull request review progress across GitHub and GitLab",
 		Services: []application.Service{
-			application.NewService(NewAccountService()),
-			// The settings service creates the main window once it has read
-			// the stored theme.
-			application.NewService(NewSettingsService(openMainWindow)),
+			// The settings service comes first, so its startup (which opens
+			// the database and applies the provider switches) runs before the
+			// others'.
+			application.NewService(b.settings),
+			application.NewService(b.accounts),
+			application.NewService(b.sync),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

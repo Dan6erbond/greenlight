@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -134,8 +135,19 @@ func TestRegistryWithANewProvider(t *testing.T) {
 	if tok, err := tc.tokens.Token(context.Background()); err != nil || tok != "tea-token-for-alice" {
 		t.Errorf("client token = %q, %v", tok, err)
 	}
-	if tc.server.APIBaseURL != "https://codeberg.org/api/v1" || tc.deps.HTTP == nil {
+	if tc.server.APIBaseURL != "https://codeberg.org/api/v1" || tc.deps.HTTP == nil || tc.deps.Cache == nil || tc.deps.Clock == nil {
 		t.Errorf("client got server %+v and deps %+v", tc.server, tc.deps)
+	}
+
+	// SetDeps hands the given dependencies on and fills the missing ones.
+	shared := &http.Client{}
+	reg.SetDeps(Deps{HTTP: shared})
+	c, err = reg.Client(context.Background(), ref.AccountRef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := c.(tokenClient).deps; d.HTTP != shared || d.Cache == nil || d.Clock == nil {
+		t.Errorf("after SetDeps the client got deps %+v", d)
 	}
 	if _, err := reg.Client(context.Background(), domain.Account{Provider: gitea, Host: "z.example.com", Login: "alice"}); err == nil {
 		t.Error("Client() accepted an account no source knows on that server")

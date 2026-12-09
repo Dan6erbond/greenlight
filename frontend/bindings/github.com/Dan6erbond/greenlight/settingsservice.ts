@@ -22,6 +22,15 @@ import * as store$0 from "./internal/store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * ClearCache empties every cache table: stored HTTP responses, pull request
+ * snapshots, sync times and .gitattributes. Settings are not touched. The
+ * next refresh of every dashboard fetches everything again.
+ */
+export function ClearCache(): $CancellablePromise<void> {
+    return $Call.ByID(2976434145);
+}
+
+/**
  * CreateDashboard adds a dashboard at the end of the sidebar. An empty
  * default filter or sort, and a missing showDrafts, take the mode's defaults.
  */
@@ -164,7 +173,8 @@ export function SaveRepoSettings($in: store$0.RepoSettings): $CancellablePromise
 }
 
 /**
- * SetProviderEnabled switches a provider kind on or off.
+ * SetProviderEnabled switches a provider kind on or off; discovery follows
+ * the switch at once.
  */
 export function SetProviderEnabled(kind: string, enabled: boolean): $CancellablePromise<store$0.Provider> {
     return $Call.ByID(1539447338, kind, enabled);

@@ -112,7 +112,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err := again.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal_mode = %q, %v", mode, err)
 	}
-	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 1 {
+	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 2 {
 		t.Fatalf("goose version = %d, %v", version, err)
 	}
 }

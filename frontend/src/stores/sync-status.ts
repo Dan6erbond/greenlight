@@ -1,8 +1,16 @@
 import { Store } from "@tanstack/react-store";
+import {
+  fetchRateLimits,
+  onRateLimit,
+  onSyncStatus,
+  type RateLimitStatus,
+  SyncState,
+  type SyncStatusEvent,
+} from "@/lib/api";
 
 /**
- * Client state for the sync and rate-limit status that Go will push through
- * Wails events (the cache and sync layer wires the events up). Kept in
+ * Client state for the sync and rate-limit status that Go pushes through
+ * Wails events (installSyncStatusListener subscribes through lib/api). Kept in
  * TanStack Store because it is neither server data nor URL state.
  */
 export interface SyncStatus {
@@ -15,10 +23,12 @@ export interface SyncStatus {
    * by the next successful sync; the last successful time is kept meanwhile.
    */
   lastError: Record<string, string>;
-  /** Remaining API budget per account key, when known. */
-  rateLimit: Record<string, { remaining: number; resetAt: string }>;
-  /** Set while Go backs off from a host, with the time it resumes. */
-  backoffUntil: string | null;
+  /**
+   * The latest rate-limit status per API host: every account's budgets and,
+   * in `backoffUntil`, when Greenlight stops holding requests back (a past
+   * time means the backoff is over).
+   */
+  rateLimit: Record<string, RateLimitStatus>;
 }
 
 export const syncStatusStore = new Store<SyncStatus>({
@@ -26,7 +36,6 @@ export const syncStatusStore = new Store<SyncStatus>({
   lastSyncedAt: {},
   lastError: {},
   rateLimit: {},
-  backoffUntil: null,
 });
 
 /** Marks a dashboard as refreshing. */
@@ -58,4 +67,52 @@ export function syncFailed(dashboardId: string, error: string): void {
     syncing: { ...prev.syncing, [dashboardId]: false },
     lastError: { ...prev.lastError, [dashboardId]: error },
   }));
+}
+
+/** Records a host's latest rate-limit status. */
+export function rateLimitChanged(status: RateLimitStatus): void {
+  syncStatusStore.setState((prev) => ({
+    ...prev,
+    rateLimit: { ...prev.rateLimit, [status.host]: status },
+  }));
+}
+
+/** Applies one sync event from Go to the store. */
+export function applySyncEvent(event: SyncStatusEvent): void {
+  const id = String(event.dashboardId);
+  switch (event.state) {
+    case SyncState.SyncStarted:
+      syncStarted(id);
+      break;
+    case SyncState.SyncSucceeded:
+      syncSucceeded(id, new Date(event.at));
+      break;
+    case SyncState.SyncFailed:
+      syncFailed(id, event.message || "The sync failed.");
+      break;
+  }
+}
+
+/**
+ * Subscribes the store to Go's sync and rate-limit events and loads the
+ * rate-limit status Go already has. Call it once at start; it returns the
+ * function that unsubscribes.
+ */
+export function installSyncStatusListener(): () => void {
+  const offSync = onSyncStatus(applySyncEvent);
+  const offRate = onRateLimit(rateLimitChanged);
+  fetchRateLimits()
+    .then((all) => {
+      // An event that arrived meanwhile is newer than this snapshot.
+      const known = syncStatusStore.state.rateLimit;
+      for (const status of all) if (!known[status.host]) rateLimitChanged(status);
+    })
+    .catch(() => {
+      // Outside the app (a plain browser) there is no Go side; the events
+      // fill the store once there is one.
+    });
+  return () => {
+    offSync();
+    offRate();
+  };
 }

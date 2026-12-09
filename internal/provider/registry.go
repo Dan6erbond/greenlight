@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -51,7 +50,8 @@ type accountEntry struct {
 // NewRegistry registers the providers in the given order, which is also the
 // order of Discover's result. It fails on an invalid or duplicate provider
 // kind, or a provider with two sources of the same kind. The clients get a
-// Deps with http.DefaultClient until SetDeps replaces it.
+// Deps with http.DefaultClient, NoCache and the real clock until SetDeps
+// replaces it.
 func NewRegistry(providers ...Provider) (*Registry, error) {
 	seen := map[domain.ProviderKind]bool{}
 	for _, p := range providers {
@@ -75,16 +75,15 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 		providers: slices.Clone(providers),
 		disabled:  map[domain.ProviderKind]bool{},
 		found:     map[domain.ProviderKind]*foundIndex{},
-		deps:      Deps{HTTP: http.DefaultClient},
+		deps:      Deps{}.withDefaults(),
 	}, nil
 }
 
 // SetDeps replaces the dependencies passed to every client created from now
-// on. A nil HTTP client means http.DefaultClient.
+// on. Fields left zero take the defaults: http.DefaultClient, NoCache and
+// the real clock.
 func (r *Registry) SetDeps(d Deps) {
-	if d.HTTP == nil {
-		d.HTTP = http.DefaultClient
-	}
+	d = d.withDefaults()
 	r.mu.Lock()
 	r.deps = d
 	r.mu.Unlock()

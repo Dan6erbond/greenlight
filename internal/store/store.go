@@ -1,7 +1,11 @@
 // Package store keeps Greenlight's settings in one SQLite database,
 // greenlight.db in the app data folder: the app settings with the app-wide
 // ignore globs, the providers and their servers, the dashboards and the
-// per-repo settings.
+// per-repo settings, plus the cache (cache.go): stored HTTP responses for
+// conditional requests, pull request snapshots, the last sync per repo and
+// each repo's .gitattributes. The cache tables are separate from the
+// settings: export and import leave them out, and ClearCache empties them
+// without touching a setting.
 //
 // The schema is a set of goose migrations embedded in the binary and applied
 // on open. The queries are SQL in queries/, turned into typed Go code in db/

@@ -25,19 +25,25 @@
 // # Shared dependencies of the API clients
 //
 // Every Client gets a Deps value from the Registry, which owns exactly one,
-// so all clients share it. Deps carries the shared HTTP client today. The
-// GitHub and GitLab client batches add two more fields to Deps rather than
-// new parameters: a per-host request scheduler (so every client of one host,
-// whatever the account, shares one rate limit and concurrency budget) and the
-// response cache. Neither exists yet.
+// so all clients share it. Deps carries the shared HTTP client built by
+// internal/fetch (the per-host request scheduler, so every client of one
+// host, whatever the account, shares one concurrency and rate budget; the
+// rate-limit tracking and backoff; and the conditional HTTP cache), the
+// snapshot cache of normalised pull requests, and the clock. A client marks
+// every request with its account (fetch.SetAccount), because the HTTP cache
+// and the rate-limit tracking are per account.
 package provider
 
 import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
+
+	"github.com/jonboulle/clockwork"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
+	"github.com/Dan6erbond/greenlight/internal/store"
 )
 
 // Provider is implemented once per kind of forge.
@@ -90,12 +96,87 @@ type TokenSource interface {
 }
 
 // Deps are the dependencies every API client shares. The registry owns one
-// and passes it to every Provider.Client call; see the package comment for
-// the fields the client batches will add.
+// and passes it to every Provider.Client call, with every field set.
 type Deps struct {
-	// HTTP is the shared HTTP client. It is never nil when the registry
-	// passes it on.
+	// HTTP is the shared HTTP client from internal/fetch: per-host
+	// scheduling, rate-limit tracking and backoff, retries and the
+	// conditional HTTP cache. Requests must carry their account
+	// (fetch.SetAccount).
 	HTTP *http.Client
+	// Cache is the snapshot cache: the normalised pull requests per repo
+	// and account, the last successful sync per repo and the repos'
+	// .gitattributes, so dashboards render from it at once and change
+	// detection only refetches what changed.
+	Cache SnapshotCache
+	// Clock is the clock for sync times; tests pass a fake one.
+	Clock clockwork.Clock
+}
+
+// SnapshotCache is the cache of normalised forge data, kept in the store's
+// cache tables (*store.Store implements it). Repos are given with the
+// account that reads them (RepoRef.Account), except for the .gitattributes,
+// which do not depend on the account.
+type SnapshotCache interface {
+	// CachedPullRequests returns the stored pull requests of a repo.
+	CachedPullRequests(ctx context.Context, repo domain.RepoRef) ([]store.CachedPullRequest, error)
+	// CachedPullRequestVersions returns each stored pull request's update
+	// time and head commit by number, for change detection.
+	CachedPullRequestVersions(ctx context.Context, repo domain.RepoRef) (map[int]store.PullRequestVersion, error)
+	// SaveCachedPullRequests stores pull requests, replacing older
+	// snapshots of the same numbers.
+	SaveCachedPullRequests(ctx context.Context, repo domain.RepoRef, prs []domain.PullRequest, fetchedAt time.Time) error
+	// PruneCachedPullRequests drops the stored pull requests whose number
+	// is not in open.
+	PruneCachedPullRequests(ctx context.Context, repo domain.RepoRef, open []int) error
+	// RepoSyncedAt returns the last successful sync of a repo.
+	RepoSyncedAt(ctx context.Context, repo domain.RepoRef) (time.Time, bool, error)
+	// MarkRepoSynced records a successful sync of a repo.
+	MarkRepoSynced(ctx context.Context, repo domain.RepoRef, at time.Time) error
+	// CachedGitAttributes returns a repo's stored .gitattributes with the
+	// default branch's head commit it was read at.
+	CachedGitAttributes(ctx context.Context, repo domain.RepoRef) (store.GitAttributes, bool, error)
+	// SaveGitAttributes stores a repo's .gitattributes.
+	SaveGitAttributes(ctx context.Context, repo domain.RepoRef, ga store.GitAttributes) error
+}
+
+// NoCache is a SnapshotCache that stores nothing, for a registry without a
+// database (tests, or a database that could not be opened).
+type NoCache struct{}
+
+func (NoCache) CachedPullRequests(context.Context, domain.RepoRef) ([]store.CachedPullRequest, error) {
+	return []store.CachedPullRequest{}, nil
+}
+func (NoCache) CachedPullRequestVersions(context.Context, domain.RepoRef) (map[int]store.PullRequestVersion, error) {
+	return map[int]store.PullRequestVersion{}, nil
+}
+func (NoCache) SaveCachedPullRequests(context.Context, domain.RepoRef, []domain.PullRequest, time.Time) error {
+	return nil
+}
+func (NoCache) PruneCachedPullRequests(context.Context, domain.RepoRef, []int) error { return nil }
+func (NoCache) RepoSyncedAt(context.Context, domain.RepoRef) (time.Time, bool, error) {
+	return time.Time{}, false, nil
+}
+func (NoCache) MarkRepoSynced(context.Context, domain.RepoRef, time.Time) error { return nil }
+func (NoCache) CachedGitAttributes(context.Context, domain.RepoRef) (store.GitAttributes, bool, error) {
+	return store.GitAttributes{}, false, nil
+}
+func (NoCache) SaveGitAttributes(context.Context, domain.RepoRef, store.GitAttributes) error {
+	return nil
+}
+
+// withDefaults fills the fields left zero: http.DefaultClient, NoCache and
+// the real clock.
+func (d Deps) withDefaults() Deps {
+	if d.HTTP == nil {
+		d.HTTP = http.DefaultClient
+	}
+	if d.Cache == nil {
+		d.Cache = NoCache{}
+	}
+	if d.Clock == nil {
+		d.Clock = clockwork.NewRealClock()
+	}
+	return d
 }
 
 // Client reads one forge through one account.

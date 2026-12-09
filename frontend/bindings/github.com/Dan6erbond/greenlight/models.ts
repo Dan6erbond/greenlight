@@ -64,3 +64,36 @@ export interface StorageInfo {
      */
     "databasePath": string;
 }
+
+/**
+ * SyncState is where a dashboard's sync stands.
+ */
+export enum SyncState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    SyncStarted = "started",
+    SyncSucceeded = "succeeded",
+    SyncFailed = "failed",
+};
+
+/**
+ * SyncStatusEvent reports a change in a dashboard's sync.
+ */
+export interface SyncStatusEvent {
+    "dashboardId": number;
+    "state": SyncState;
+
+    /**
+     * At is when the sync started, succeeded or failed.
+     */
+    "at": string;
+
+    /**
+     * Message is the plain-language reason when State is "failed"; empty
+     * otherwise.
+     */
+    "message": string;
+}

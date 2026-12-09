@@ -3,14 +3,21 @@
 
 import * as AccountService from "./accountservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as SyncService from "./syncservice.js";
 export {
     AccountService,
-    SettingsService
+    SettingsService,
+    SyncService
 };
+
+export {
+    SyncState
+} from "./models.js";
 
 export type {
     FileResult,
     ImportResult,
     RestoreResult,
-    StorageInfo
+    StorageInfo,
+    SyncStatusEvent
 } from "./models.js";

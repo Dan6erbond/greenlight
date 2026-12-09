@@ -4,11 +4,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installWindowFocusListener, queryClient } from "@/lib/query";
 import { followSystemTheme } from "@/lib/theme";
+import { installSyncStatusListener } from "@/stores/sync-status";
 import { router } from "./router";
 import "./index.css";
 
 followSystemTheme();
 installWindowFocusListener();
+installSyncStatusListener();
 
 const container = document.getElementById("root");
 if (!container) throw new Error("The #root element is missing from index.html");

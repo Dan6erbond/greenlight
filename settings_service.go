@@ -8,7 +8,9 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
+	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/fsutil"
 	"github.com/Dan6erbond/greenlight/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -31,6 +33,17 @@ const exportFileName = "greenlight-settings.yaml"
 // and Linux a closed dialog returns an empty path and no error.
 const dialogCancelledText = "cancelled by user"
 
+// httpCacheMaxAge is how long a stored HTTP response that was neither
+// fetched nor revalidated stays in the cache; older ones are pruned at
+// start.
+const httpCacheMaxAge = 30 * 24 * time.Hour
+
+// providerSwitches is what the settings service tells about the stored
+// provider switches: the discovery registry.
+type providerSwitches interface {
+	SetEnabled(enabled map[domain.ProviderKind]bool)
+}
+
 // errShuttingDown is what every settings call returns once the app has
 // started to quit and the database is closed.
 var errShuttingDown = errors.New("Greenlight is shutting down.")
@@ -51,6 +64,11 @@ type SettingsService struct {
 	// v3.1.0 applies a window's theme only when the window is created, so
 	// the window is created once the database is open (see ServiceStartup).
 	openMainWindow func(store.Theme)
+	// providers, when set, gets the stored provider switches when the
+	// database opens and after every SetProviderEnabled. switchMu keeps two
+	// concurrent switches from applying their reads out of order.
+	providers providerSwitches
+	switchMu  sync.Mutex
 }
 
 // NewSettingsService creates the bound settings service. The database is
@@ -77,8 +95,12 @@ func (s *SettingsService) ServiceStartup(ctx context.Context, _ application.Serv
 		if app != nil {
 			app.Logger.Error("opening the settings database", "error", err)
 		}
-	} else if app != nil {
-		app.Logger.Info("settings database", "path", st.Path())
+	} else {
+		if app != nil {
+			app.Logger.Info("settings database", "path", st.Path())
+		}
+		s.applyProviderSwitches(ctx)
+		s.pruneHTTPCache(ctx)
 	}
 	if s.openMainWindow != nil {
 		s.openMainWindow(s.startupTheme(ctx))
@@ -313,14 +335,66 @@ func (s *SettingsService) IsProviderEnabled(ctx context.Context, kind string) (b
 	return out, err
 }
 
-// SetProviderEnabled switches a provider kind on or off.
+// SetProviderEnabled switches a provider kind on or off; discovery follows
+// the switch at once.
 func (s *SettingsService) SetProviderEnabled(ctx context.Context, kind string, enabled bool) (store.Provider, error) {
 	var out store.Provider
 	err := s.withStore(func(st *store.Store) (err error) {
 		out, err = st.SetProviderEnabled(ctx, kind, enabled)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return store.Provider{}, err
+	}
+	s.applyProviderSwitches(ctx)
+	return out, nil
+}
+
+// applyProviderSwitches hands the stored provider switches to the registry.
+// A kind without a stored row stays enabled. When they cannot be read, the
+// registry keeps what it had and the error is logged.
+func (s *SettingsService) applyProviderSwitches(ctx context.Context) {
+	if s.providers == nil {
+		return
+	}
+	s.switchMu.Lock()
+	defer s.switchMu.Unlock()
+	var rows []store.Provider
+	err := s.withStore(func(st *store.Store) (err error) {
+		rows, err = st.Providers(ctx)
+		return err
+	})
+	if err != nil {
+		if app := application.Get(); app != nil {
+			app.Logger.Error("reading the provider switches", "error", err)
+		}
+		return
+	}
+	enabled := make(map[domain.ProviderKind]bool, len(rows))
+	for _, p := range rows {
+		enabled[domain.ProviderKind(p.Kind)] = p.Enabled
+	}
+	s.providers.SetEnabled(enabled)
+}
+
+// pruneHTTPCache drops stored HTTP responses not used for httpCacheMaxAge.
+func (s *SettingsService) pruneHTTPCache(ctx context.Context) {
+	err := s.withStore(func(st *store.Store) error {
+		_, err := st.PruneHTTPCache(ctx, time.Now().Add(-httpCacheMaxAge))
+		return err
+	})
+	if err != nil {
+		if app := application.Get(); app != nil {
+			app.Logger.Warn("pruning the HTTP cache", "error", err)
+		}
+	}
+}
+
+// ClearCache empties every cache table: stored HTTP responses, pull request
+// snapshots, sync times and .gitattributes. Settings are not touched. The
+// next refresh of every dashboard fetches everything again.
+func (s *SettingsService) ClearCache(ctx context.Context) error {
+	return s.withStore(func(st *store.Store) error { return st.ClearCache(ctx) })
 }
 
 // ListServers returns the known servers, by provider kind and host.

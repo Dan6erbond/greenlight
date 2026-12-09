@@ -46,9 +46,39 @@ type DashboardRepo struct {
 	RepoFullPath string
 }
 
+type HttpCache struct {
+	CacheKey     string
+	Etag         string
+	LastModified string
+	Status       int64
+	Response     []byte
+	FetchedAt    int64
+}
+
 type Provider struct {
 	Kind    string
 	Enabled int64
+}
+
+type PullRequestSnapshot struct {
+	ProviderKind string
+	ServerHost   string
+	AccountLogin string
+	RepoFullPath string
+	Number       int64
+	UpdatedAt    int64
+	HeadSha      string
+	Data         []byte
+	FetchedAt    int64
+}
+
+type RepoGitattribute struct {
+	ProviderKind string
+	ServerHost   string
+	RepoFullPath string
+	HeadSha      string
+	Content      string
+	FetchedAt    int64
 }
 
 type RepoIgnoreGlob struct {
@@ -63,6 +93,14 @@ type RepoSetting struct {
 	ServerHost        string
 	RepoFullPath      string
 	RequiredApprovals sql.NullInt64
+}
+
+type RepoSync struct {
+	ProviderKind string
+	ServerHost   string
+	AccountLogin string
+	RepoFullPath string
+	SyncedAt     int64
 }
 
 type Server struct {
