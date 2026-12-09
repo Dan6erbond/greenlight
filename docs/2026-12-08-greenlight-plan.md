@@ -2,9 +2,9 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the backend layers (providers, storage, core service, cache and sync with its review fixes) and the native desktop shell are committed on `main`; tests, the TypeScript check and `wails3 build` pass. The build is paused because weekly usage passed the 45% limit you set.
+**State**: the backend (providers, storage, core service, cache and sync) and both forge clients, GitHub and GitLab, are reviewed, fixed and committed on `main`, and so is the native desktop shell. Tests, the TypeScript check and `wails3 build` pass. The build is paused because weekly usage reached 63%, close to the 65% limit you set.
 
-**Next**: merge the GitHub client once it is done, review it, then build the GitLab client, the dashboard sheet and repo picker, and the dashboard views.
+**Next**: the dashboard service that calls the core with both clients, then the dashboard sheet with repo picker and reordering, then the dashboard views, then the end-to-end check.
 
 **Needs you**: a quick manual check of the tray menu, close-to-tray and the dashboard right-click menu, which the builder could not test without leaving popups on your screen.
 
@@ -302,15 +302,43 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 GitHub provider
-**Status**: open
-**Scope**: repo search; bulk GraphQL fetching of open pull requests with files and viewed state, native stacks with the inferred fallback, your last review and the "changes since" link, re-review line count, reviewers and their states, threads, CI, approvals, mergeability and commits behind; `linguist-generated` paths. It uses the cache and sync layer.
-**Runs in parallel with**: the GitLab provider.
+### ✅ ~~GitHub provider~~
+**Status**: done
+**Reason**: built, reviewed and fixed on `main`; a read-only live test against your public repos passed.
 
-### 🟡 GitLab provider
-**Status**: open
-**Scope**: project search; open merge requests with the viewed state inferred from the version you last reviewed, inferred stacks, your last review and the version comparison link, re-review line count, reviewers and their states, discussions, pipelines, approvals, merge status and commits behind; `linguist-generated` paths. It uses the cache and sync layer.
-**Runs in parallel with**: the GitHub provider.
+<details>
+<summary>What it does and what it costs</summary>
+
+**Library**: `hasura/go-graphql-client` with hand-written queries, because commits behind for many pull requests in one query needs aliases built at run time, which `githubv4` and `genqlient` can't do.
+
+**Flow**: list open pull requests over REST (free 304 when unchanged), compare with the snapshot cache, refresh CI, mergeability, commits behind and stacks for unchanged pull requests in one aliased GraphQL query of 50, fetch details for changed ones in batches of 20, save, prune, mark synced.
+
+**Cost**: about 1 GraphQL point per changed pull request on a first sync; about 1 point for a refresh with nothing changed.
+
+**Decisions from review and live checks**: native stacks come from `stackEntry` (confirmed live); the default branch is never a stack parent; "lines changed since your review" counts only the pull request's own files and shows as unknown when the comparison fails; GitHub's REST compare only accepts three dots, so after a rebase the count can differ from the two-dot link; Enterprise Server gets one schema probe per server and a `/files/a..b` link; a batch is split only on temporary failures; a rejected token fails the rest of the sync; your own pull requests skip the last-review lookup.
+
+**Not verified**: whether a reply-only review in a thread carries a commit that skews "your last review"; it needs a repo where you replied in a thread.
+
+</details>
+
+### ✅ ~~GitLab provider~~
+**Status**: done
+**Reason**: built, reviewed and fixed on `main`; a read-only live test against an internal project on an internal GitLab (GitLab 19.2.11-ee) passed.
+
+<details>
+<summary>What it does and what it costs</summary>
+
+**Library**: the official `gitlab.com/gitlab-org/api/client-go`, with its own retries and limiter off so the shared fetch client stays in charge; hand-written GraphQL queries within GitLab's complexity limit of 250.
+
+**Flow**: one GraphQL listing for about four projects (GitLab counts 304s, so no per-project REST lists), patch pipelines, conflicts, divergence and resolved-thread counts for unchanged merge requests, fetch details for changed ones within a complexity budget, infer viewed files from your last reviewed version.
+
+**Cost**: 15 requests for a first sync of 22 merge requests in an internal project; 1 request for a refresh with nothing changed.
+
+**Decisions**: "your last review" counts only review actions (approve, unapprove, request changes, "left review comments") and the diff comments that start a thread; plain replies and general comments don't count. A diff comment maps to its version by its commit. Line counts and viewed files only consider the merge request's own files, so a rebase doesn't inflate them. A pipeline waiting on a manual job counts as failing when required jobs failed. System notes and bot comments don't count as replies or reviewer activity. Commits behind are only counted for your own merge requests, and the last review only for others'. No schema probe: only GitLab 19.2 Enterprise Edition is supported for now.
+
+**Known gaps**: a pipeline that turns from running to manual without changing the merge request's update time stays pending until the details are fetched for another reason.
+
+</details>
 
 ### 🟡 Frontend: dashboards, dashboard sheet, repo picker and settings
 **Status**: open
@@ -336,3 +364,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-09: cache and sync layer committed after review; its fixes recorded as tasks; build paused at 20% weekly usage.
 - 2026-12-09: shell reviewed and fixed (window restore, theme sync, debug port, keyboard access, tests).
 - 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
+- 2026-12-10: GitHub and GitLab clients built, reviewed and fixed; GitLab counts only review actions as "your last review"; line counts filtered to the pull request's own files; build paused at 63% weekly usage.
