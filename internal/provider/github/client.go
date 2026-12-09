@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 
 	graphql "github.com/hasura/go-graphql-client"
-	"github.com/jonboulle/clockwork"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/fetch"
@@ -41,15 +40,7 @@ var _ provider.Client = (*Client)(nil)
 
 // NewClient returns the client for account on server.
 func NewClient(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) *Client {
-	if deps.HTTP == nil {
-		deps.HTTP = http.DefaultClient
-	}
-	if deps.Cache == nil {
-		deps.Cache = provider.NoCache{}
-	}
-	if deps.Clock == nil {
-		deps.Clock = clockwork.NewRealClock()
-	}
+	deps = deps.WithDefaults()
 	return &Client{
 		server:  server,
 		account: account,

@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 
 	retryablehttp "github.com/hashicorp/go-retryablehttp"
-	"github.com/jonboulle/clockwork"
 	gl "gitlab.com/gitlab-org/api/client-go"
 	"golang.org/x/time/rate"
 
@@ -48,15 +47,7 @@ var _ provider.Client = (*Client)(nil)
 
 // NewClient returns the client for account on server.
 func NewClient(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) (*Client, error) {
-	if deps.HTTP == nil {
-		deps.HTTP = http.DefaultClient
-	}
-	if deps.Cache == nil {
-		deps.Cache = provider.NoCache{}
-	}
-	if deps.Clock == nil {
-		deps.Clock = clockwork.NewRealClock()
-	}
+	deps = deps.WithDefaults()
 	api, err := gl.NewAuthSourceClient(bearer{tokens},
 		gl.WithBaseURL(server.APIBaseURL),
 		gl.WithHTTPClient(deps.HTTP),

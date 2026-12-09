@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,6 +61,10 @@ type fakeGitLab struct {
 	invalidListing bool
 	// compareStatus answers every comparison with this status when set.
 	compareStatus int
+	// compareTimeout answers every comparison as timed out.
+	compareTimeout bool
+	// detailErrors are field errors added to every detail query's answer.
+	detailErrors []any
 	// unauthorized counts the requests answered 401.
 	unauthorized int
 
@@ -155,6 +160,10 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if f.compareTimeout {
+			f.writeJSON(w, r, map[string]any{"diffs": []any{}, "compare_timeout": true})
+			return
+		}
 		f.writeJSON(w, r, map[string]any{"diffs": diffs})
 	case len(rest) == 4 && rest[0] == "repository" && rest[1] == "files" && rest[3] == "raw":
 		if p.attributes == nil || r.URL.Query().Get("ref") != p.defaultHead {
@@ -230,6 +239,7 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 					"id": mr["id"], "iid": iid, "updatedAt": mr["updatedAt"], "diffHeadSha": mr["diffHeadSha"], "targetBranch": mr["targetBranch"],
 					"detailedMergeStatus": mr["detailedMergeStatus"], "conflicts": mr["conflicts"],
 					"divergedFromTargetBranch": mr["divergedFromTargetBranch"], "headPipeline": pipe,
+					"resolvedDiscussionsCount": mr["resolvedDiscussionsCount"],
 				})
 			}
 			proj := map[string]any{"mergeRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes}}
@@ -269,7 +279,7 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 		var nodes []any
 		for _, iid := range iids {
 			if mr, ok := p.mrs[iid.(string)]; ok {
-				nodes = append(nodes, mr)
+				nodes = append(nodes, withoutRetriedJobs(mr, q))
 			}
 		}
 		proj := map[string]any{"mergeRequests": map[string]any{"nodes": nodes}}
@@ -306,7 +316,35 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("unexpected query: %s", q)
 	}
 	f.queries = append(f.queries, kind)
-	json.NewEncoder(w).Encode(map[string]any{"data": data})
+	body := map[string]any{"data": data}
+	if kind == "details" && len(f.detailErrors) > 0 {
+		body["errors"] = f.detailErrors
+	}
+	json.NewEncoder(w).Encode(body)
+}
+
+// withoutRetriedJobs drops the head pipeline's retried jobs ("retried":
+// true) when the query asks only for jobs that were not retried, as GitLab
+// does.
+func withoutRetriedJobs(mr map[string]any, q string) map[string]any {
+	hp, ok := mr["headPipeline"].(map[string]any)
+	if !ok || !strings.Contains(q, "retried: false") {
+		return mr
+	}
+	jobs, ok := hp["jobs"].(map[string]any)
+	if !ok {
+		return mr
+	}
+	kept := []any{}
+	for _, j := range jobs["nodes"].([]any) {
+		if r, _ := j.(map[string]any)["retried"].(bool); !r {
+			kept = append(kept, j)
+		}
+	}
+	out, pipe := maps.Clone(mr), maps.Clone(hp)
+	pipe["jobs"] = map[string]any{"nodes": kept}
+	out["headPipeline"] = pipe
+	return out
 }
 
 func (f *fakeGitLab) count(kind string) int {
@@ -364,6 +402,20 @@ func note(author, at string, system bool, action string) map[string]any {
 	if action != "" {
 		n["systemNoteMetadata"] = map[string]any{"action": action}
 	}
+	return n
+}
+
+// botNote is a comment by a bot account.
+func botNote(author, at string) map[string]any {
+	n := note(author, at, false, "")
+	n["author"] = map[string]any{"username": author, "bot": true}
+	return n
+}
+
+// diffNote is a comment on a line of the version whose head commit is head.
+func diffNote(author, at, head string) map[string]any {
+	n := note(author, at, false, "")
+	n["position"] = map[string]any{"diffRefs": map[string]any{"headSha": head}}
 	return n
 }
 
@@ -468,17 +520,23 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 		map[string]any{"path": "c.go", "additions": 3, "deletions": 3},
 	}
 	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": true, "endCursor": "d1"}, "nodes": []any{
-		// My thread, answered by the author.
-		discussion("D1", true, false, note("me", "2026-12-03T08:00:00Z", false, ""), note("alice", "2026-12-08T09:00:00Z", false, "")),
+		// My thread, answered by the author, then outdated by a push: the
+		// system note GitLab adds is not the last comment.
+		discussion("D1", true, false, note("me", "2026-12-03T08:00:00Z", false, ""), note("alice", "2026-12-08T09:00:00Z", false, ""),
+			note("bob", "2026-12-08T09:30:00Z", true, "outdated")),
 		// Bob's approval as a system note.
 		discussion("D2", false, false, note("bob", "2026-12-03T10:00:00Z", true, "approved")),
 		// A push by the author: not review activity.
 		discussion("D3", false, false, note("alice", "2026-12-07T10:00:00Z", true, "commit")),
+		// My submitted review ("left review comments"): my last review.
+		discussion("D5", false, false, note("me", "2026-12-06T12:00:00Z", true, "reviewed")),
+		// A bot's comment is no reviewer activity.
+		discussion("D6", false, false, botNote("renovate", "2026-12-07T11:00:00Z")),
 	}}
 	p := fake.project("g/r")
 	p.discussionPages["1/d1"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": []any{
-		// Resolved, started by carol; my reply in the middle is my last review.
-		discussion("D4", true, true, note("carol", "2026-12-04T08:00:00Z", false, ""), note("me", "2026-12-06T12:00:00Z", false, ""), note("carol", "2026-12-06T13:00:00Z", false, "")),
+		// Resolved, started by carol; my reply in the middle is no review.
+		discussion("D4", true, true, note("carol", "2026-12-04T08:00:00Z", false, ""), note("me", "2026-12-06T12:30:00Z", false, ""), note("carol", "2026-12-06T13:00:00Z", false, "")),
 	}}
 	fake.add("g/r", m)
 	p.diverged["1"] = 4
@@ -490,6 +548,9 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 	p.compares["head2..head3"] = []map[string]any{
 		{"old_path": "b.go", "new_path": "b.go", "diff": "@@ -1 +1,2 @@\n-x\n+y\n+z\n"},
 		{"old_path": "old.go", "new_path": "c.go", "diff": "@@ -1 +1 @@\n--- a dashed line\n+++ a plus line\n"},
+		// The target branch's own change, after a rebase: not the merge
+		// request's, so it does not count.
+		{"old_path": "upstream.go", "new_path": "upstream.go", "diff": "@@ -1 +1 @@\n-u\n+v\n"},
 	}
 
 	h := newHarness(t, fake)
@@ -508,8 +569,8 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 	if pr.CheckStatus != (domain.CheckStatus{State: domain.ChecksFailing, URL: "https://gl.example.com/g/r/-/pipelines/7", FailingURL: "https://gl.example.com/g/r/-/jobs/2"}) {
 		t.Errorf("checks = %+v", pr.CheckStatus)
 	}
-	if pr.MergeState != domain.MergeConflicts || pr.CommitsBehind != 4 || pr.BaseSHA != "main1" {
-		t.Errorf("merge = %s, behind = %d, base = %q", pr.MergeState, pr.CommitsBehind, pr.BaseSHA)
+	if pr.MergeState != domain.MergeConflicts || pr.CommitsBehind != 0 || pr.BaseSHA != "" {
+		t.Errorf("merge = %s, behind = %d, base = %q; only your own merge requests count the commits behind", pr.MergeState, pr.CommitsBehind, pr.BaseSHA)
 	}
 	if pr.Approvals != 2 || pr.ApprovalRequirement != (domain.ApprovalRequirement{Kind: domain.ApprovalsCount, Required: 3, Met: false}) {
 		t.Errorf("approvals = %d, requirement = %+v", pr.Approvals, pr.ApprovalRequirement)
@@ -569,8 +630,8 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 	if fake.count("listing") != 1 || fake.count("details") != 1 || fake.count("discussions") != 1 {
 		t.Errorf("queries = %v", fake.queries)
 	}
-	if h.client.Requests() != 6 {
-		t.Errorf("requests = %d, want 3 GraphQL plus versions, compare and commits behind", h.client.Requests())
+	if h.client.Requests() != 5 {
+		t.Errorf("requests = %d, want 3 GraphQL plus versions and compare", h.client.Requests())
 	}
 }
 
@@ -578,7 +639,7 @@ func TestUnchangedRefreshCostsOneListingQuery(t *testing.T) {
 	fake := newFake(t)
 	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
 	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
-		discussion("D1", true, false, note("me", "2026-12-08T09:00:00Z", false, "")),
+		discussion("D1", true, false, diffNote("me", "2026-12-08T09:00:00Z", "h1")),
 	}}
 	fake.add("g/r", m)
 	fake.add("g/r", mrJSON(2, "h2", "2026-12-08T10:00:00Z"))
@@ -629,6 +690,7 @@ func TestReviewItemsPatchesWhatChangesSilently(t *testing.T) {
 	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
 	m["headPipeline"] = map[string]any{"status": "RUNNING", "path": "/g/r/-/pipelines/1", "jobs": map[string]any{"nodes": []any{}}}
 	m["divergedFromTargetBranch"] = true
+	m["author"] = map[string]any{"username": "me"}
 	fake.add("g/r", m)
 	p := fake.project("g/r")
 	p.diverged["1"] = 2
@@ -928,7 +990,7 @@ func TestLinesSinceReviewStaysUnknownUntilCounted(t *testing.T) {
 	fake := newFake(t)
 	m := mrJSON(1, "head2", "2026-12-08T10:00:00Z")
 	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
-		discussion("D1", true, false, note("me", "2026-12-06T09:00:00Z", false, "")),
+		discussion("D1", false, false, note("me", "2026-12-06T09:00:00Z", true, "approved")),
 	}}
 	fake.add("g/r", m)
 	p := fake.project("g/r")

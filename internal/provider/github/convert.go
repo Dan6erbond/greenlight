@@ -221,7 +221,10 @@ func (c *Client) fillReviews(pr *domain.PullRequest, g *gqlPR) {
 	}
 	pr.ApprovalRequirement = approvalRequirement(g, pr.Approvals)
 
-	if n := g.ViewerReviews.Nodes; len(n) > 0 {
+	// Only the "Reviewing" view reads the last review. On your own pull
+	// request a reply in a thread is a review of yours too, and counting
+	// the lines since it would cost a comparison per push.
+	if n := g.ViewerReviews.Nodes; len(n) > 0 && !pr.AuthoredByMe {
 		lr := &domain.LastReview{At: parseTime(n[0].SubmittedAt)}
 		if n[0].Commit != nil {
 			lr.CommitSHA = n[0].Commit.Oid

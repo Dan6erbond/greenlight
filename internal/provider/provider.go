@@ -176,9 +176,9 @@ func (NoCache) SaveGitAttributes(context.Context, domain.RepoRef, store.GitAttri
 	return nil
 }
 
-// withDefaults fills the fields left zero: http.DefaultClient, NoCache and
+// WithDefaults fills the fields left zero: http.DefaultClient, NoCache and
 // the real clock.
-func (d Deps) withDefaults() Deps {
+func (d Deps) WithDefaults() Deps {
 	if d.HTTP == nil {
 		d.HTTP = http.DefaultClient
 	}

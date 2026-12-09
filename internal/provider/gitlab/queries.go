@@ -12,7 +12,7 @@ import (
 // by the nodes it returns. Measured on GitLab 19.2: the listing of one
 // project's open merge requests scores about 50, one more branch head about
 // 15, and the details of 10 merge requests with all their discussions about
-// 125.
+// 125, counted here as 15 each to leave room for the fields added since.
 const (
 	listPage         = 100 // open merge requests per listing page
 	listPages        = 10  // listing pages per project at most
@@ -21,12 +21,15 @@ const (
 	branchCost       = 15  // estimated complexity of one branch head
 	maxBranches      = 5   // target branch heads tracked per project
 	detailBatch      = 10  // merge requests per detail query
+	detailBudget     = 220 // complexity budget of one detail query
+	detailCost       = 15  // estimated complexity of one merge request's details
 	discussionsPage  = 100 // the maximum GitLab allows
 	maxExtraPages    = 20  // follow-up pages of discussions per merge request
 	versionsPage     = 100
 	searchResults    = 30
 	listingFragments = `fragment Listed on MergeRequest {
   id iid updatedAt diffHeadSha targetBranch detailedMergeStatus conflicts divergedFromTargetBranch
+  resolvedDiscussionsCount
   headPipeline { status path }
 }
 `
@@ -85,7 +88,10 @@ const discussionsFragment = `fragment Discussions on DiscussionConnection {
   pageInfo { hasNextPage endCursor }
   nodes {
     id resolvable resolved
-    notes(first: 100) { nodes { author { username } createdAt url system systemNoteMetadata { action } } }
+    notes(first: 100) {
+      pageInfo { hasNextPage }
+      nodes { author { username bot } createdAt url system systemNoteMetadata { action } position { diffRefs { headSha } } }
+    }
   }
 }
 `
@@ -118,7 +124,7 @@ fragment Detail on MergeRequest {
   approved approvalsLeft approvalsRequired
   approvedBy { nodes { username name } }
   detailedMergeStatus conflicts divergedFromTargetBranch
-  headPipeline { status path jobs(statuses: [FAILED], first: 20) { nodes { webPath allowFailure } } }
+  headPipeline { status path jobs(statuses: [FAILED], retried: false, first: 20) { nodes { webPath allowFailure } } }
   diffStats { path additions deletions }
   discussions(first: ` + strconv.Itoa(discussionsPage) + `) { ...Discussions }
 }
@@ -148,6 +154,8 @@ type pageInfo struct {
 type user struct {
 	Username string `json:"username"`
 	Name     string `json:"name"`
+	// Bot is only selected for note authors.
+	Bot bool `json:"bot"`
 }
 
 type users struct {
@@ -158,11 +166,13 @@ type pipeline struct {
 	Status string `json:"status"`
 	Path   string `json:"path"`
 	Jobs   *struct {
-		Nodes []struct {
-			WebPath      string `json:"webPath"`
-			AllowFailure bool   `json:"allowFailure"`
-		} `json:"nodes"`
+		Nodes []job `json:"nodes"`
 	} `json:"jobs"`
+}
+
+type job struct {
+	WebPath      string `json:"webPath"`
+	AllowFailure bool   `json:"allowFailure"`
 }
 
 // gqlListed is a merge request as the listing selects it.
@@ -175,6 +185,7 @@ type gqlListed struct {
 	DetailedMergeStatus      string    `json:"detailedMergeStatus"`
 	Conflicts                bool      `json:"conflicts"`
 	DivergedFromTargetBranch bool      `json:"divergedFromTargetBranch"`
+	ResolvedDiscussionsCount *int      `json:"resolvedDiscussionsCount"`
 	HeadPipeline             *pipeline `json:"headPipeline"`
 }
 
@@ -198,6 +209,12 @@ type gqlNote struct {
 	SystemNoteMetadata *struct {
 		Action string `json:"action"`
 	} `json:"systemNoteMetadata"`
+	// Position is set on a diff note: a comment on a line of a version.
+	Position *struct {
+		DiffRefs struct {
+			HeadSha string `json:"headSha"`
+		} `json:"diffRefs"`
+	} `json:"position"`
 }
 
 type gqlDiscussion struct {
@@ -205,7 +222,8 @@ type gqlDiscussion struct {
 	Resolvable bool   `json:"resolvable"`
 	Resolved   bool   `json:"resolved"`
 	Notes      struct {
-		Nodes []gqlNote `json:"nodes"`
+		PageInfo pageInfo  `json:"pageInfo"`
+		Nodes    []gqlNote `json:"nodes"`
 	} `json:"notes"`
 }
 

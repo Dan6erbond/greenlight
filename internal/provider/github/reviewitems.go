@@ -534,7 +534,7 @@ func needsCount(pr domain.PullRequest) bool {
 // count stays unknown with the link kept, so the next refresh tries again.
 func (c *Client) countSince(ctx context.Context, s *repoSync, pr *domain.PullRequest) {
 	lr := pr.LastReview
-	n, err := c.linesSince(ctx, s, lr.CommitSHA, pr.HeadSHA)
+	n, err := c.linesSince(ctx, s, lr.CommitSHA, pr.HeadSHA, pr.Files)
 	switch {
 	case err == nil:
 		lr.LinesChangedSince = &n
@@ -553,23 +553,33 @@ func (c *Client) countSince(ctx context.Context, s *repoSync, pr *domain.PullReq
 // REST compares three-dot only: from...to diffs the head against the merge
 // base of the two commits, and GitHub answers a two-dot range with 404. So
 // after the author merged or rebased onto a moved base branch, the count
-// can differ from the two-dot /changes/<from>..<to> page the link opens.
-// GitHub lists at most 300 files in a comparison, so a larger one is
-// counted from its first 300 files.
-func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string) (int, error) {
+// can differ from the two-dot /changes/<from>..<to> page the link opens,
+// and the comparison also holds what the base branch gained in between.
+// So only the pull request's own files count. GitHub lists at most 300
+// files in a comparison, so a larger one is counted from its first 300
+// files.
+func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string, files []domain.ChangedFile) (int, error) {
 	var cmp struct {
 		Files []struct {
-			Additions int `json:"additions"`
-			Deletions int `json:"deletions"`
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+			Additions        int    `json:"additions"`
+			Deletions        int    `json:"deletions"`
 		} `json:"files"`
 	}
 	u := c.restURL(nil, "repos", s.owner, s.name, "compare", from+"..."+to)
 	if _, err := c.getJSON(ctx, u, &cmp); err != nil {
 		return 0, err
 	}
+	own := make(map[string]bool, len(files))
+	for _, f := range files {
+		own[f.Path] = true
+	}
 	n := 0
 	for _, f := range cmp.Files {
-		n += f.Additions + f.Deletions
+		if own[f.Filename] || (f.PreviousFilename != "" && own[f.PreviousFilename]) {
+			n += f.Additions + f.Deletions
+		}
 	}
 	return n, nil
 }

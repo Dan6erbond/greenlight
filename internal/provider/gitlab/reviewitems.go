@@ -76,11 +76,13 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included;
-//   - for each changed merge request the account reviewed: one REST request
-//     for its diff versions and, when it changed since that review, one
-//     REST comparison of the two versions;
-//   - one REST request per merge request whose commits behind the target
-//     branch went stale (it diverged, and it or its target branch moved);
+//   - for each changed merge request by someone else that the account
+//     reviewed: one REST request for its diff versions and, when it changed
+//     since that review, one REST comparison of the two versions;
+//   - one REST request per merge request of the account's whose commits
+//     behind the target branch went stale (it diverged, and it or its
+//     target branch moved, or its target branch is not tracked and the
+//     count is still 0);
 //   - for each unchanged merge request whose last review could not be
 //     mapped or counted on an earlier refresh, the same requests again.
 //
@@ -121,7 +123,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			if job != nil {
 				behind = append(behind, *job)
 			}
-			if incompleteReview(s.cached[l.Number].PullRequest.LastReview) {
+			if cp := s.cached[l.Number].PullRequest; !cp.AuthoredByMe && incompleteReview(cp.LastReview) {
 				recount = append(recount, t)
 			}
 		}
@@ -360,29 +362,44 @@ type behindJob struct {
 // patchVolatile brings an unchanged merge request's cached snapshot up to
 // date with the listing: its pipeline, conflicts and commits behind. It
 // reports whether the details must be fetched after all (a newly failing
-// pipeline, whose failing job only the details name), or returns the job
-// that counts the commits behind again.
+// pipeline, whose failing job only the details name, or a thread resolved
+// or reopened, which need not change updatedAt), or returns the job that
+// counts the commits behind again.
 func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 	s := t.sync
 	info := s.info[t.l.Number]
 	pr := s.cached[t.l.Number].PullRequest
+	if n := info.ResolvedDiscussionsCount; n != nil && *n != resolvedThreads(pr) {
+		return true, nil
+	}
 	state := checkState(info.HeadPipeline)
 	if state == domain.ChecksFailing && pr.CheckStatus.State != domain.ChecksFailing {
 		return true, nil
 	}
 	before := pr
-	if state != domain.ChecksFailing {
+	switch {
+	case state == domain.ChecksFailing:
+		if c.webURL(info.HeadPipeline.Path) != pr.CheckStatus.URL {
+			// Another failing pipeline (a retry): its failing job is unknown.
+			return true, nil
+		}
+	case info.HeadPipeline != nil && info.HeadPipeline.Status == "MANUAL" && pr.CheckStatus.State == domain.ChecksFailing &&
+		c.webURL(info.HeadPipeline.Path) == pr.CheckStatus.URL:
+		// The listing does not read the jobs, so a pipeline blocked on a
+		// manual job after a failure stays failing as the details saw it.
+	default:
 		pr.CheckStatus = c.checkStatus(info.HeadPipeline, false)
-	} else if u := c.webURL(info.HeadPipeline.Path); u != pr.CheckStatus.URL {
-		// Another failing pipeline (a retry): its failing job is unknown.
-		return true, nil
 	}
 	pr.MergeState = mergeState(info.Conflicts, info.DetailedMergeStatus)
+	// Only "My PRs" shows the commits behind. A target branch the listing
+	// does not track has no known head, so a count still at 0 is taken
+	// without one.
 	head := s.heads[pr.BaseBranch]
 	switch {
 	case !info.DivergedFromTargetBranch:
 		pr.CommitsBehind = 0
-	case head != "" && (pr.BaseSHA != head || pr.CommitsBehind == 0):
+	case !pr.AuthoredByMe:
+	case head != "" && pr.BaseSHA != head, pr.CommitsBehind == 0:
 		job = &behindJob{sync: s, pr: pr, head: head}
 	}
 	if pr.CheckStatus != before.CheckStatus || pr.MergeState != before.MergeState || pr.CommitsBehind != before.CommitsBehind {
@@ -393,6 +410,19 @@ func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 		s.mu.Unlock()
 	}
 	return false, job
+}
+
+// resolvedThreads counts a snapshot's resolved threads, which the listing's
+// resolvedDiscussionsCount matches while no thread was resolved or reopened
+// since.
+func resolvedThreads(pr domain.PullRequest) int {
+	n := 0
+	for _, th := range pr.Threads {
+		if th.Resolved {
+			n++
+		}
+	}
+	return n
 }
 
 // countBehind counts the commits behind of the given merge requests again,
@@ -416,8 +446,10 @@ func (c *Client) countBehind(ctx context.Context, jobs []behindJob) {
 	_ = g.Wait()
 }
 
-// fetchAllDetails fetches the details of the targets, detailBatch of one
-// project per query.
+// fetchAllDetails fetches the details of the targets, up to detailBatch of
+// one project per query, and fewer when the heads of the target branches
+// the listing did not read (see fetchDetails) would take the query past
+// the complexity budget.
 func (c *Client) fetchAllDetails(ctx context.Context, ts []target) {
 	byRepo := map[*repoSync][]target{}
 	var order []*repoSync
@@ -428,7 +460,27 @@ func (c *Client) fetchAllDetails(ctx context.Context, ts []target) {
 		byRepo[t.sync] = append(byRepo[t.sync], t)
 	}
 	for _, s := range order {
-		for chunk := range slices.Chunk(byRepo[s], detailBatch) {
+		var chunk []target
+		var branches []string
+		for _, t := range byRepo[s] {
+			b := s.info[t.l.Number].TargetBranch
+			_, known := s.heads[b]
+			nb := len(branches)
+			if b != "" && !known && !slices.Contains(branches, b) {
+				nb++
+			}
+			if len(chunk) > 0 && (len(chunk) == detailBatch || detailCost*(len(chunk)+1)+branchCost*nb > detailBudget) {
+				c.fetchDetails(ctx, s, chunk)
+				chunk, branches = nil, nil
+				if _, known = s.heads[b]; b != "" && !known {
+					branches = append(branches, b)
+				}
+			} else if nb > len(branches) {
+				branches = append(branches, b)
+			}
+			chunk = append(chunk, t)
+		}
+		if len(chunk) > 0 {
 			c.fetchDetails(ctx, s, chunk)
 		}
 	}
@@ -484,15 +536,35 @@ func (c *Client) fetchDetails(ctx context.Context, s *repoSync, ts []target) {
 			s.heads[b] = h.SHA
 		}
 	}
+	// A field GitLab failed to resolve comes back null with an error whose
+	// path names the merge request's node; saving it would lose, for
+	// example, its files.
+	failed := map[int]string{}
+	for _, e := range res.Errors {
+		if len(e.Path) > 3 && e.Path[0] == "project" && e.Path[1] == "mergeRequests" && e.Path[2] == "nodes" {
+			if i, ok := e.Path[3].(float64); ok && failed[int(i)] == "" {
+				failed[int(i)] = e.Message
+			}
+		}
+	}
 	byIID := map[string]*gqlMR{}
+	fieldErr := map[string]string{}
 	for i := range d.Project.MergeRequests.Nodes {
 		g := &d.Project.MergeRequests.Nodes[i]
 		byIID[g.IID] = g
+		if m, ok := failed[i]; ok {
+			fieldErr[g.IID] = m
+		}
 	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(4)
 	for _, t := range ts {
-		mr := byIID[strconv.Itoa(t.l.Number)]
+		iid := strconv.Itoa(t.l.Number)
+		mr := byIID[iid]
+		if m, ok := fieldErr[iid]; ok {
+			s.fail(fmt.Errorf("merge request !%d: %s", t.l.Number, m))
+			continue
+		}
 		if mr == nil {
 			msg := "GitLab returned nothing for it"
 			if len(res.Errors) > 0 {
@@ -528,7 +600,10 @@ func (c *Client) retryLastReviews(ctx context.Context, ts []target) {
 		g.Go(func() error {
 			before := *pr.LastReview
 			pr.Files = slices.Clone(pr.Files)
-			c.fillLastReview(gctx, s, &pr, before.At, nil)
+			// The snapshot does not keep the diff note's head commit, only
+			// the version it was mapped to; without one the review is
+			// mapped by time.
+			c.fillLastReview(gctx, s, &pr, ownReview{At: before.At, SHA: before.CommitSHA}, nil)
 			if !reflect.DeepEqual(*pr.LastReview, before) {
 				s.set(pr)
 			}
@@ -571,17 +646,31 @@ func (c *Client) complete(ctx context.Context, s *repoSync, mr *gqlMR) (domain.P
 				after = conn.PageInfo.EndCursor
 			}
 		}
+		if after != "" {
+			c.log.Warn("the merge request has more discussions than Greenlight reads; the rest are left out",
+				"repo", s.ref.Key(), "number", mr.IID, "read", len(discussions))
+		}
 	}
-	pr, reviewedAt := c.toPullRequest(mr, discussions)
+	for _, d := range discussions {
+		if d.Notes.PageInfo.HasNextPage {
+			c.log.Warn("a discussion has more notes than Greenlight reads; its later notes are left out",
+				"repo", s.ref.Key(), "number", mr.IID, "discussion", d.ID)
+		}
+	}
+	pr, review := c.toPullRequest(mr, discussions)
 	var old *domain.PullRequest
 	if cp, ok := s.cached[pr.Number]; ok {
 		old = &cp.PullRequest
 	}
-	c.fillLastReview(ctx, s, &pr, reviewedAt, old)
+	// Only the "Reviewing" view reads the last review and the viewed files,
+	// and only "My PRs" the commits behind.
+	if !pr.AuthoredByMe {
+		c.fillLastReview(ctx, s, &pr, review, old)
+	}
 
 	head := s.heads[pr.BaseBranch]
 	switch {
-	case !mr.DivergedFromTargetBranch:
+	case !mr.DivergedFromTargetBranch || !pr.AuthoredByMe:
 		pr.CommitsBehind = 0
 	case old != nil && old.BaseBranch == pr.BaseBranch && head != "" && old.BaseSHA == head && old.HeadSHA == pr.HeadSHA:
 		// Neither side moved since the count.

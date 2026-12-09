@@ -106,7 +106,7 @@ func TestReviewItemsGatesFieldsOnEnterpriseServer(t *testing.T) {
 	fake.missing = []string{"statusCheckRollup", "checksUrl", "rules(", "viewerLatestReviewRequest", "... on Bot", "stackEntry"}
 	p := prJSON("PR_1", 1, "head1", "2026-12-08T10:00:00Z")
 	p["viewerReviews"] = map[string]any{"nodes": []any{map[string]any{"submittedAt": "2026-12-03T08:00:00Z", "commit": map[string]any{"oid": "old1"}}}}
-	fake.compares["old1...head1"] = []map[string]int{{"additions": 3, "deletions": 1}}
+	fake.compares["old1...head1"] = []map[string]any{{"filename": "main.go", "additions": 3, "deletions": 1}}
 	fake.add("o/r", p)
 	h := newHarnessOn(t, fake, "ghe.example.com", capabilities("ghe.example.com"))
 	ctx := provider.WithManualRefresh(context.Background())
@@ -153,7 +153,7 @@ func TestLinesSinceStaysUnknownUntilCounted(t *testing.T) {
 	p := prJSON("PR_1", 1, "head1", "2026-12-08T10:00:00Z")
 	p["viewerReviews"] = map[string]any{"nodes": []any{map[string]any{"submittedAt": "2026-12-03T08:00:00Z", "commit": map[string]any{"oid": "old1"}}}}
 	fake.add("o/r", p)
-	fake.compares["old1...head1"] = []map[string]int{{"additions": 30, "deletions": 7}}
+	fake.compares["old1...head1"] = []map[string]any{{"filename": "main.go", "additions": 30, "deletions": 7}}
 	fake.compareStatus = http.StatusInternalServerError
 	h := newHarness(t, fake, capabilities("github.com"))
 	// Manual refreshes, so the list of open pull requests is not served
@@ -296,5 +296,28 @@ func TestReviewItemsDoesNotStackOnTheDefaultBranch(t *testing.T) {
 	}
 	if len(items) != 4 {
 		t.Errorf("items = %d, want 4 single pull requests", len(items))
+	}
+}
+
+func TestOwnPullRequestSkipsTheLastReview(t *testing.T) {
+	fake := newFake(t)
+	p := prJSON("PR_1", 1, "head1", "2026-12-08T10:00:00Z")
+	p["author"], p["viewerDidAuthor"] = map[string]any{"login": "me"}, true
+	// A reply in a thread on your own pull request is a review of yours.
+	p["viewerReviews"] = map[string]any{"nodes": []any{map[string]any{"submittedAt": "2026-12-03T08:00:00Z", "commit": map[string]any{"oid": "old1"}}}}
+	fake.compares["old1...head1"] = []map[string]any{{"filename": "main.go", "additions": 3, "deletions": 1}}
+	fake.add("o/r", p)
+	h := newHarness(t, fake, capabilities("github.com"))
+	items, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr := findPR(t, items, 1); !pr.AuthoredByMe || pr.LastReview != nil {
+		t.Errorf("own pull request: authored %v, last review %+v; want none", pr.AuthoredByMe, pr.LastReview)
+	}
+	for _, r := range fake.rest {
+		if strings.Contains(r, "/compare/") {
+			t.Errorf("REST %v; your own pull request needs no comparison", fake.rest)
+		}
 	}
 }

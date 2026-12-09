@@ -75,7 +75,7 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 		providers: slices.Clone(providers),
 		disabled:  map[domain.ProviderKind]bool{},
 		found:     map[domain.ProviderKind]*foundIndex{},
-		deps:      Deps{}.withDefaults(),
+		deps:      Deps{}.WithDefaults(),
 	}, nil
 }
 
@@ -83,7 +83,7 @@ func NewRegistry(providers ...Provider) (*Registry, error) {
 // on. Fields left zero take the defaults: http.DefaultClient, NoCache and
 // the real clock.
 func (r *Registry) SetDeps(d Deps) {
-	d = d.withDefaults()
+	d = d.WithDefaults()
 	r.mu.Lock()
 	r.deps = d
 	r.mu.Unlock()

@@ -39,7 +39,7 @@ type fakeGitHub struct {
 	// pages are follow-up pages by id, field and cursor.
 	pages map[string]map[string]any
 	// compares are REST comparisons by "base...head".
-	compares map[string][]map[string]int
+	compares map[string][]map[string]any
 	// heads and attributes are the default branch head and .gitattributes
 	// by repo.
 	heads, attributes map[string]string
@@ -75,7 +75,7 @@ type fakeGitHub struct {
 func newFake(t *testing.T) *fakeGitHub {
 	return &fakeGitHub{
 		t: t, repos: map[string][]string{}, prs: map[string]map[string]any{}, behind: map[string]int{},
-		pages: map[string]map[string]any{}, compares: map[string][]map[string]int{},
+		pages: map[string]map[string]any{}, compares: map[string][]map[string]any{},
 		heads: map[string]string{}, attributes: map[string]string{},
 	}
 }
@@ -501,7 +501,13 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 		map[string]any{"id": "T3", "isResolved": false, "first": comment("dave", "2026-12-04T08:00:00Z"), "last": comment("dave", "2026-12-08T11:00:00Z")},
 	}}
 	fake.behind["PR_1"] = 4
-	fake.compares["old1...head1"] = []map[string]int{{"additions": 30, "deletions": 5}, {"additions": 2, "deletions": 0}}
+	// A rebase onto a moved base branch between the review and the head:
+	// upstream.go is not the pull request's, so it does not count.
+	fake.compares["old1...head1"] = []map[string]any{
+		{"filename": "a.go", "additions": 30, "deletions": 5},
+		{"filename": "b2.go", "previous_filename": "b.go", "additions": 2, "deletions": 0},
+		{"filename": "upstream.go", "additions": 400, "deletions": 90},
+	}
 	fake.add("o/r", p1)
 
 	h := newHarness(t, fake, capabilities("github.com"))

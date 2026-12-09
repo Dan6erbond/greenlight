@@ -22,16 +22,60 @@ func username(u *user) string {
 }
 
 // reviewActions are the system note actions that count as reviewing: an
-// approval, its withdrawal and a change request. Every comment counts too.
-var reviewActions = []string{"approved", "unapproved", "requested_changes"}
+// approval, its withdrawal, a change request and a submitted review ("left
+// review comments").
+var reviewActions = []string{"approved", "unapproved", "requested_changes", "reviewed"}
+
+// isReviewVerdict reports whether a note is one of the reviewActions.
+func isReviewVerdict(n gqlNote) bool {
+	return n.System && n.SystemNoteMetadata != nil && slices.Contains(reviewActions, n.SystemNoteMetadata.Action)
+}
 
 // isReviewActivity reports whether a note is a comment or a review verdict,
 // as opposed to an event such as a push or a title change.
 func isReviewActivity(n gqlNote) bool {
-	if !n.System {
-		return true
+	return !n.System || isReviewVerdict(n)
+}
+
+// ownReview is the account's last review as the discussions show it: when
+// it was left and, when it was a comment on a diff line, the head commit of
+// the version it was left on.
+type ownReview struct {
+	At  time.Time
+	SHA string
+}
+
+// reviewNote reports whether note i of discussion d is a review of its
+// author's: a review verdict (see reviewActions), or the diff note that
+// starts a thread on a line. Replies in existing threads and general
+// comments are not reviews. A diff note also returns the head commit of
+// the version it was left on.
+func reviewNote(d gqlDiscussion, i int) (bool, string) {
+	n := d.Notes.Nodes[i]
+	if isReviewVerdict(n) {
+		return true, ""
 	}
-	return n.SystemNoteMetadata != nil && slices.Contains(reviewActions, n.SystemNoteMetadata.Action)
+	if n.System || i != 0 || n.Position == nil {
+		return false, ""
+	}
+	return true, n.Position.DiffRefs.HeadSha
+}
+
+// threadEnds returns the first and last notes of a thread by people, so a
+// system note such as "changed this line in version 3", which GitLab adds
+// to a thread on a push, is neither its start nor its last comment. A
+// thread of system notes only keeps its own ends.
+func threadEnds(notes []gqlNote) (first, last gqlNote) {
+	var people []gqlNote
+	for _, n := range notes {
+		if !n.System {
+			people = append(people, n)
+		}
+	}
+	if len(people) == 0 {
+		people = notes
+	}
+	return people[0], people[len(people)-1]
 }
 
 // changesSinceURL is GitLab's comparison of two merge request versions: the
@@ -42,12 +86,12 @@ func changesSinceURL(mrURL string, latestVersion int64, reviewedSHA string) stri
 }
 
 // toPullRequest turns a merge request as the detail query selects it into
-// the domain type, relative to the client's account, and returns when the
-// account last reviewed it (zero if never). Files are not marked viewed
+// the domain type, relative to the client's account, and returns the
+// account's last review (zero if never). Files are not marked viewed
 // and LastReview is not set yet: both need the diff versions (see
 // fillLastReview). Discussions are the ones fetched so far; the caller
 // appends further pages before calling it.
-func (c *Client) toPullRequest(g *gqlMR, discussions []gqlDiscussion) (domain.PullRequest, time.Time) {
+func (c *Client) toPullRequest(g *gqlMR, discussions []gqlDiscussion) (domain.PullRequest, ownReview) {
 	number, _ := strconv.Atoi(g.IID)
 	author := username(g.Author)
 	pr := domain.PullRequest{
@@ -81,22 +125,34 @@ func (c *Client) toPullRequest(g *gqlMR, discussions []gqlDiscussion) (domain.Pu
 		pr.Files = append(pr.Files, domain.ChangedFile{Path: f.Path, Additions: f.Additions, Deletions: f.Deletions})
 	}
 
-	// The latest comment or review verdict per person, and the threads.
+	// The latest comment or review verdict per person, the account's last
+	// review, and the threads.
 	activity := map[string]time.Time{}
+	bots := map[string]bool{}
+	var mine ownReview
 	for _, d := range discussions {
-		for _, n := range d.Notes.Nodes {
+		for i, n := range d.Notes.Nodes {
 			login := strings.ToLower(username(n.Author))
 			if login == "" || !isReviewActivity(n) {
 				continue
 			}
-			if at := parseTime(n.CreatedAt); at.After(activity[login]) {
+			at := parseTime(n.CreatedAt)
+			if at.After(activity[login]) {
 				activity[login] = at
+			}
+			if n.Author.Bot {
+				bots[login] = true
+			}
+			if c.isViewer(login) && at.After(mine.At) {
+				if ok, sha := reviewNote(d, i); ok {
+					mine = ownReview{At: at, SHA: sha}
+				}
 			}
 		}
 		if !d.Resolvable || len(d.Notes.Nodes) == 0 {
 			continue
 		}
-		first, last := d.Notes.Nodes[0], d.Notes.Nodes[len(d.Notes.Nodes)-1]
+		first, last := threadEnds(d.Notes.Nodes)
 		th := domain.Thread{
 			ID:                d.ID,
 			URL:               first.URL,
@@ -109,7 +165,7 @@ func (c *Client) toPullRequest(g *gqlMR, discussions []gqlDiscussion) (domain.Pu
 		pr.Threads = append(pr.Threads, th)
 	}
 	for login, at := range activity {
-		if strings.EqualFold(login, author) {
+		if strings.EqualFold(login, author) || bots[login] {
 			continue
 		}
 		if pr.LastReviewerActivityAt == nil || at.After(*pr.LastReviewerActivityAt) {
@@ -119,7 +175,7 @@ func (c *Client) toPullRequest(g *gqlMR, discussions []gqlDiscussion) (domain.Pu
 	}
 
 	c.fillReviewers(&pr, g, activity)
-	return pr, activity[strings.ToLower(c.account.Login)]
+	return pr, mine
 }
 
 // fillReviewers sets the reviewers and their states, the account's review
@@ -244,9 +300,17 @@ func checkState(p *pipeline) domain.CheckState {
 		return domain.ChecksFailing
 	case "SKIPPED", "":
 		return domain.ChecksNone
+	case "MANUAL":
+		// Blocked on a manual job, possibly after a job that may not fail
+		// failed. The listing does not read the jobs, so there it stays
+		// pending (see patchVolatile).
+		if p.Jobs != nil && slices.ContainsFunc(p.Jobs.Nodes, func(j job) bool { return !j.AllowFailure }) {
+			return domain.ChecksFailing
+		}
+		return domain.ChecksPending
 	default:
 		// CREATED, WAITING_FOR_RESOURCE, PREPARING, WAITING_FOR_CALLBACK,
-		// PENDING, RUNNING, MANUAL and SCHEDULED.
+		// PENDING, RUNNING and SCHEDULED.
 		return domain.ChecksPending
 	}
 }

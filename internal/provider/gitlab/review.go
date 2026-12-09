@@ -2,9 +2,10 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
-	"time"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
 
@@ -16,21 +17,23 @@ import (
 // counts as viewed when it is unchanged between the diff version the
 // account last reviewed and the latest version.
 //
-// The last review is the account's latest comment, approval, withdrawn
-// approval or change request (reviewedAt). It is mapped to the newest diff
-// version created at or before that moment. When the snapshot in old was
-// built from the same review and the same head commit, and its result is
-// complete, the result is kept without asking GitLab again.
+// The last review is the account's latest review verdict or new thread on
+// a diff line (see reviewNote). A diff note names the head commit of the
+// version it was left on, which picks that version; a verdict is mapped to
+// the newest diff version created at or before it. When the snapshot in old
+// was built from the same review and the same head commit, and its result
+// is complete, the result is kept without asking GitLab again.
 //
-// When GitLab fails to list the versions or to compare them, the count of
-// lines changed since stays unknown (nil) and the review incomplete (see
+// When GitLab fails to list the versions or to compare them, or the review
+// is older than the oldest version GitLab lists, the count of lines changed
+// since stays unknown (nil) and the review incomplete (see
 // incompleteReview), so the next refresh tries again. A comparison GitLab
 // cannot make (404) drops the "changes since" link instead.
-func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.PullRequest, reviewedAt time.Time, old *domain.PullRequest) {
-	if reviewedAt.IsZero() {
+func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.PullRequest, rv ownReview, old *domain.PullRequest) {
+	if rv.At.IsZero() {
 		return
 	}
-	if old != nil && old.LastReview != nil && old.LastReview.At.Equal(reviewedAt) && old.HeadSHA == pr.HeadSHA &&
+	if old != nil && old.LastReview != nil && old.LastReview.At.Equal(rv.At) && old.HeadSHA == pr.HeadSHA &&
 		!incompleteReview(old.LastReview) {
 		lr := *old.LastReview
 		pr.LastReview = &lr
@@ -44,22 +47,20 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 		return
 	}
 
-	lr := &domain.LastReview{At: reviewedAt}
+	lr := &domain.LastReview{At: rv.At}
 	pr.LastReview = lr
-	versions, err := c.diffVersions(ctx, s.ref.FullPath, pr.Number)
+	versions, err := c.diffVersions(ctx, s, pr.Number)
 	if err != nil || len(versions) == 0 {
 		c.log.Debug("reading the diff versions failed", "repo", s.ref.Key(), "number", pr.Number, "error", err)
 		return
 	}
+	reviewed := reviewedVersion(versions, rv)
+	if reviewed == nil {
+		c.log.Debug("the last review is older than the oldest diff version listed", "repo", s.ref.Key(), "number", pr.Number)
+		return
+	}
 	// GitLab lists the versions newest first.
 	latest := versions[0]
-	reviewed := versions[len(versions)-1]
-	for _, v := range versions {
-		if v.CreatedAt != nil && !v.CreatedAt.After(reviewedAt) {
-			reviewed = v
-			break
-		}
-	}
 	lr.CommitSHA = reviewed.HeadCommitSHA
 	if reviewed.ID == latest.ID || reviewed.HeadCommitSHA == pr.HeadSHA {
 		lr.LinesChangedSince = new(int)
@@ -69,7 +70,7 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 		return
 	}
 	lr.ChangesSinceURL = changesSinceURL(pr.URL, latest.ID, reviewed.HeadCommitSHA)
-	changed, lines, err := c.compare(ctx, s.ref.FullPath, reviewed.HeadCommitSHA, pr.HeadSHA)
+	changed, lines, err := c.compare(ctx, s.ref.FullPath, reviewed.HeadCommitSHA, pr.HeadSHA, pr.Files)
 	if err != nil {
 		// Without the comparison nothing is known to be unchanged.
 		if notFound(err) {
@@ -84,51 +85,114 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	}
 }
 
+// reviewedVersion picks the diff version (newest first) a review was left
+// on: the newest one with the diff note's head commit or, for a verdict or
+// a head commit no version has, the newest one created at or before the
+// review. It returns nil when the review is older than every version.
+func reviewedVersion(versions []*gl.MergeRequestDiffVersion, rv ownReview) *gl.MergeRequestDiffVersion {
+	if rv.SHA != "" {
+		for _, v := range versions {
+			if v.HeadCommitSHA == rv.SHA {
+				return v
+			}
+		}
+	}
+	for _, v := range versions {
+		if v.CreatedAt != nil && !v.CreatedAt.After(rv.At) {
+			return v
+		}
+	}
+	return nil
+}
+
 // incompleteReview reports whether a last review lacks what a failed
-// request left out: the reviewed version (the versions could not be read)
-// or the count of lines changed since while the comparison may still
-// answer.
+// request left out: the reviewed version (the versions could not be read,
+// or none is as old as the review) or the count of lines changed since
+// while the comparison may still answer.
 func incompleteReview(lr *domain.LastReview) bool {
 	return lr != nil && (lr.CommitSHA == "" || (lr.ChangesSinceURL != "" && lr.LinesChangedSince == nil))
 }
 
-// diffVersions lists a merge request's diff versions, newest first.
-func (c *Client) diffVersions(ctx context.Context, project string, number int) ([]*gl.MergeRequestDiffVersion, error) {
+// diffVersions lists a merge request's diff versions, newest first: the
+// first versionsPage of them.
+func (c *Client) diffVersions(ctx context.Context, s *repoSync, number int) ([]*gl.MergeRequestDiffVersion, error) {
 	var out []*gl.MergeRequestDiffVersion
+	var next int64
 	opt := &gl.GetMergeRequestDiffVersionsOptions{ListOptions: gl.ListOptions{PerPage: versionsPage}}
 	err := c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
-		v, resp, err := c.api.MergeRequests.GetMergeRequestDiffVersions(project, int64(number), opt, opts...)
+		v, resp, err := c.api.MergeRequests.GetMergeRequestDiffVersions(s.ref.FullPath, int64(number), opt, opts...)
 		out = v
+		if resp != nil {
+			next = resp.NextPage
+		}
 		return resp, err
 	})
+	if err == nil && next > 0 {
+		c.log.Warn("the merge request has more diff versions than Greenlight reads; older reviews are not mapped",
+			"repo", s.ref.Key(), "number", number, "read", len(out))
+	}
 	return out, err
 }
 
+// errCompareTimeout is a comparison GitLab gave up on.
+var errCompareTimeout = errors.New("GitLab timed out comparing the commits")
+
+// compareDiff is one file of a comparison. GitLab fills Diff only for the
+// first files and leaves the rest collapsed, and leaves a too large diff
+// empty; the library's Diff type has neither flag.
+type compareDiff struct {
+	OldPath   string `json:"old_path"`
+	NewPath   string `json:"new_path"`
+	Diff      string `json:"diff"`
+	Collapsed bool   `json:"collapsed"`
+	TooLarge  bool   `json:"too_large"`
+}
+
 // compare diffs two commits directly (not from their merge base), as
-// GitLab's version comparison does, and returns the changed paths (old and
-// new) and the added plus deleted lines.
-func (c *Client) compare(ctx context.Context, project, from, to string) (map[string]bool, int, error) {
-	var cmp *gl.Compare
+// GitLab's version comparison does, and returns the changed paths and the
+// added plus deleted lines, counting only the merge request's own files:
+// after a rebase the two commits also differ by everything the target
+// branch gained. A file whose diff GitLab left out (collapsed or too large)
+// counts with all of its lines in the merge request. A comparison that
+// timed out fails, so its count stays unknown.
+func (c *Client) compare(ctx context.Context, project, from, to string, files []domain.ChangedFile) (map[string]bool, int, error) {
+	var cmp struct {
+		Diffs          []compareDiff `json:"diffs"`
+		CompareTimeout bool          `json:"compare_timeout"`
+	}
 	opt := &gl.CompareOptions{From: gl.Ptr(from), To: gl.Ptr(to), Straight: gl.Ptr(true)}
 	err := c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
-		v, resp, err := c.api.Repositories.Compare(project, opt, opts...)
-		cmp = v
-		return resp, err
+		req, err := c.api.NewRequest(http.MethodGet, "projects/"+gl.PathEscape(project)+"/repository/compare", opt, opts)
+		if err != nil {
+			return nil, err
+		}
+		return c.api.Do(req, &cmp)
 	})
 	if err != nil {
 		return nil, 0, err
 	}
-	if cmp == nil {
-		return nil, 0, fmt.Errorf("GitLab returned no comparison")
+	if cmp.CompareTimeout {
+		return nil, 0, errCompareTimeout
+	}
+	stats := make(map[string]int, len(files))
+	for _, f := range files {
+		stats[f.Path] = f.Additions + f.Deletions
 	}
 	changed := map[string]bool{}
 	lines := 0
 	for _, d := range cmp.Diffs {
-		if d == nil {
-			continue
+		own, ok := stats[d.NewPath]
+		if !ok {
+			if own, ok = stats[d.OldPath]; !ok {
+				continue
+			}
 		}
 		changed[d.OldPath], changed[d.NewPath] = true, true
-		lines += countDiffLines(d.Diff)
+		if d.Diff == "" && (d.Collapsed || d.TooLarge) {
+			lines += own
+		} else {
+			lines += countDiffLines(d.Diff)
+		}
 	}
 	return changed, lines, nil
 }
