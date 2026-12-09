@@ -314,6 +314,7 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 ### 🟡 Frontend: dashboards, dashboard sheet, repo picker and settings
 **Status**: open
+**Notes**: for reordering dashboards and pinned repos, check DiceUI's Sortable and dnd-kit first and use whichever fits (your request, 2026-12-09).
 **Scope**: the start screen with dashboard cards for both modes, the create and edit sheet with mode, account selection and repo search, repo settings with ignore globs, and app settings (ignore defaults with "restore shipped defaults", reading pace, refresh interval).
 
 ### 🟡 Frontend: dashboard views for both modes
