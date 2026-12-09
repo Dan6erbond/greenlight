@@ -196,14 +196,21 @@ type Client interface {
 	// SearchRepos finds repos the account can read, for the repo picker.
 	SearchRepos(ctx context.Context, query string) ([]domain.Repo, error)
 	// ReviewItems returns the open pull requests of the repos, grouped into
-	// single pull requests and stacks, fetched in bulk across the repos.
+	// single pull requests and stacks (GroupStacks), fetched in bulk across
+	// the repos. It detects changes cheaply against the snapshot cache, only
+	// fetches the details of what changed, and stores the result in the
+	// cache. When some repos fail, it still returns the items of the others,
+	// plus the failed repos' cached items, and an error joining one
+	// *RepoError per failed repo. Mark ctx with WithManualRefresh for a
+	// refresh the user asked for.
 	ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]domain.ReviewItem, error)
 	// ViewedStates fetches only the files of the given pull requests with
 	// their "Viewed" state, batched into as few requests as possible, keyed by
 	// PullRequest.ID. It exists because ticking "Viewed" does not change a
 	// pull request's update time, so change detection never refetches it; the
 	// "Reviewing" dashboards call this light fetch on manual refresh and when
-	// the window regains focus.
+	// the window regains focus. It also updates the files in the cached
+	// snapshots, so the next ReviewItems call returns the new states.
 	ViewedStates(ctx context.Context, prs []domain.PRRef) (map[string][]domain.ChangedFile, error)
 	// GeneratedPatterns returns the linguist-generated lines of the repo's
 	// root .gitattributes on its default branch, in file order, parsed with
