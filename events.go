@@ -16,8 +16,10 @@ const (
 	// EventSyncStatus carries a SyncStatusEvent whenever a dashboard's sync
 	// starts, succeeds or fails.
 	EventSyncStatus = "greenlight:sync-status"
-	// EventRateLimit carries a fetch.RateLimitStatus whenever a response
-	// from a host reports its rate-limit budget or makes Greenlight back off.
+	// EventRateLimit carries a fetch.RateLimitStatus when Greenlight starts
+	// or extends holding back requests to a host, and on the first response
+	// after the hold has ended. It is not sent for every response: the
+	// latest budgets in between come from SyncService.RateLimits.
 	EventRateLimit = "greenlight:rate-limit"
 )
 

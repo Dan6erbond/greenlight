@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,6 +128,23 @@ func TestSyncEvents(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("event %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// Without a running app, appLogger writes to slog.Default, with the
+// attributes and groups added through With and WithGroup.
+func TestAppLoggerFallsBackToTheDefaultLogger(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	appLogger().With("component", "fetch").WithGroup("cache").Warn("storing failed", "key", "k")
+	out := buf.String()
+	for _, want := range []string{"storing failed", "component=fetch", "cache.key=k"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log output %q lacks %q", out, want)
 		}
 	}
 }

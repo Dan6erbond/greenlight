@@ -82,3 +82,15 @@ SELECT number, updated_at, head_sha
 FROM pull_request_snapshots
 WHERE provider_kind = ? AND server_host = ? AND account_login = ? AND repo_full_path = ?
 ORDER BY number;
+
+-- name: DeleteHTTPCacheWithKeySuffix :execrows
+DELETE FROM http_cache
+WHERE substr(cache_key, -length(CAST(sqlc.arg(suffix) AS TEXT))) = CAST(sqlc.arg(suffix) AS TEXT);
+
+-- name: DeleteAccountPullRequestSnapshots :exec
+DELETE FROM pull_request_snapshots
+WHERE provider_kind = ? AND server_host = ? AND account_login = ?;
+
+-- name: DeleteAccountRepoSyncs :exec
+DELETE FROM repo_syncs
+WHERE provider_kind = ? AND server_host = ? AND account_login = ?;

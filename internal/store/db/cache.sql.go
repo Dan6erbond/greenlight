@@ -9,6 +9,38 @@ import (
 	"context"
 )
 
+const deleteAccountPullRequestSnapshots = `-- name: DeleteAccountPullRequestSnapshots :exec
+DELETE FROM pull_request_snapshots
+WHERE provider_kind = ? AND server_host = ? AND account_login = ?
+`
+
+type DeleteAccountPullRequestSnapshotsParams struct {
+	ProviderKind string
+	ServerHost   string
+	AccountLogin string
+}
+
+func (q *Queries) DeleteAccountPullRequestSnapshots(ctx context.Context, arg DeleteAccountPullRequestSnapshotsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountPullRequestSnapshots, arg.ProviderKind, arg.ServerHost, arg.AccountLogin)
+	return err
+}
+
+const deleteAccountRepoSyncs = `-- name: DeleteAccountRepoSyncs :exec
+DELETE FROM repo_syncs
+WHERE provider_kind = ? AND server_host = ? AND account_login = ?
+`
+
+type DeleteAccountRepoSyncsParams struct {
+	ProviderKind string
+	ServerHost   string
+	AccountLogin string
+}
+
+func (q *Queries) DeleteAccountRepoSyncs(ctx context.Context, arg DeleteAccountRepoSyncsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountRepoSyncs, arg.ProviderKind, arg.ServerHost, arg.AccountLogin)
+	return err
+}
+
 const deleteAllHTTPCache = `-- name: DeleteAllHTTPCache :exec
 DELETE FROM http_cache
 `
@@ -60,6 +92,19 @@ DELETE FROM http_cache WHERE fetched_at < ?
 
 func (q *Queries) DeleteHTTPCacheBefore(ctx context.Context, fetchedAt int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteHTTPCacheBefore, fetchedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteHTTPCacheWithKeySuffix = `-- name: DeleteHTTPCacheWithKeySuffix :execrows
+DELETE FROM http_cache
+WHERE substr(cache_key, -length(CAST(?1 AS TEXT))) = CAST(?1 AS TEXT)
+`
+
+func (q *Queries) DeleteHTTPCacheWithKeySuffix(ctx context.Context, suffix string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteHTTPCacheWithKeySuffix, suffix)
 	if err != nil {
 		return 0, err
 	}

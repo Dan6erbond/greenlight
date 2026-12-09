@@ -100,8 +100,20 @@ type TokenSource interface {
 type Deps struct {
 	// HTTP is the shared HTTP client from internal/fetch: per-host
 	// scheduling, rate-limit tracking and backoff, retries and the
-	// conditional HTTP cache. Requests must carry their account
-	// (fetch.SetAccount).
+	// conditional HTTP cache. The rules for every client that uses it:
+	//
+	//   - Every request carries its account (fetch.SetAccount), or it is not
+	//     cached and its rate limits are not kept apart from other accounts'.
+	//   - Clients authenticate with "Authorization: Bearer <token>", GitLab's
+	//     clients included (GitLab accepts it as well as PRIVATE-TOKEN). The
+	//     client drops every credential header on a redirect to another host,
+	//     but Authorization is also the header Go itself protects.
+	//   - A refresh the user asked for marks its requests with
+	//     fetch.Revalidate. Without it, a response the forge marked fresh
+	//     (GitHub's max-age=60) answers from the cache for up to a minute
+	//     without asking the forge, so the refresh would show nothing new.
+	//   - A GraphQL query sent as POST is retried only when its context is
+	//     marked with fetch.WithIdempotent.
 	HTTP *http.Client
 	// Cache is the snapshot cache: the normalised pull requests per repo
 	// and account, the last successful sync per repo and the repos'

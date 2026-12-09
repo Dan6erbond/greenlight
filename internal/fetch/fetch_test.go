@@ -151,7 +151,7 @@ func TestTokensNeverReachTheCache(t *testing.T) {
 		io.ReadAll(resp.Body)
 		resp.Body.Close()
 	}
-	key := srv.URL + "/x|" + AccountHeader + ":" + alice.Key()
+	key := srv.URL + "/x" + CacheKeySuffix(alice)
 	e, ok, err := st.HTTPCacheEntry(context.Background(), key)
 	if err != nil || !ok {
 		t.Fatalf("no cache entry under %q: %v", key, err)
@@ -362,10 +362,10 @@ func TestLongBackoffFailsAtOnce(t *testing.T) {
 	h.Set("RateLimit-Limit", "2000")
 	h.Set("RateLimit-Remaining", "0")
 	h.Set("RateLimit-Reset", strconv.FormatInt(now.Add(time.Hour).Unix(), 10))
-	if !tracker.Observe("gitlab.example.com", "k", http.StatusTooManyRequests, h, nil) {
+	if !tracker.Observe("gitlab.example.com", "k", ResourceCore, http.StatusTooManyRequests, h, nil) {
 		t.Fatal("a 429 was not judged a rate-limit refusal")
 	}
-	err := tracker.Wait(context.Background(), "GitLab.example.com", "k")
+	err := tracker.Wait(context.Background(), "GitLab.example.com", "k", ResourceGraphQL)
 	var rle *RateLimitError
 	if !errors.As(err, &rle) || !rle.Until.Equal(now.Add(time.Hour)) {
 		t.Fatalf("Wait() = %v, want a RateLimitError until the reset", err)
@@ -380,10 +380,10 @@ func TestSecondaryRateLimit403(t *testing.T) {
 	tracker := NewTracker(TrackerOptions{Clock: clockwork.NewFakeClock()})
 	h := http.Header{}
 	h.Set("X-RateLimit-Remaining", "4000")
-	if !tracker.Observe("api.github.com", "k", http.StatusForbidden, h, []byte(`{"message":"You have exceeded a secondary rate limit"}`)) {
+	if !tracker.Observe("api.github.com", "k", ResourceCore, http.StatusForbidden, h, []byte(`{"message":"You have exceeded a secondary rate limit"}`)) {
 		t.Fatal("a secondary-limit 403 was not recognised")
 	}
-	if tracker.Observe("api.github.com", "k2", http.StatusForbidden, h, []byte(`{"message":"Resource not accessible"}`)) {
+	if tracker.Observe("api.github.com", "k2", ResourceCore, http.StatusForbidden, h, []byte(`{"message":"Resource not accessible"}`)) {
 		t.Fatal("a permission 403 was taken for a rate limit")
 	}
 }
