@@ -21,12 +21,18 @@ export function applyTheme(theme: string): void {
   apply();
 }
 
-/**
- * Marks the page for the platform: on Windows and macOS the window has a
- * translucent backdrop (Mica, vibrancy), so index.css lets it show through
- * the sidebar and keeps the content on a layer above it.
- */
+/** Marks the page with the platform, for platform-specific styles. */
 export function applyPlatform(platform: string): void {
   document.documentElement.dataset.platform = platform;
-  document.documentElement.classList.toggle("translucent", platform === "windows" || platform === "mac");
+}
+
+/**
+ * Marks the page translucent when the window really has a translucent
+ * backdrop (Mica on Windows 11, the translucent backdrop on macOS; Go decides,
+ * see ShellService.BackdropSupported). index.css then lets it show through
+ * the sidebar and keeps the content on a layer above it. Older Windows
+ * versions, Linux and a plain browser keep the opaque page.
+ */
+export function applyBackdrop(translucent: boolean): void {
+  document.documentElement.classList.toggle("translucent", translucent);
 }

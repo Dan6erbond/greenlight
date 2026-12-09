@@ -3,7 +3,7 @@ import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { DeleteDashboardDialog, NewDashboardDialog, useDashboardMenu } from "@/components/shell/dashboard-dialogs";
-import { useShellShortcuts } from "@/components/shell/shortcuts";
+import { useCloseSidebarSheetOnNavigate, useShellShortcuts } from "@/components/shell/shortcuts";
 import { useStoredTheme } from "@/components/shell/theme";
 import { TitleBar } from "@/components/shell/title-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -61,9 +61,13 @@ function AppShell() {
   );
 }
 
-/** The shortcuts and native menu listeners, which need the router and the sidebar. */
+/**
+ * The shortcuts, the native menu listeners and closing the sidebar sheet on
+ * navigation, which need the router and the sidebar.
+ */
 function ShellHooks() {
   useShellShortcuts();
+  useCloseSidebarSheetOnNavigate();
   useDashboardMenu();
   return null;
 }

@@ -3,8 +3,8 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installWindowFocusListener, queryClient } from "@/lib/query";
-import { onPlatformKnown, platform } from "@/lib/api";
-import { applyPlatform, applyTheme } from "@/lib/theme";
+import { backdropSupported, onPlatformKnown, platform } from "@/lib/api";
+import { applyBackdrop, applyPlatform, applyTheme } from "@/lib/theme";
 import { installSyncStatusListener } from "@/stores/sync-status";
 import { router } from "./router";
 import "./index.css";
@@ -13,6 +13,7 @@ import "./index.css";
 applyTheme("system");
 applyPlatform(platform());
 onPlatformKnown(() => applyPlatform(platform()));
+void backdropSupported().then(applyBackdrop);
 installWindowFocusListener();
 installSyncStatusListener();
 

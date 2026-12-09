@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
@@ -31,6 +32,7 @@ export function CommandPalette() {
   const client = useQueryClient();
   const { toggleSidebar } = useSidebar();
   const { theme, setTheme } = useSetTheme();
+  const formatHotkey = useFormatForDisplay();
 
   /** Closes the palette, then runs the command. */
   const run = (command: () => void) => () => {
@@ -57,9 +59,9 @@ export function CommandPalette() {
                       navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(d.id) } }),
                     )}
                   >
-                    <mode.icon aria-label={mode.label} />
+                    <mode.icon role="img" aria-label={mode.label} />
                     <span className="truncate">{d.name}</span>
-                    {i < 9 ? <CommandShortcut>Ctrl+{i + 1}</CommandShortcut> : null}
+                    {i < 9 ? <CommandShortcut>{formatHotkey(`Mod+${i + 1}` as "Mod+1")}</CommandShortcut> : null}
                   </CommandItem>
                 );
               })}
@@ -72,7 +74,7 @@ export function CommandPalette() {
             >
               <Settings aria-hidden />
               Settings
-              <CommandShortcut>Ctrl+,</CommandShortcut>
+              <CommandShortcut>{formatHotkey("Mod+,")}</CommandShortcut>
             </CommandItem>
           </CommandGroup>
           <CommandSeparator />
@@ -84,12 +86,12 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => void client.refetchQueries({ type: "active" }))}>
               <RefreshCw aria-hidden />
               Refresh
-              <CommandShortcut>Ctrl+R</CommandShortcut>
+              <CommandShortcut>{formatHotkey("Mod+R")}</CommandShortcut>
             </CommandItem>
             <CommandItem onSelect={run(toggleSidebar)}>
               <PanelLeft aria-hidden />
               Toggle sidebar
-              <CommandShortcut>Ctrl+B</CommandShortcut>
+              <CommandShortcut>{formatHotkey("Mod+B")}</CommandShortcut>
             </CommandItem>
           </CommandGroup>
           <CommandSeparator />

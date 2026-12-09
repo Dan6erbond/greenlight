@@ -13,6 +13,16 @@
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
 /**
+ * BackdropSupported reports whether the main window has a translucent
+ * backdrop the page can show through: Mica on Windows 11 (build 22621 and
+ * later), the translucent backdrop on macOS. Older Windows versions and
+ * Linux draw an opaque window, so the page paints its own background there.
+ */
+export function BackdropSupported(): $CancellablePromise<boolean> {
+    return $Call.ByID(3320815781);
+}
+
+/**
  * SetBadgeCount shows count on the taskbar button (Windows) or the dock icon
  * (macOS); zero or less removes the badge. Counts above 99 show as "99+".
  */

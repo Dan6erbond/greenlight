@@ -59,8 +59,9 @@ export function useSetTheme(): { theme: store.Theme; setTheme: (theme: store.The
 }
 
 /**
- * System, Light and Dark as icons with accessible labels and tooltips, so the
- * group fits a narrow menu.
+ * System, Light and Dark as icons with accessible labels and tooltips, for
+ * the settings page. The profile menu uses menu radio items instead, which
+ * the keyboard reaches inside a dropdown.
  */
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useSetTheme();

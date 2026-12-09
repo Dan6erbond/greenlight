@@ -297,6 +297,11 @@ export const updateDashboardMutation = mutationOptions({
   },
 });
 
+/**
+ * Deletes a dashboard and drops its query. A page that shows the dashboard
+ * must navigate away first (DeleteDashboardDialog does), or its mounted query
+ * refetches the deleted id once the query is removed.
+ */
 export const deleteDashboardMutation = mutationOptions({
   mutationKey: ["settings", "dashboards", "delete"],
   mutationFn: (id: number): Promise<void> => SettingsService.DeleteDashboard(id),
@@ -445,6 +450,14 @@ export function onMaximisedChange(callback: (maximised: boolean) => void): () =>
   return () => {
     for (const off of offs) off();
   };
+}
+
+/**
+ * Whether the window has a translucent backdrop the page can show through
+ * (Mica on Windows 11, macOS). False without the Go side.
+ */
+export function backdropSupported(): Promise<boolean> {
+  return ShellService.BackdropSupported().catch(() => false);
 }
 
 /** Shows a count on the taskbar button (Windows) or dock icon (macOS); 0 removes it. */

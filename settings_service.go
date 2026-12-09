@@ -69,8 +69,9 @@ type SettingsService struct {
 	// concurrent switches from applying their reads out of order.
 	providers providerSwitches
 	switchMu  sync.Mutex
-	// onThemeChange, when set, is called with the theme after every
-	// successful SaveAppSettings, so the open window's own theme follows.
+	// onThemeChange, when set, is called with the stored theme after every
+	// successful SaveAppSettings and ImportSettings, so the open window's
+	// own theme follows.
 	onThemeChange func(store.Theme)
 }
 
@@ -514,6 +515,13 @@ func (s *SettingsService) ImportSettings(ctx context.Context) (ImportResult, err
 	if cancelled {
 		return ImportResult{FileResult: FileResult{Cancelled: true}}, nil
 	}
+	return s.importFile(ctx, path)
+}
+
+// importFile replaces every setting with the contents of the file at path.
+// After a successful import the imported theme goes to onThemeChange, so the
+// window's own theme follows it as it does after SaveAppSettings.
+func (s *SettingsService) importFile(ctx context.Context, path string) (ImportResult, error) {
 	data, err := readFileLimited(path, maxImportBytes)
 	if err != nil {
 		return ImportResult{}, err
@@ -525,6 +533,9 @@ func (s *SettingsService) ImportSettings(ctx context.Context) (ImportResult, err
 	})
 	if err != nil {
 		return ImportResult{}, err
+	}
+	if s.onThemeChange != nil {
+		s.onThemeChange(snap.Settings.Theme)
 	}
 	return ImportResult{FileResult: FileResult{Path: path}, Settings: snap}, nil
 }

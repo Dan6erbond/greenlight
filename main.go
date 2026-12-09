@@ -52,15 +52,3 @@ func main() {
 		os.Exit(1)
 	}
 }
-
-// webviewDebugArgs opens WebView2's DevTools protocol on the port in
-// GREENLIGHT_WEBVIEW_DEBUG_PORT, so an agent or a test can drive the running
-// app and take screenshots of the page with its real data. Without the
-// variable nothing is added.
-func webviewDebugArgs() []string {
-	port := os.Getenv("GREENLIGHT_WEBVIEW_DEBUG_PORT")
-	if port == "" {
-		return nil
-	}
-	return []string{"--remote-debugging-port=" + port}
-}

@@ -1,6 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -55,7 +55,7 @@ export function NewDashboardDialog() {
   const form = useForm({
     defaultValues: { name: "", mode: domain.DashboardMode.ModeReviewing as domain.DashboardMode },
     validators: { onSubmit: newDashboardSchema },
-    onSubmit: async ({ value, formApi }) => {
+    onSubmit: async ({ value }) => {
       try {
         const d = await create.mutateAsync({
           name: value.name.trim(),
@@ -67,7 +67,6 @@ export function NewDashboardDialog() {
           excludedAuthors: [],
         });
         setNewDashboardOpen(false);
-        formApi.reset();
         void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(d.id) } });
       } catch (error) {
         toast.error("The dashboard could not be created", { description: errorMessage(error) });
@@ -75,14 +74,14 @@ export function NewDashboardDialog() {
     },
   });
 
+  // However the dialog closes (Cancel, Escape, a click outside, after
+  // creating), it opens empty the next time.
+  useEffect(() => {
+    if (!open) form.reset();
+  }, [open, form]);
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setNewDashboardOpen(next);
-        if (!next) form.reset();
-      }}
-    >
+    <Dialog open={open} onOpenChange={setNewDashboardOpen}>
       <DialogContent className="sm:max-w-md">
         <form
           className="flex flex-col gap-4"
@@ -163,14 +162,22 @@ export function NewDashboardDialog() {
 
 /**
  * Confirms deleting a dashboard; opened from its native context menu. When
- * the deleted dashboard is the one shown, the app goes back to the start.
+ * the deleted dashboard is the one shown, the app goes back to the start
+ * before the dashboard's query is removed, so the page does not refetch a
+ * dashboard that no longer exists.
  */
 export function DeleteDashboardDialog() {
   const id = useSelector(shellStore, (s) => s.deleteDashboardId);
   const dashboards = useQuery(dashboardsQuery);
-  const remove = useMutation(deleteDashboardMutation);
-  const navigate = useNavigate();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const router = useRouter();
+  const remove = useMutation({
+    ...deleteDashboardMutation,
+    onSuccess: async (...args) => {
+      const [, deletedId] = args;
+      if (router.state.location.pathname === `/dashboards/${deletedId}`) await router.navigate({ to: "/" });
+      await deleteDashboardMutation.onSuccess?.(...args);
+    },
+  });
   const dashboard = dashboards.data?.find((d) => d.id === id);
 
   return (
@@ -189,9 +196,6 @@ export function DeleteDashboardDialog() {
             onClick={() => {
               if (id === null) return;
               remove.mutate(id, {
-                onSuccess: () => {
-                  if (pathname === `/dashboards/${id}`) void navigate({ to: "/" });
-                },
                 onError: (error) =>
                   toast.error("The dashboard could not be deleted", { description: errorMessage(error) }),
               });

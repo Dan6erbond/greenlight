@@ -29,3 +29,8 @@ export function setNewDashboardOpen(open: boolean): void {
 export function setDeleteDashboardId(id: number | null): void {
   shellStore.setState((s) => ({ ...s, deleteDashboardId: id }));
 }
+
+/** Whether any of the shell's dialogs is open; the global shortcuts pause then. */
+export function anyDialogOpen(s: ShellState): boolean {
+  return s.paletteOpen || s.newDashboardOpen || s.deleteDashboardId !== null;
+}

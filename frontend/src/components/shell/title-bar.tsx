@@ -1,3 +1,4 @@
+import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { useEffect, useState } from "react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { onMaximisedChange, type Platform, windowControls } from "@/lib/api";
@@ -20,12 +21,13 @@ export const captionRegion = {
  * the native traffic lights sit in the sidebar instead.
  */
 export function TitleBar({ platform }: { platform: Platform }) {
+  const formatHotkey = useFormatForDisplay();
   return (
     <header className="flex h-10 shrink-0 items-center">
       {/* Native hit testing works on rectangles, so only the empty area is
           the drag region; the toggle and the caption buttons sit beside it. */}
       <div className="flex h-full items-center px-1.5">
-        <SidebarTrigger className="size-8" aria-label="Toggle sidebar (Ctrl+B)" />
+        <SidebarTrigger className="size-8" aria-label={`Toggle sidebar (${formatHotkey("Mod+B")})`} />
       </div>
       <div className="h-full min-w-0 flex-1" style={captionRegion} />
       {platform === "windows" ? <CaptionButtons /> : null}
