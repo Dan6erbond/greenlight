@@ -213,7 +213,9 @@ type LastReview struct {
 	// ChangesSinceURL opens the diff between the reviewed commit and the head.
 	ChangesSinceURL string `json:"changesSinceUrl"`
 	// LinesChangedSince counts added plus deleted lines since the review.
-	LinesChangedSince int `json:"linesChangedSince"`
+	// It is nil when the count is unknown: the forge could not compare the
+	// reviewed commit with the head (yet), or no commit is known.
+	LinesChangedSince *int `json:"linesChangedSince"`
 }
 
 // Reviewer is a requested or participating reviewer and their verdict.

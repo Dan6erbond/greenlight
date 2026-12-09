@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,7 +16,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
-	"github.com/Dan6erbond/greenlight/internal/fetch"
 	"github.com/Dan6erbond/greenlight/internal/provider"
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
@@ -29,15 +29,29 @@ type repoSync struct {
 	// prs holds the fresh or patched pull requests by number; listed pull
 	// requests missing here fall back to their cached snapshot.
 	prs map[int]domain.PullRequest
-	// dirty marks the numbers in prs whose snapshot must be saved.
-	dirty map[int]bool
-	err   error
+	// dirty marks the numbers in prs whose snapshot must be saved; patched
+	// marks those of them that are a cached snapshot with only the volatile
+	// fields (and the count of lines since the last review) brought up to
+	// date, as opposed to fetched in full.
+	dirty, patched map[int]bool
+	// defaultBranch is the repo's default branch, from the listing.
+	defaultBranch string
+	// partial is set when the listing failed before reaching every open
+	// pull request; truncated when it stopped at listPages.
+	partial, truncated bool
+	err                error
 }
 
 func (s *repoSync) fail(err error) {
 	if s.err == nil {
 		s.err = err
 	}
+}
+
+// listFailed records a listing that failed part-way or not at all.
+func (s *repoSync) listFailed(err error) {
+	s.partial = true
+	s.fail(err)
 }
 
 // target is one pull request to fetch with GraphQL.
@@ -48,17 +62,25 @@ type target struct {
 
 // ReviewItems implements provider.Client. One refresh costs:
 //
+//   - on GitHub Enterprise Server, once per server, one GraphQL query that
+//     reads which optional fields the schema has (see schema);
 //   - one REST request per repo (and per 100 open pull requests) to list the
 //     open pull requests, which GitHub answers with a free 304 Not Modified
 //     while the list is unchanged;
-//   - one GraphQL query per 100 unchanged pull requests for what changes
+//   - one GraphQL query per 50 unchanged pull requests for what changes
 //     without changing a pull request's updatedAt (checks, mergeability,
 //     commits behind, stack), about one point each;
 //   - one GraphQL query per 20 changed pull requests for their details,
 //     about one point per pull request;
 //   - one REST comparison per changed pull request the account reviewed at
-//     an older commit, for the lines changed since.
+//     an older commit, for the lines changed since, and per unchanged one
+//     whose count failed on an earlier refresh.
+//
+// Once GitHub rejected the token twice, the sync's other requests fail
+// right away (see withToken).
 func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]domain.ReviewItem, error) {
+	ctx = provider.WithTokenGuard(ctx)
+	sc, schemaErr := c.schema(ctx)
 	syncs := make([]*repoSync, len(repos))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(4)
@@ -66,8 +88,12 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		if r.Account == "" {
 			r.Account = c.account.Login
 		}
-		s := &repoSync{ref: r, prs: map[int]domain.PullRequest{}, dirty: map[int]bool{}, cached: map[int]store.CachedPullRequest{}}
+		s := &repoSync{ref: r, prs: map[int]domain.PullRequest{}, dirty: map[int]bool{}, patched: map[int]bool{},
+			cached: map[int]store.CachedPullRequest{}}
 		syncs[i] = s
+		if schemaErr != nil {
+			s.listFailed(schemaErr)
+		}
 		g.Go(func() error {
 			c.listRepo(gctx, s)
 			return nil
@@ -93,10 +119,33 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		}
 	}
 	for chunk := range slices.Chunk(volatile, volatileBatch) {
-		details = append(details, c.fetchVolatile(ctx, chunk)...)
+		details = append(details, c.fetchVolatile(ctx, sc, chunk, true)...)
+	}
+	full := map[*repoSync]map[int]bool{}
+	for _, t := range details {
+		if full[t.sync] == nil {
+			full[t.sync] = map[int]bool{}
+		}
+		full[t.sync][t.l.Number] = true
 	}
 	for chunk := range slices.Chunk(details, detailBatch) {
-		c.fetchDetails(ctx, chunk)
+		c.fetchDetails(ctx, sc, chunk)
+	}
+	// A count of lines since the last review that failed on an earlier
+	// refresh is tried again; the rest of the snapshot is current.
+	for _, t := range volatile {
+		s, n := t.sync, t.l.Number
+		pr := s.prs[n]
+		if full[s][n] || !needsCount(pr) {
+			continue
+		}
+		lr := *pr.LastReview
+		pr.LastReview = &lr
+		c.countSince(ctx, s, &pr)
+		if !reflect.DeepEqual(pr.LastReview, s.prs[n].LastReview) {
+			s.prs[n] = pr
+			s.dirty[n], s.patched[n] = true, true
+		}
 	}
 
 	now := c.deps.Clock.Now()
@@ -106,12 +155,12 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		prs := make([]domain.PullRequest, 0, len(s.listed))
 		open := make([]int, 0, len(s.listed))
 		var save []domain.PullRequest
-		if s.err != nil && len(s.listed) == 0 {
-			// The list itself failed: show what the cache has.
-			for _, cp := range s.cached {
-				prs = append(prs, cp.PullRequest)
-			}
+		if s.partial {
+			// The listing failed part-way: show the cached pull requests
+			// it did not reach.
+			prs = append(prs, provider.Unlisted(s.listed, s.cached)...)
 		}
+		c.rebasePatches(ctx, s)
 		for _, l := range s.listed {
 			open = append(open, l.Number)
 			pr, ok := s.prs[l.Number]
@@ -127,7 +176,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 				save = append(save, pr)
 			}
 		}
-		items = append(items, provider.GroupStacks(s.ref, prs)...)
+		items = append(items, provider.GroupStacks(s.ref, prs, s.defaultBranch)...)
 		if len(save) > 0 {
 			if err := c.deps.Cache.SaveCachedPullRequests(ctx, s.ref, save, now); err != nil {
 				c.log.Warn("caching pull requests failed", "repo", s.ref.Key(), "error", err)
@@ -137,8 +186,12 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			errs = append(errs, &provider.RepoError{Repo: s.ref, Err: s.err})
 			continue
 		}
-		if err := c.deps.Cache.PruneCachedPullRequests(ctx, s.ref, open); err != nil {
-			c.log.Warn("pruning cached pull requests failed", "repo", s.ref.Key(), "error", err)
+		// Past the page cap, the pull requests the listing did not reach
+		// may still be open, so the cache keeps them.
+		if !s.truncated {
+			if err := c.deps.Cache.PruneCachedPullRequests(ctx, s.ref, open); err != nil {
+				c.log.Warn("pruning cached pull requests failed", "repo", s.ref.Key(), "error", err)
+			}
 		}
 		if err := c.deps.Cache.MarkRepoSynced(ctx, s.ref, now); err != nil {
 			c.log.Warn("recording the sync failed", "repo", s.ref.Key(), "error", err)
@@ -150,8 +203,36 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 	return items, errors.Join(errs...)
 }
 
+// rebasePatches applies the patched pull requests of a repo to their
+// snapshots as stored now, just before they are saved: a viewed-state
+// refresh (ViewedStates) may have saved newer files since this sync read
+// the cache, which saving the whole older snapshot would undo. Only the
+// fields a patch changes are taken over: checks, mergeability, commits
+// behind, stack and the last review's count.
+func (c *Client) rebasePatches(ctx context.Context, s *repoSync) {
+	if len(s.patched) == 0 {
+		return
+	}
+	stored, err := c.deps.Cache.CachedPullRequests(ctx, s.ref)
+	if err != nil {
+		c.log.Warn("reading cached pull requests failed", "repo", s.ref.Key(), "error", err)
+		return
+	}
+	for _, cp := range stored {
+		cur := cp.PullRequest
+		n := cur.Number
+		pr, ok := s.prs[n]
+		if !ok || !s.patched[n] || !cur.UpdatedAt.Equal(pr.UpdatedAt) || cur.HeadSHA != pr.HeadSHA {
+			continue
+		}
+		cur.CheckStatus, cur.MergeState, cur.CommitsBehind, cur.NativeStack = pr.CheckStatus, pr.MergeState, pr.CommitsBehind, pr.NativeStack
+		cur.LastReview = pr.LastReview
+		s.prs[n] = cur
+	}
+}
+
 // restPull is what change detection reads from the REST list of open pull
-// requests.
+// requests, plus the repo's default branch.
 type restPull struct {
 	NodeID    string    `json:"node_id"`
 	Number    int       `json:"number"`
@@ -159,15 +240,21 @@ type restPull struct {
 	Head      struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
+	Base struct {
+		Repo struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
+	} `json:"base"`
 }
 
 // listRepo reads the repo's cached snapshots and lists its open pull
 // requests through REST, page by page. The HTTP cache sends each page's
-// ETag, so an unchanged page costs a free 304.
+// ETag, so an unchanged page costs a free 304. A repo that already failed
+// (the schema could not be read) only reads its cache.
 func (c *Client) listRepo(ctx context.Context, s *repoSync) {
 	owner, name, err := splitPath(s.ref.FullPath)
 	if err != nil {
-		s.fail(err)
+		s.listFailed(err)
 		return
 	}
 	s.owner, s.name = owner, name
@@ -178,19 +265,31 @@ func (c *Client) listRepo(ctx context.Context, s *repoSync) {
 			s.cached[cp.PullRequest.Number] = cp
 		}
 	}
+	if s.err != nil {
+		return
+	}
 	next := c.restURL(url.Values{"state": {"open"}, "per_page": {"100"}}, "repos", owner, name, "pulls")
-	for page := 0; next != "" && page < listPages; page++ {
+	for page := 0; next != ""; page++ {
+		if page == listPages {
+			c.log.Warn("the repo has more open pull requests than Greenlight lists; the rest are left out",
+				"repo", s.ref.Key(), "listed", len(s.listed))
+			s.truncated = true
+			return
+		}
 		var pulls []restPull
 		resp, err := c.getJSON(ctx, next, &pulls)
 		if isStatus(err, http.StatusNotFound, http.StatusGone) {
-			s.fail(provider.ErrRepoNotFound)
+			s.listFailed(provider.ErrRepoNotFound)
 			return
 		}
 		if err != nil {
-			s.fail(fmt.Errorf("listing the open pull requests: %w", err))
+			s.listFailed(fmt.Errorf("listing the open pull requests: %w", err))
 			return
 		}
 		for _, p := range pulls {
+			if s.defaultBranch == "" {
+				s.defaultBranch = p.Base.Repo.DefaultBranch
+			}
 			s.listed = append(s.listed, provider.Listed{
 				Number: p.Number, ID: p.NodeID, UpdatedAt: p.UpdatedAt.UnixMilli(), HeadSHA: p.Head.SHA,
 			})
@@ -239,12 +338,18 @@ func aliasData(res gqlResult) (map[string]json.RawMessage, map[string]string, er
 // pull requests whose snapshot is otherwise current, and returns those that
 // need their details fetched again after all: updated since the list was
 // read, or newly failing checks, whose failing job only the details name.
-func (c *Client) fetchVolatile(ctx context.Context, ts []target) []target {
-	q := aliasedQuery("v", "Volatile", len(ts), "", volatileFragment(c.server.Capabilities.NativeStacks))
+// When GitHub times out on the batch (see transient) and split is set, it
+// tries both halves once on their own.
+func (c *Client) fetchVolatile(ctx context.Context, sc schema, ts []target, split bool) []target {
+	q := aliasedQuery("v", "Volatile", len(ts), "", volatileFragment(sc))
 	res, err := c.query(ctx, q, compareVars(ts))
 	var data map[string]json.RawMessage
 	if err == nil {
 		data, _, err = aliasData(res)
+	}
+	if err != nil && split && len(ts) > 1 && ctx.Err() == nil && transient(err) {
+		half := len(ts) / 2
+		return append(c.fetchVolatile(ctx, sc, ts[:half], false), c.fetchVolatile(ctx, sc, ts[half:], false)...)
 	}
 	if err != nil {
 		// The cached snapshots stay; the repos report the failure.
@@ -269,9 +374,12 @@ func (c *Client) fetchVolatile(ctx context.Context, ts []target) []target {
 			again = append(again, t)
 			continue
 		}
-		state := checkState("")
-		if g.StatusCheckRollup != nil {
-			state = checkState(g.StatusCheckRollup.State)
+		state := pr.CheckStatus.State
+		if sc.checks {
+			state = checkState("")
+			if g.StatusCheckRollup != nil {
+				state = checkState(g.StatusCheckRollup.State)
+			}
 		}
 		if state == domain.ChecksFailing && pr.CheckStatus.State != domain.ChecksFailing {
 			again = append(again, t)
@@ -293,12 +401,12 @@ func (c *Client) fetchVolatile(ctx context.Context, ts []target) []target {
 		if g.BaseRef != nil && g.BaseRef.Compare != nil {
 			pr.CommitsBehind = g.BaseRef.Compare.BehindBy
 		}
-		if c.server.Capabilities.NativeStacks {
+		if sc.stacks {
 			pr.NativeStack = nativeStack(g.StackEntry)
 		}
 		if volatileChanged(before, pr) {
 			t.sync.prs[t.l.Number] = pr
-			t.sync.dirty[t.l.Number] = true
+			t.sync.dirty[t.l.Number], t.sync.patched[t.l.Number] = true, true
 		}
 	}
 	return again
@@ -316,10 +424,11 @@ func volatileChanged(a, b domain.PullRequest) bool {
 
 // fetchDetails fetches the full details of up to detailBatch pull requests
 // in one query, with follow-up queries for long file lists and many
-// threads. When GitHub fails the whole query (for example a timeout on a
-// heavy batch), it tries both halves on their own.
-func (c *Client) fetchDetails(ctx context.Context, ts []target) {
-	q := aliasedQuery("p", "PR", len(ts), "$login: String!", prFragment(c.server.Capabilities.NativeStacks))
+// threads. When GitHub fails the whole query in a way a smaller batch may
+// pass (a timeout on a heavy batch, see transient), it tries both halves on
+// their own.
+func (c *Client) fetchDetails(ctx context.Context, sc schema, ts []target) {
+	q := aliasedQuery("p", "PR", len(ts), "$login: String!", prFragment(sc))
 	vars := compareVars(ts)
 	vars["login"] = c.viewer()
 	res, err := c.query(ctx, q, vars)
@@ -329,11 +438,10 @@ func (c *Client) fetchDetails(ctx context.Context, ts []target) {
 		data, msgs, err = aliasData(res)
 	}
 	if err != nil {
-		var rl *fetch.RateLimitError
-		if len(ts) > 1 && ctx.Err() == nil && !errors.As(err, &rl) {
+		if len(ts) > 1 && ctx.Err() == nil && transient(err) {
 			half := len(ts) / 2
-			c.fetchDetails(ctx, ts[:half])
-			c.fetchDetails(ctx, ts[half:])
+			c.fetchDetails(ctx, sc, ts[:half])
+			c.fetchDetails(ctx, sc, ts[half:])
 			return
 		}
 		for _, t := range ts {
@@ -371,11 +479,12 @@ func (c *Client) fetchDetails(ctx context.Context, ts []target) {
 			pr.Threads = c.appendThreads(pr.Threads, more)
 		}
 		noteThreadActivity(&pr)
-		if lr := pr.LastReview; lr != nil && lr.CommitSHA != "" && lr.CommitSHA != pr.HeadSHA {
-			lr.LinesChangedSince = c.linesSince(ctx, t.sync, lr.CommitSHA, pr.HeadSHA)
+		if needsCount(pr) {
+			c.countSince(ctx, t.sync, &pr)
 		}
 		t.sync.prs[pr.Number] = pr
 		t.sync.dirty[pr.Number] = true
+		delete(t.sync.patched, pr.Number)
 	}
 }
 
@@ -411,13 +520,43 @@ func fetchPages[T any](ctx context.Context, c *Client, id, field string, first i
 	return out, nil
 }
 
+// needsCount reports whether pr's last review lacks its count of lines
+// changed since while the comparison may still answer.
+func needsCount(pr domain.PullRequest) bool {
+	lr := pr.LastReview
+	return lr != nil && lr.ChangesSinceURL != "" && lr.LinesChangedSince == nil
+}
+
+// countSince fills in the lines changed since pr's last review. When GitHub
+// cannot compare the two commits any more (404 or 422, for example after
+// the reviewed commit was force-pushed away), the "changes since" link is
+// dropped as dead and the count stays unknown. On any other failure the
+// count stays unknown with the link kept, so the next refresh tries again.
+func (c *Client) countSince(ctx context.Context, s *repoSync, pr *domain.PullRequest) {
+	lr := pr.LastReview
+	n, err := c.linesSince(ctx, s, lr.CommitSHA, pr.HeadSHA)
+	switch {
+	case err == nil:
+		lr.LinesChangedSince = &n
+	case isStatus(err, http.StatusNotFound, http.StatusUnprocessableEntity):
+		lr.ChangesSinceURL = ""
+	default:
+		c.log.Debug("comparing the reviewed commit with the head failed", "repo", s.ref.Key(), "error", err)
+	}
+}
+
 // linesSince counts the lines added and deleted between the commit the
 // account reviewed and the head, through REST's comparison of the two
 // commits, which GitHub answers from the HTTP cache once fetched (the
-// result of two commits never changes). It returns 0 when GitHub cannot
-// compare them, for example after the reviewed commit was force-pushed
-// away.
-func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string) int {
+// result of two commits never changes).
+//
+// REST compares three-dot only: from...to diffs the head against the merge
+// base of the two commits, and GitHub answers a two-dot range with 404. So
+// after the author merged or rebased onto a moved base branch, the count
+// can differ from the two-dot /changes/<from>..<to> page the link opens.
+// GitHub lists at most 300 files in a comparison, so a larger one is
+// counted from its first 300 files.
+func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string) (int, error) {
 	var cmp struct {
 		Files []struct {
 			Additions int `json:"additions"`
@@ -426,12 +565,11 @@ func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string) i
 	}
 	u := c.restURL(nil, "repos", s.owner, s.name, "compare", from+"..."+to)
 	if _, err := c.getJSON(ctx, u, &cmp); err != nil {
-		c.log.Debug("comparing the reviewed commit with the head failed", "repo", s.ref.Key(), "error", err)
-		return 0
+		return 0, err
 	}
 	n := 0
 	for _, f := range cmp.Files {
 		n += f.Additions + f.Deletions
 	}
-	return n
+	return n, nil
 }

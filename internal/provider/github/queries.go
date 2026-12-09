@@ -12,7 +12,7 @@ import (
 // about one point per pull request, mostly for the threads' comments.
 const (
 	detailBatch    = 20  // pull requests per detail query
-	volatileBatch  = 100 // pull requests per volatile-fields query
+	volatileBatch  = 50  // pull requests per volatile-fields query; 100 comparisons can time out
 	viewedBatch    = 25  // pull requests per viewed-state query
 	filesPage      = 100 // the maximum GitHub allows
 	threadsPage    = 50
@@ -26,24 +26,27 @@ const (
 const reviewFields = `state submittedAt author { login ... on User { name } }`
 
 // prFragment selects everything the dashboards need from a pull request.
-// $login is the account's login, for its own last review. withStack adds the
-// native stack fields, which only github.com and GitHub Enterprise Cloud
-// with data residency know.
-func prFragment(withStack bool) string {
-	stack := ""
-	if withStack {
-		stack = stackFields
+// $login is the account's login, for its own last review. Fields the
+// server's schema lacks (see schema) are left out, among them the native
+// stack fields, which only github.com and GitHub Enterprise Cloud with data
+// residency know.
+func prFragment(sc schema) string {
+	opt := func(on bool, field string) string {
+		if on {
+			return field
+		}
+		return ""
 	}
 	return `fragment PR on PullRequest {
   id number title url isDraft createdAt updatedAt
   baseRefName headRefName headRefOid isCrossRepository
   author { login }
-  viewerDidAuthor
-  checksUrl
+  viewerDidAuthor` + opt(sc.checksURL, `
+  checksUrl`) + `
   mergeable
   reviewDecision
-  assignees(first: 20) { nodes { login } }
-  viewerLatestReviewRequest { id }
+  assignees(first: 20) { nodes { login } }` + opt(sc.reviewRequest, `
+  viewerLatestReviewRequest { id }`) + `
   reviewRequests(first: ` + strconv.Itoa(reviewersFirst) + `) { nodes { requestedReviewer { __typename ...Reviewer } } }
   timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ...Reviewer } } } }
   latestOpinionatedReviews(first: ` + strconv.Itoa(reviewersFirst) + `) { nodes { ` + reviewFields + ` } }
@@ -51,18 +54,18 @@ func prFragment(withStack bool) string {
   latestReviews(first: ` + strconv.Itoa(reviewersFirst) + `) { nodes { ` + reviewFields + ` } }
   viewerReviews: reviews(author: $login, last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { submittedAt commit { oid } } }
   files(first: ` + strconv.Itoa(filesPage) + `) { ...Files }
-  reviewThreads(first: ` + strconv.Itoa(threadsPage) + `) { ...Threads }
+  reviewThreads(first: ` + strconv.Itoa(threadsPage) + `) { ...Threads }` + opt(sc.checks, `
   statusCheckRollup { state contexts(first: 100) { nodes { __typename
     ... on CheckRun { conclusion detailsUrl url }
-    ... on StatusContext { state targetUrl } } } }
-  baseRef {
-    rules(first: 20) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount } } } }
+    ... on StatusContext { state targetUrl } } } }`) + `
+  baseRef {` + opt(sc.rules, `
+    rules(first: 20) { nodes { type parameters { ... on PullRequestParameters { requiredApprovingReviewCount } } } }`) + `
     branchProtectionRule { requiredApprovingReviewCount }
-  }` + stack + `
+  }` + opt(sc.stacks, stackFields) + `
 }
 fragment Reviewer on RequestedReviewer {
-  ... on User { login name }
-  ... on Bot { login }
+  ... on User { login name }` + opt(sc.botReviewer, `
+  ... on Bot { login }`) + `
   ... on Mannequin { login }
   ... on Team { combinedSlug name }
 }
@@ -89,15 +92,18 @@ const threadsFragment = `fragment Threads on PullRequestReviewThreadConnection {
 `
 
 // volatileFragment selects what changes without changing a pull request's
-// updatedAt: its checks, whether it merges cleanly, and its stack.
-func volatileFragment(withStack bool) string {
-	stack := ""
-	if withStack {
-		stack = stackFields
+// updatedAt: its checks, whether it merges cleanly, and its stack, as far
+// as the server's schema has them.
+func volatileFragment(sc schema) string {
+	extra := ""
+	if sc.checks {
+		extra += "\n  statusCheckRollup { state }"
+	}
+	if sc.stacks {
+		extra += stackFields
 	}
 	return `fragment Volatile on PullRequest {
-  id updatedAt headRefOid mergeable
-  statusCheckRollup { state }` + stack + `
+  id updatedAt headRefOid mergeable` + extra + `
 }
 `
 }

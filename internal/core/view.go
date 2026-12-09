@@ -188,10 +188,12 @@ type PRReview struct {
 	// LastReview is your last review (time, reviewed commit, "changes since"
 	// link, lines changed since); nil if you never reviewed.
 	LastReview *domain.LastReview `json:"lastReview"`
-	// LinesSinceReview is LastReview.LinesChangedSince when ReReview is true.
-	// It counts every changed line, ignored files included, because the
-	// provider reports it as one number.
-	LinesSinceReview int `json:"linesSinceReview"`
+	// LinesSinceReview is LastReview.LinesChangedSince when ReReview is true,
+	// and nil otherwise or when the count is unknown (the head moved since
+	// the review, but the forge could not count by how much). It counts
+	// every changed line, ignored files included, because the provider
+	// reports it as one number.
+	LinesSinceReview *int `json:"linesSinceReview"`
 	// MyOpenThreads are the unresolved threads you started, oldest activity
 	// first. AuthorRepliedThreads counts those flagged AuthorReplied.
 	MyOpenThreads        []ThreadView `json:"myOpenThreads"`

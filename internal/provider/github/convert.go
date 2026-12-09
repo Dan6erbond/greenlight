@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -20,15 +21,22 @@ func loginOf(l *login) string {
 	return l.Login
 }
 
-// changesSinceURL is GitHub's "changes since" view between two commits.
-func changesSinceURL(prURL, from, to string) string {
-	return strings.TrimRight(prURL, "/") + "/changes/" + from + ".." + to
+// changesSinceURL is the pull request's view of the changes between two
+// commits: /changes/<from>..<to> on github.com and GitHub Enterprise Cloud
+// with data residency, and the older /files/<from>..<to> on GitHub
+// Enterprise Server, which lacks the /changes/ page.
+func (c *Client) changesSinceURL(prURL, from, to string) string {
+	page := "/changes/"
+	if !isCloud(c.server.Host) {
+		page = "/files/"
+	}
+	return strings.TrimRight(prURL, "/") + page + from + ".." + to
 }
 
 // toPullRequest turns a pull request as prFragment selects it into the
 // domain type, relative to the client's account. Files and threads are the
 // first pages; the caller appends the rest. LinesChangedSince is filled in
-// later, from a comparison.
+// later, from a comparison (see countSince).
 func (c *Client) toPullRequest(g *gqlPR) domain.PullRequest {
 	author := loginOf(g.Author)
 	pr := domain.PullRequest{
@@ -49,7 +57,7 @@ func (c *Client) toPullRequest(g *gqlPR) domain.PullRequest {
 		Reviewers:       []domain.Reviewer{},
 		Threads:         []domain.Thread{},
 		MergeState:      mergeState(g.Mergeable),
-		CheckStatus:     checkStatus(g.StatusCheckRollup, g.ChecksURL),
+		CheckStatus:     checkStatus(g.StatusCheckRollup, cmp.Or(g.ChecksURL, strings.TrimRight(g.URL, "/")+"/checks")),
 		NativeStack:     nativeStack(g.StackEntry),
 	}
 	if g.BaseRef != nil && g.BaseRef.Compare != nil {
@@ -218,8 +226,12 @@ func (c *Client) fillReviews(pr *domain.PullRequest, g *gqlPR) {
 		if n[0].Commit != nil {
 			lr.CommitSHA = n[0].Commit.Oid
 		}
-		if lr.CommitSHA != "" && lr.CommitSHA != pr.HeadSHA {
-			lr.ChangesSinceURL = changesSinceURL(pr.URL, lr.CommitSHA, pr.HeadSHA)
+		switch {
+		case lr.CommitSHA == pr.HeadSHA:
+			lr.LinesChangedSince = new(int)
+		case lr.CommitSHA != "":
+			// The count comes from a comparison (see countSince).
+			lr.ChangesSinceURL = c.changesSinceURL(pr.URL, lr.CommitSHA, pr.HeadSHA)
 		}
 		pr.LastReview = lr
 	}

@@ -19,13 +19,19 @@ import (
 // The last review is the account's latest comment, approval, withdrawn
 // approval or change request (reviewedAt). It is mapped to the newest diff
 // version created at or before that moment. When the snapshot in old was
-// built from the same review and the same head commit, its result is kept
-// without asking GitLab again.
+// built from the same review and the same head commit, and its result is
+// complete, the result is kept without asking GitLab again.
+//
+// When GitLab fails to list the versions or to compare them, the count of
+// lines changed since stays unknown (nil) and the review incomplete (see
+// incompleteReview), so the next refresh tries again. A comparison GitLab
+// cannot make (404) drops the "changes since" link instead.
 func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.PullRequest, reviewedAt time.Time, old *domain.PullRequest) {
 	if reviewedAt.IsZero() {
 		return
 	}
-	if old != nil && old.LastReview != nil && old.LastReview.At.Equal(reviewedAt) && old.HeadSHA == pr.HeadSHA {
+	if old != nil && old.LastReview != nil && old.LastReview.At.Equal(reviewedAt) && old.HeadSHA == pr.HeadSHA &&
+		!incompleteReview(old.LastReview) {
 		lr := *old.LastReview
 		pr.LastReview = &lr
 		viewed := map[string]bool{}
@@ -56,6 +62,7 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	}
 	lr.CommitSHA = reviewed.HeadCommitSHA
 	if reviewed.ID == latest.ID || reviewed.HeadCommitSHA == pr.HeadSHA {
+		lr.LinesChangedSince = new(int)
 		for i := range pr.Files {
 			pr.Files[i].Viewed = true
 		}
@@ -65,13 +72,24 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	changed, lines, err := c.compare(ctx, s.ref.FullPath, reviewed.HeadCommitSHA, pr.HeadSHA)
 	if err != nil {
 		// Without the comparison nothing is known to be unchanged.
+		if notFound(err) {
+			lr.ChangesSinceURL = ""
+		}
 		c.log.Debug("comparing the reviewed version with the head failed", "repo", s.ref.Key(), "number", pr.Number, "error", err)
 		return
 	}
-	lr.LinesChangedSince = lines
+	lr.LinesChangedSince = &lines
 	for i := range pr.Files {
 		pr.Files[i].Viewed = !changed[pr.Files[i].Path]
 	}
+}
+
+// incompleteReview reports whether a last review lacks what a failed
+// request left out: the reviewed version (the versions could not be read)
+// or the count of lines changed since while the comparison may still
+// answer.
+func incompleteReview(lr *domain.LastReview) bool {
+	return lr != nil && (lr.CommitSHA == "" || (lr.ChangesSinceURL != "" && lr.LinesChangedSince == nil))
 }
 
 // diffVersions lists a merge request's diff versions, newest first.

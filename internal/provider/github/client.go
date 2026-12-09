@@ -74,8 +74,13 @@ func (c *Client) isViewer(login string) bool {
 var errUnauthorized = errors.New("GitHub rejected the account's token; log in again with gh auth login")
 
 // withToken runs do with the account's token and, when GitHub answers 401,
-// once more with a freshly fetched one.
+// once more with a freshly fetched one. Once the token was rejected twice
+// in a sync (see provider.WithTokenGuard), the sync's other requests fail
+// right away.
 func (c *Client) withToken(ctx context.Context, do func(token string) (unauthorized bool, err error)) error {
+	if provider.TokenRejected(ctx) {
+		return errUnauthorized
+	}
 	for attempt := 0; ; attempt++ {
 		tok, err := c.tokens.Token(ctx)
 		if err != nil {
@@ -87,6 +92,7 @@ func (c *Client) withToken(ctx context.Context, do func(token string) (unauthori
 		}
 		c.tokens.Forget()
 		if attempt > 0 {
+			provider.RejectToken(ctx)
 			return errUnauthorized
 		}
 	}
@@ -257,27 +263,77 @@ func (c *Client) query(ctx context.Context, q string, vars map[string]any) (gqlR
 	return res, nil
 }
 
-// graphQLFailure turns the library's error into a readable one. GitHub's
+// queryError is a GraphQL query GitHub failed as a whole.
+type queryError struct {
+	// Status is the HTTP status when GitHub answered with an error status.
+	Status   int
+	Messages []string
+	// Validation is set when an error carries locations or
+	// extensions.code, as GitHub's validation errors (an unknown field, a
+	// wrong argument) always do: the same query fails every time.
+	Validation bool
+	cause      error
+}
+
+func (e *queryError) Error() string {
+	if e.cause != nil {
+		return fmt.Sprintf("GitHub's GraphQL API: %v", e.cause)
+	}
+	if e.Status != 0 {
+		return fmt.Sprintf("GitHub's GraphQL API answered %d", e.Status)
+	}
+	return "GitHub's GraphQL API: " + strings.Join(e.Messages, "; ")
+}
+
+func (e *queryError) Unwrap() error { return e.cause }
+
+// transient reports whether a failed query may succeed when sent again in
+// smaller parts: GitHub answered 502, 503 or 504, or reported its timeout
+// ("Something went wrong while executing your query. This may be the
+// result of a timeout"). A rejected token, a failure to get the token, a
+// held-back request or a validation error fails the same way every time.
+func transient(err error) bool {
+	var qe *queryError
+	if !errors.As(err, &qe) || qe.cause != nil || qe.Validation {
+		return false
+	}
+	switch qe.Status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	for _, m := range qe.Messages {
+		m = strings.ToLower(m)
+		if strings.Contains(m, "timeout") || strings.Contains(m, "timed out") || strings.Contains(m, "something went wrong") {
+			return true
+		}
+	}
+	return false
+}
+
+// graphQLFailure turns the library's error into a *queryError. GitHub's
 // messages never contain the token.
 func graphQLFailure(err error) error {
 	var ne graphql.NetworkError
 	if errors.As(err, &ne) {
-		return fmt.Errorf("GitHub's GraphQL API answered %d", ne.StatusCode())
+		return &queryError{Status: ne.StatusCode()}
 	}
 	var gerrs graphql.Errors
 	if errors.As(err, &gerrs) && len(gerrs) > 0 {
-		var msgs []string
+		qe := &queryError{}
 		for _, e := range gerrs {
 			if cause := e.Unwrap(); cause != nil {
 				// A request that never got a GraphQL answer, for example
 				// one held back by the rate-limit tracker: keep the cause.
-				return fmt.Errorf("GitHub's GraphQL API: %w", cause)
+				return &queryError{cause: cause}
 			}
-			msgs = append(msgs, e.Message)
+			qe.Messages = append(qe.Messages, e.Message)
+			if len(e.Locations) > 0 || e.Extensions["code"] != nil {
+				qe.Validation = true
+			}
 		}
-		return fmt.Errorf("GitHub's GraphQL API: %s", strings.Join(msgs, "; "))
+		return qe
 	}
-	return fmt.Errorf("GitHub's GraphQL API: %w", err)
+	return &queryError{cause: err}
 }
 
 // splitPath returns the owner and name of a GitHub repo path.

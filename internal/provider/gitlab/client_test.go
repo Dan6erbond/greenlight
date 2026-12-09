@@ -56,6 +56,12 @@ type fakeGitLab struct {
 	// failDetailsOver makes a detail query for more merge requests fail
 	// as a whole, as GitLab does when a query is too complex.
 	failDetailsOver int
+	// invalidListing fails every listing query validation.
+	invalidListing bool
+	// compareStatus answers every comparison with this status when set.
+	compareStatus int
+	// unauthorized counts the requests answered 401.
+	unauthorized int
 
 	rest    []string // "GET <decoded path>" of every REST request
 	queries []string // the kind of every GraphQL query
@@ -92,6 +98,7 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("a PRIVATE-TOKEN header reached the server")
 	}
 	if f.token != "" && r.Header.Get("Authorization") != "Bearer "+f.token {
+		f.unauthorized++
 		w.WriteHeader(http.StatusUnauthorized)
 		io.WriteString(w, `{"message":"401 Unauthorized"}`)
 		return
@@ -137,6 +144,11 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("straight") != "true" {
 			f.t.Errorf("compare without straight=true")
+		}
+		if f.compareStatus != 0 {
+			w.WriteHeader(f.compareStatus)
+			io.WriteString(w, `{"message":"failed"}`)
+			return
 		}
 		diffs, ok := p.compares[q.Get("from")+".."+q.Get("to")]
 		if !ok {
@@ -190,6 +202,15 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 		data["project"] = nil
 	case strings.Contains(q, "fragment Listed"):
 		kind = "listing"
+		if f.invalidListing {
+			f.queries = append(f.queries, "invalid")
+			json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{
+				"message":    "Field 'someField' doesn't exist on type 'MergeRequest'",
+				"locations":  []any{map[string]any{"line": 2, "column": 3}},
+				"extensions": map[string]any{"code": "undefinedField"},
+			}}})
+			return
+		}
 		for _, m := range listAliasRe.FindAllStringSubmatch(q, -1) {
 			i := m[2]
 			path, _ := vars["p"+i].(string)
@@ -212,7 +233,7 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 			proj := map[string]any{"mergeRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes}}
-			repo := map[string]any{}
+			repo := map[string]any{"rootRef": "main"}
 			for j := 0; ; j++ {
 				b, ok := vars["b"+i+"_"+strconv.Itoa(j)].(string)
 				if !ok {
@@ -495,7 +516,7 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 	}
 
 	lr := pr.LastReview
-	if lr == nil || lr.At.Format("01-02 15") != "12-06 12" || lr.CommitSHA != "head2" || lr.LinesChangedSince != 5 ||
+	if lr == nil || lr.At.Format("01-02 15") != "12-06 12" || lr.CommitSHA != "head2" || lr.LinesChangedSince == nil || *lr.LinesChangedSince != 5 ||
 		lr.ChangesSinceURL != "https://gl.example.com/g/r/-/merge_requests/1/diffs?diff_id=30&start_sha=head2" {
 		t.Errorf("last review = %+v", lr)
 	}
@@ -820,13 +841,131 @@ func TestListingQueryPacksProjectsByComplexity(t *testing.T) {
 	if vars["p1"] != "c/d" || vars["b0_1"] != "dev" {
 		t.Errorf("vars = %v", vars)
 	}
-	if strings.Contains(q, "r1: project(fullPath: $p1) {\n    mergeRequests(state: opened, first: 100) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n    repository") {
-		t.Errorf("a project without branches must not read the repository")
+	if !strings.Contains(q, "r1: project(fullPath: $p1) {\n    mergeRequests(state: opened, first: 100) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n    repository { rootRef }\n") {
+		t.Errorf("a project without branches must read only the default branch:\n%s", q)
 	}
 }
 
 func TestCountDiffLines(t *testing.T) {
 	if n := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); n != 3 {
 		t.Errorf("countDiffLines = %d, want 3", n)
+	}
+}
+
+func TestReviewItemsFailsFastOnARejectedToken(t *testing.T) {
+	fake := newFake(t)
+	fake.token = "other"
+	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	fake.add("g/s", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake)
+	other := h.repo
+	other.FullPath = "g/s"
+	_, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo, other})
+	if !errors.Is(err, errUnauthorized) {
+		t.Errorf("err = %v, want errUnauthorized", err)
+	}
+	// The listing of both projects tries the token and a fresh one; it is
+	// not split into one query per project.
+	if fake.unauthorized != 2 {
+		t.Errorf("rejected requests = %d, want 2", fake.unauthorized)
+	}
+}
+
+func TestReviewItemsDoesNotSplitAnInvalidListing(t *testing.T) {
+	fake := newFake(t)
+	fake.invalidListing = true
+	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	fake.add("g/s", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake)
+	other := h.repo
+	other.FullPath = "g/s"
+	if _, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo, other}); err == nil {
+		t.Error("err = nil, want the validation error")
+	}
+	if n := fake.count("invalid"); n != 1 {
+		t.Errorf("listing queries = %d (%v), want 1 without splitting", n, fake.queries)
+	}
+}
+
+func TestSplittable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"too complex", &queryError{Messages: []string{"Query has complexity of 300, which exceeds max complexity of 250"}}, true},
+		{"timeout", &queryError{Messages: []string{"Request timed out"}}, true},
+		{"validation", &queryError{Messages: []string{"Field 'x' doesn't exist"}, Validation: true}, false},
+		{"rejected token", errUnauthorized, false},
+		{"repo missing", provider.ErrRepoNotFound, false},
+	} {
+		if got := splittable(tc.err); got != tc.want {
+			t.Errorf("%s: splittable = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestReviewItemsDoesNotStackOnTheDefaultBranch(t *testing.T) {
+	fake := newFake(t)
+	at := "2026-12-08T10:00:00Z"
+	release := mrJSON(1, "h1", at)
+	release["sourceBranch"], release["targetBranch"] = "main", "production"
+	fake.add("g/r", release)
+	for i := 2; i <= 4; i++ {
+		fake.add("g/r", mrJSON(i, "h"+strconv.Itoa(i), at)) // into main
+	}
+	h := newHarness(t, fake)
+	items, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 4 {
+		t.Errorf("items = %d, want 4 single merge requests; the release into production is not a stack bottom", len(items))
+	}
+}
+
+func TestLinesSinceReviewStaysUnknownUntilCounted(t *testing.T) {
+	fake := newFake(t)
+	m := mrJSON(1, "head2", "2026-12-08T10:00:00Z")
+	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
+		discussion("D1", true, false, note("me", "2026-12-06T09:00:00Z", false, "")),
+	}}
+	fake.add("g/r", m)
+	p := fake.project("g/r")
+	p.versions["1"] = []map[string]any{version(20, "head2", "2026-12-07T10:00:00Z"), version(10, "head1", "2026-12-05T10:00:00Z")}
+	p.compares["head1..head2"] = []map[string]any{{"old_path": "main.go", "new_path": "main.go", "diff": "@@ -1 +1 @@\n-a\n+b\n"}}
+	fake.compareStatus = http.StatusInternalServerError
+	h := newHarness(t, fake)
+	ctx := context.Background()
+	lastReview := func() *domain.LastReview {
+		t.Helper()
+		items, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return findPR(t, items, 1).LastReview
+	}
+	if lr := lastReview(); lr.LinesChangedSince != nil || lr.ChangesSinceURL == "" {
+		t.Fatalf("after a failed comparison: %+v, want an unknown count with the link", lr)
+	}
+	// The merge request is unchanged, but the next refresh compares again
+	// and saves the count.
+	fake.compareStatus = 0
+	fake.reset()
+	if lr := lastReview(); lr.LinesChangedSince == nil || *lr.LinesChangedSince != 2 {
+		t.Fatalf("after the retry: %+v, want 2", lr)
+	}
+	if fake.count("details") != 0 {
+		t.Errorf("queries = %v; the retry needs no details", fake.queries)
+	}
+	cached, _ := h.store.CachedPullRequests(ctx, h.repo)
+	if c := cached[0].PullRequest.LastReview.LinesChangedSince; c == nil || *c != 2 {
+		t.Errorf("cached count = %v, want 2", c)
+	}
+	// Counted, it is not asked for again.
+	fake.reset()
+	lastReview()
+	if n := fake.restCount("projects/g/r/repository/compare"); n != 0 {
+		t.Errorf("comparisons = %d, want 0 once counted", n)
 	}
 }

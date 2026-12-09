@@ -98,7 +98,11 @@ func TestLiveReviewItems(t *testing.T) {
 				if run == 0 {
 					lr := "none"
 					if pr.LastReview != nil {
-						lr = pr.LastReview.At.Format(time.DateTime) + " +" + strconv.Itoa(pr.LastReview.LinesChangedSince) + " " + pr.LastReview.ChangesSinceURL
+						lines := "?"
+						if n := pr.LastReview.LinesChangedSince; n != nil {
+							lines = strconv.Itoa(*n)
+						}
+						lr = pr.LastReview.At.Format(time.DateTime) + " +" + lines + " " + pr.LastReview.ChangesSinceURL
 					}
 					t.Logf("  !%d %q by %s: %d files, checks %s, merge %s, behind %d, approvals %d (%+v), threads %d, last review %s",
 						pr.Number, pr.Title, pr.Author, len(pr.Files), pr.CheckStatus.State, pr.MergeState, pr.CommitsBehind,

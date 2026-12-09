@@ -130,13 +130,15 @@ func TestReviewingReReviewAndAuthorReply(t *testing.T) {
 		name          string
 		pr            domain.PullRequest
 		reReview      bool
-		linesSince    int
+		linesSince    int // -1 for unknown
 		openThreads   int
 		authorReplied int
 	}{
 		{"never reviewed", newPR(1), false, 0, 0, 0},
 		{"reviewed, nothing changed since", newPR(1, lastReview(0)), false, 0, 0, 0},
 		{"reviewed, lines changed since", newPR(1, lastReview(85)), true, 85, 0, 0},
+		// The head moved, but the forge could not count by how much.
+		{"reviewed, count unknown", newPR(1, lastReviewUncounted()), true, -1, 0, 0},
 		{
 			"author replied in my unresolved thread",
 			newPR(1, thread(domain.Thread{ID: "t", StartedByMe: true, LastCommentAuthor: "Alice"})),
@@ -166,8 +168,15 @@ func TestReviewingReReviewAndAuthorReply(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := BuildDashboard(input(domain.ModeReviewing, single(tt.pr))).Items[0].PRs[0].Review
-			if r.Totals.ReReview != tt.reReview || r.LinesSinceReview != tt.linesSince {
-				t.Errorf("reReview = %v, linesSince = %d", r.Totals.ReReview, r.LinesSinceReview)
+			got := 0
+			switch {
+			case r.LinesSinceReview != nil:
+				got = *r.LinesSinceReview
+			case r.Totals.ReReview:
+				got = -1
+			}
+			if r.Totals.ReReview != tt.reReview || got != tt.linesSince {
+				t.Errorf("reReview = %v, linesSince = %v", r.Totals.ReReview, r.LinesSinceReview)
 			}
 			if len(r.MyOpenThreads) != tt.openThreads || r.AuthorRepliedThreads != tt.authorReplied {
 				t.Errorf("open threads = %d, author replied = %d", len(r.MyOpenThreads), r.AuthorRepliedThreads)

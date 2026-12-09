@@ -38,7 +38,7 @@ func TestGroupStacksInfersChains(t *testing.T) {
 		pr(10, "main", "a"),
 		pr(11, "a", "b"),
 		pr(20, "main", "solo"),
-	})
+	}, "")
 	want := [][]int{{0, 10, 11, 12}, {20}}
 	if got := shape(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shape = %v, want %v", got, want)
@@ -57,7 +57,7 @@ func TestGroupStacksSplitsBranchingChains(t *testing.T) {
 		pr(2, "a", "b"),
 		pr(3, "a", "c"),
 		pr(4, "c", "d"),
-	})
+	}, "")
 	want := [][]int{{0, 1, 2}, {0, 3, 4}}
 	if got := shape(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shape = %v, want %v", got, want)
@@ -72,7 +72,7 @@ func TestGroupStacksIgnoresForkHeadsAndCycles(t *testing.T) {
 		pr(2, "feature", "x"), // based on the repo's own "feature" branch, not the fork's
 		pr(3, "q", "p"),
 		pr(4, "p", "q"),
-	})
+	}, "")
 	want := [][]int{{1}, {2}, {0, 3, 4}}
 	if got := shape(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shape = %v, want %v", got, want)
@@ -92,7 +92,7 @@ func TestGroupStacksUsesNativeStacksFirst(t *testing.T) {
 		// across it.
 		pr(6, "y", "z"),
 		pr(8, "z", "w"),
-	})
+	}, "")
 	want := [][]int{{0, 3, 5}, {0, 6, 8}}
 	if got := shape(items); !reflect.DeepEqual(got, want) {
 		t.Fatalf("shape = %v, want %v", got, want)
@@ -115,5 +115,21 @@ func TestChanged(t *testing.T) {
 	}, cached)
 	if len(unchanged) != 1 || unchanged[0].Number != 1 || len(changed) != 2 {
 		t.Fatalf("unchanged %v, changed %v", unchanged, changed)
+	}
+}
+
+func TestGroupStacksNeverStacksOnTheDefaultBranch(t *testing.T) {
+	// A release pull request from main into production, and three feature
+	// pull requests into main: four single pull requests, not a stack of
+	// the release with a feature on top.
+	items := GroupStacks(stackRepo, []domain.PullRequest{
+		pr(1, "production", "main"),
+		pr(2, "main", "feature-a"),
+		pr(3, "main", "feature-b"),
+		pr(4, "main", "feature-c"),
+	}, "main")
+	want := [][]int{{1}, {2}, {3}, {4}}
+	if got := shape(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("shape = %v, want %v", got, want)
 	}
 }

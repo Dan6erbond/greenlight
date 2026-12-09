@@ -24,8 +24,12 @@ import (
 // chain. A chain of one is a single pull request. An inferred stack's ID is
 // the repo key plus the bottom pull request's number.
 //
+// The repo's default branch (defaultBranch, "" when unknown) is never a
+// stack parent: a pull request from it (for example main into production)
+// is a release, not the bottom of every pull request into main.
+//
 // Items come in the order of their bottom pull request's number.
-func GroupStacks(repo domain.RepoRef, prs []domain.PullRequest) []domain.ReviewItem {
+func GroupStacks(repo domain.RepoRef, prs []domain.PullRequest, defaultBranch string) []domain.ReviewItem {
 	prs = slices.Clone(prs)
 	slices.SortFunc(prs, func(a, b domain.PullRequest) int { return cmp.Compare(a.Number, b.Number) })
 
@@ -75,7 +79,7 @@ func GroupStacks(repo domain.RepoRef, prs []domain.PullRequest) []domain.ReviewI
 	// based on its head branch, in number order.
 	byHead := map[string]int{}
 	for i, pr := range rest {
-		if pr.CrossRepository || pr.HeadBranch == "" {
+		if pr.CrossRepository || pr.HeadBranch == "" || pr.HeadBranch == defaultBranch {
 			continue
 		}
 		if _, dup := byHead[pr.HeadBranch]; !dup {

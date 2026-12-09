@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -39,9 +40,9 @@ type listProject struct {
 }
 
 // listingQuery reads the open merge requests of several projects, with what
-// changes without changing a merge request's updatedAt, plus the heads of
-// the given target branches, one alias per project (r0, r1, ...) with one
-// alias per branch head (h0, h1, ...).
+// changes without changing a merge request's updatedAt, plus the default
+// branch (rootRef) and the heads of the given target branches, one alias per
+// project (r0, r1, ...) with one alias per branch head (h0, h1, ...).
 func listingQuery(projects []listProject) (string, map[string]any) {
 	var b strings.Builder
 	vars := map[string]any{}
@@ -60,13 +61,11 @@ func listingQuery(projects []listProject) (string, map[string]any) {
 	for i, p := range projects {
 		fmt.Fprintf(&b, "  r%d: project(fullPath: $p%d) {\n", i, i)
 		fmt.Fprintf(&b, "    mergeRequests(state: opened, first: %d) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n", listPage)
-		if len(p.branches) > 0 {
-			b.WriteString("    repository {")
-			for j := range p.branches {
-				fmt.Fprintf(&b, " h%d: lastCommit(ref: $b%d_%d) { sha }", j, i, j)
-			}
-			b.WriteString(" }\n")
+		b.WriteString("    repository { rootRef")
+		for j := range p.branches {
+			fmt.Fprintf(&b, " h%d: lastCommit(ref: $b%d_%d) { sha }", j, i, j)
 		}
+		b.WriteString(" }\n")
 		b.WriteString("  }\n")
 	}
 	b.WriteString("}\n")
@@ -184,12 +183,11 @@ type mrConn[T any] struct {
 	Nodes    []T      `json:"nodes"`
 }
 
-// gqlListProject is one project alias of the listing query.
+// gqlListProject is one project alias of the listing query. Repository
+// holds rootRef, the default branch, and the branch heads by alias.
 type gqlListProject struct {
-	MergeRequests mrConn[gqlListed] `json:"mergeRequests"`
-	Repository    map[string]*struct {
-		SHA string `json:"sha"`
-	} `json:"repository"`
+	MergeRequests mrConn[gqlListed]          `json:"mergeRequests"`
+	Repository    map[string]json.RawMessage `json:"repository"`
 }
 
 type gqlNote struct {

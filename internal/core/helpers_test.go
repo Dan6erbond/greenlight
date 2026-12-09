@@ -78,7 +78,16 @@ func lines(n int) prOpt { return file(fmt.Sprintf("src/f%d.go", n), n, 0, false)
 
 func lastReview(linesSince int) prOpt {
 	return func(p *domain.PullRequest) {
-		p.LastReview = &domain.LastReview{At: at(1), CommitSHA: "abc", ChangesSinceURL: "https://x/changes", LinesChangedSince: linesSince}
+		p.LastReview = &domain.LastReview{At: at(1), CommitSHA: "abc", ChangesSinceURL: "https://x/changes", LinesChangedSince: &linesSince}
+	}
+}
+
+// lastReviewUncounted sets a last review at a commit other than the head
+// whose lines changed since are unknown.
+func lastReviewUncounted() prOpt {
+	return func(p *domain.PullRequest) {
+		p.HeadSHA = "def"
+		p.LastReview = &domain.LastReview{At: at(1), CommitSHA: "abc", ChangesSinceURL: "https://x/changes"}
 	}
 }
 

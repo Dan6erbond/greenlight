@@ -113,8 +113,12 @@ var errUnauthorized = errors.New("GitLab rejected the account's token; log in ag
 
 // call runs one library call with the account's token and, when GitLab
 // answers 401, once more with a freshly fetched token. It counts the
-// requests that reached GitLab.
+// requests that reached GitLab. Once the token was rejected twice in a sync
+// (see provider.WithTokenGuard), the sync's other calls fail right away.
 func (c *Client) call(ctx context.Context, do func(opts []gl.RequestOptionFunc) (*gl.Response, error)) error {
+	if provider.TokenRejected(ctx) {
+		return errUnauthorized
+	}
 	for attempt := 0; ; attempt++ {
 		resp, err := do(c.opts(ctx))
 		if resp != nil && resp.Response != nil && !(fetch.FromCache(resp.Response) && !fetch.Revalidated(resp.Response)) {
@@ -125,6 +129,7 @@ func (c *Client) call(ctx context.Context, do func(opts []gl.RequestOptionFunc) 
 		}
 		c.tokens.Forget()
 		if attempt > 0 {
+			provider.RejectToken(ctx)
 			return errUnauthorized
 		}
 	}
@@ -135,8 +140,10 @@ func notFound(err error) bool { return errors.Is(err, gl.ErrNotFound) }
 
 // gqlError is one entry of a GraphQL response's errors.
 type gqlError struct {
-	Message string `json:"message"`
-	Path    []any  `json:"path"`
+	Message    string         `json:"message"`
+	Path       []any          `json:"path"`
+	Locations  []any          `json:"locations"`
+	Extensions map[string]any `json:"extensions"`
 }
 
 func (e gqlError) alias() string {
@@ -169,16 +176,59 @@ func (c *Client) query(ctx context.Context, q string, vars map[string]any) (gqlR
 		return gqlResult{}, fmt.Errorf("GitLab's GraphQL API: %w", err)
 	}
 	if len(res.Data) == 0 || string(res.Data) == "null" {
-		var msgs []string
+		qe := &queryError{}
 		for _, e := range res.Errors {
-			msgs = append(msgs, e.Message)
+			qe.Messages = append(qe.Messages, e.Message)
+			if len(e.Locations) > 0 || e.Extensions["code"] != nil {
+				qe.Validation = true
+			}
 		}
-		if len(msgs) == 0 {
-			msgs = append(msgs, "no data")
+		if len(qe.Messages) == 0 {
+			qe.Messages = append(qe.Messages, "no data")
 		}
-		return gqlResult{}, fmt.Errorf("GitLab's GraphQL API: %s", strings.Join(msgs, "; "))
+		return gqlResult{}, qe
 	}
 	return res, nil
+}
+
+// queryError is a GraphQL query GitLab answered without data.
+type queryError struct {
+	Messages []string
+	// Validation is set when an error carries locations or
+	// extensions.code, as validation errors (an unknown field, a wrong
+	// argument) always do: the same query fails every time.
+	Validation bool
+}
+
+func (e *queryError) Error() string {
+	return "GitLab's GraphQL API: " + strings.Join(e.Messages, "; ")
+}
+
+// splittable reports whether a failed query may pass when sent again in
+// two halves: GitLab answered 502, 503 or 504, reported a timeout, or
+// rejected the query as too complex, which scores by batch size. A rejected
+// token, a failure to get the token, a held-back request or a validation
+// error fails the same way every time.
+func splittable(err error) bool {
+	var er *gl.ErrorResponse
+	if errors.As(err, &er) && er.Response != nil {
+		switch er.Response.StatusCode {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	var qe *queryError
+	if !errors.As(err, &qe) || qe.Validation {
+		return false
+	}
+	for _, m := range qe.Messages {
+		m = strings.ToLower(m)
+		if strings.Contains(m, "timeout") || strings.Contains(m, "timed out") || strings.Contains(m, "complexity") {
+			return true
+		}
+	}
+	return false
 }
 
 // aliasData splits the data of an aliased query by alias and collects the

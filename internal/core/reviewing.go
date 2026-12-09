@@ -37,9 +37,18 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 	t.Lines = t.Additions + t.Deletions
 	finishTotals(t)
 
-	if pr.LastReview != nil && pr.LastReview.LinesChangedSince > 0 {
-		t.ReReview = true
-		r.LinesSinceReview = pr.LastReview.LinesChangedSince
+	if lr := pr.LastReview; lr != nil {
+		switch {
+		case lr.LinesChangedSince != nil:
+			if *lr.LinesChangedSince > 0 {
+				t.ReReview = true
+				n := *lr.LinesChangedSince
+				r.LinesSinceReview = &n
+			}
+		case lr.CommitSHA != "" && lr.CommitSHA != pr.HeadSHA:
+			// The head moved since the review, by an unknown count.
+			t.ReReview = true
+		}
 	}
 
 	// On a forge without thread resolution no thread is ever settled, so

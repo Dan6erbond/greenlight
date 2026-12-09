@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -12,7 +13,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
-	"github.com/Dan6erbond/greenlight/internal/fetch"
 	"github.com/Dan6erbond/greenlight/internal/provider"
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
@@ -36,7 +36,12 @@ type repoSync struct {
 	prs map[int]domain.PullRequest
 	// dirty marks the numbers in prs whose snapshot must be saved.
 	dirty map[int]bool
-	err   error
+	// defaultBranch is the project's default branch, from the listing.
+	defaultBranch string
+	// partial is set when the listing failed before reaching every open
+	// merge request; truncated when it stopped at listPages.
+	partial, truncated bool
+	err                error
 }
 
 func (s *repoSync) fail(err error) {
@@ -45,6 +50,14 @@ func (s *repoSync) fail(err error) {
 	if s.err == nil {
 		s.err = err
 	}
+}
+
+// listFailed records a listing that failed part-way or not at all.
+func (s *repoSync) listFailed(err error) {
+	s.mu.Lock()
+	s.partial = true
+	s.mu.Unlock()
+	s.fail(err)
 }
 
 func (s *repoSync) set(pr domain.PullRequest) {
@@ -67,12 +80,15 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     for its diff versions and, when it changed since that review, one
 //     REST comparison of the two versions;
 //   - one REST request per merge request whose commits behind the target
-//     branch went stale (it diverged, and it or its target branch moved).
+//     branch went stale (it diverged, and it or its target branch moved);
+//   - for each unchanged merge request whose last review could not be
+//     mapped or counted on an earlier refresh, the same requests again.
 //
 // GitLab counts every request against its rate limit, 304 Not Modified
 // included, so an unchanged refresh costs the listing queries and nothing
 // else.
 func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]domain.ReviewItem, error) {
+	ctx = provider.WithTokenGuard(ctx)
 	syncs := make([]*repoSync, len(repos))
 	for i, r := range repos {
 		if r.Account == "" {
@@ -88,7 +104,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		return nil, err
 	}
 
-	var details []target
+	var details, recount []target
 	var behind []behindJob
 	for _, s := range syncs {
 		if s.err != nil {
@@ -100,8 +116,13 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			again, job := c.patchVolatile(t)
 			if again {
 				details = append(details, t)
-			} else if job != nil {
+				continue
+			}
+			if job != nil {
 				behind = append(behind, *job)
+			}
+			if incompleteReview(s.cached[l.Number].PullRequest.LastReview) {
+				recount = append(recount, t)
 			}
 		}
 		for _, l := range changed {
@@ -109,6 +130,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		}
 	}
 	c.countBehind(ctx, behind)
+	c.retryLastReviews(ctx, recount)
 	c.fetchAllDetails(ctx, details)
 
 	now := c.deps.Clock.Now()
@@ -118,11 +140,10 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		prs := make([]domain.PullRequest, 0, len(s.listed))
 		open := make([]int, 0, len(s.listed))
 		var save []domain.PullRequest
-		if s.err != nil && len(s.listed) == 0 {
-			// The listing itself failed: show what the cache has.
-			for _, cp := range s.cached {
-				prs = append(prs, cp.PullRequest)
-			}
+		if s.partial {
+			// The listing failed part-way: show the cached merge requests
+			// it did not reach.
+			prs = append(prs, provider.Unlisted(s.listed, s.cached)...)
 		}
 		for _, l := range s.listed {
 			open = append(open, l.Number)
@@ -139,7 +160,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 				save = append(save, pr)
 			}
 		}
-		items = append(items, provider.GroupStacks(s.ref, prs)...)
+		items = append(items, provider.GroupStacks(s.ref, prs, s.defaultBranch)...)
 		if len(save) > 0 {
 			if err := c.deps.Cache.SaveCachedPullRequests(ctx, s.ref, save, now); err != nil {
 				c.log.Warn("caching merge requests failed", "repo", s.ref.Key(), "error", err)
@@ -149,8 +170,12 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			errs = append(errs, &provider.RepoError{Repo: s.ref, Err: s.err})
 			continue
 		}
-		if err := c.deps.Cache.PruneCachedPullRequests(ctx, s.ref, open); err != nil {
-			c.log.Warn("pruning cached merge requests failed", "repo", s.ref.Key(), "error", err)
+		// Past the page cap, the merge requests the listing did not reach
+		// may still be open, so the cache keeps them.
+		if !s.truncated {
+			if err := c.deps.Cache.PruneCachedPullRequests(ctx, s.ref, open); err != nil {
+				c.log.Warn("pruning cached merge requests failed", "repo", s.ref.Key(), "error", err)
+			}
 		}
 		if err := c.deps.Cache.MarkRepoSynced(ctx, s.ref, now); err != nil {
 			c.log.Warn("recording the sync failed", "repo", s.ref.Key(), "error", err)
@@ -196,14 +221,15 @@ func (c *Client) loadCache(ctx context.Context, s *repoSync) {
 }
 
 // list runs the listing queries, packing projects into each query up to
-// the complexity budget. When GitLab rejects a query as a whole, for
-// example as too complex, the projects are listed again in two halves.
+// the complexity budget. When GitLab rejects a query as a whole in a way
+// two halves may pass (see splittable), for example as too complex, the
+// projects are listed again in two halves.
 func (c *Client) list(ctx context.Context, syncs []*repoSync) {
 	var chunk []*repoSync
 	cost := 0
 	for _, s := range syncs {
 		if s.ref.FullPath == "" {
-			s.fail(fmt.Errorf("the repo has no path"))
+			s.listFailed(fmt.Errorf("the repo has no path"))
 			continue
 		}
 		sc := listCost + branchCost*len(s.branches)
@@ -232,15 +258,14 @@ func (c *Client) listChunk(ctx context.Context, syncs []*repoSync) {
 		data, msgs, err = aliasData(res)
 	}
 	if err != nil {
-		var rl *fetch.RateLimitError
-		if len(syncs) > 1 && ctx.Err() == nil && !errors.As(err, &rl) {
+		if len(syncs) > 1 && ctx.Err() == nil && splittable(err) {
 			half := len(syncs) / 2
 			c.listChunk(ctx, syncs[:half])
 			c.listChunk(ctx, syncs[half:])
 			return
 		}
 		for _, s := range syncs {
-			s.fail(fmt.Errorf("listing the open merge requests: %w", err))
+			s.listFailed(fmt.Errorf("listing the open merge requests: %w", err))
 		}
 		return
 	}
@@ -250,18 +275,22 @@ func (c *Client) listChunk(ctx context.Context, syncs []*repoSync) {
 		var p gqlListProject
 		if len(raw) == 0 || string(raw) == "null" {
 			if m := msgs[alias]; m != "" {
-				s.fail(fmt.Errorf("listing the open merge requests: %s", m))
+				s.listFailed(fmt.Errorf("listing the open merge requests: %s", m))
 			} else {
-				s.fail(provider.ErrRepoNotFound)
+				s.listFailed(provider.ErrRepoNotFound)
 			}
 			continue
 		}
 		if err := json.Unmarshal(raw, &p); err != nil {
-			s.fail(fmt.Errorf("reading GitLab's listing: %w", err))
+			s.listFailed(fmt.Errorf("reading GitLab's listing: %w", err))
 			continue
 		}
+		_ = json.Unmarshal(p.Repository["rootRef"], &s.defaultBranch)
 		for j, b := range s.branches {
-			if h := p.Repository["h"+strconv.Itoa(j)]; h != nil {
+			var h *struct {
+				SHA string `json:"sha"`
+			}
+			if json.Unmarshal(p.Repository["h"+strconv.Itoa(j)], &h) == nil && h != nil {
 				s.heads[b] = h.SHA
 			}
 		}
@@ -270,7 +299,13 @@ func (c *Client) listChunk(ctx context.Context, syncs []*repoSync) {
 		if p.MergeRequests.PageInfo.HasNextPage {
 			after = p.MergeRequests.PageInfo.EndCursor
 		}
-		for page := 1; after != "" && page < listPages; page++ {
+		for page := 1; after != ""; page++ {
+			if page == listPages {
+				c.log.Warn("the project has more open merge requests than Greenlight lists; the rest are left out",
+					"repo", s.ref.Key(), "listed", len(s.listed))
+				s.truncated = true
+				break
+			}
 			res, err := c.query(ctx, listingPageQuery, map[string]any{"p": s.ref.FullPath, "after": after})
 			var d struct {
 				Project *struct {
@@ -284,7 +319,7 @@ func (c *Client) listChunk(ctx context.Context, syncs []*repoSync) {
 				err = provider.ErrRepoNotFound
 			}
 			if err != nil {
-				s.fail(fmt.Errorf("listing more open merge requests: %w", err))
+				s.listFailed(fmt.Errorf("listing more open merge requests: %w", err))
 				break
 			}
 			c.addListed(s, d.Project.MergeRequests.Nodes)
@@ -401,8 +436,8 @@ func (c *Client) fetchAllDetails(ctx context.Context, ts []target) {
 
 // fetchDetails fetches the details of up to detailBatch merge requests of
 // one project in one query, then their further discussions, diff versions
-// and commits behind. When GitLab fails the whole query, it tries both
-// halves on their own.
+// and commits behind. When GitLab fails the whole query in a way two halves
+// may pass (see splittable), it tries both halves on their own.
 func (c *Client) fetchDetails(ctx context.Context, s *repoSync, ts []target) {
 	iids := make([]string, len(ts))
 	vars := map[string]any{"p": s.ref.FullPath}
@@ -435,8 +470,7 @@ func (c *Client) fetchDetails(ctx context.Context, s *repoSync, ts []target) {
 		}
 	}
 	if err != nil {
-		var rl *fetch.RateLimitError
-		if len(ts) > 1 && ctx.Err() == nil && !errors.As(err, &rl) && !errors.Is(err, provider.ErrRepoNotFound) {
+		if len(ts) > 1 && ctx.Err() == nil && splittable(err) {
 			half := len(ts) / 2
 			c.fetchDetails(ctx, s, ts[:half])
 			c.fetchDetails(ctx, s, ts[half:])
@@ -474,6 +508,30 @@ func (c *Client) fetchDetails(ctx context.Context, s *repoSync, ts []target) {
 				return nil
 			}
 			s.set(pr)
+			return nil
+		})
+	}
+	_ = g.Wait()
+}
+
+// retryLastReviews maps or counts again the last reviews of unchanged merge
+// requests whose mapping or count failed on an earlier refresh, a few at a
+// time.
+func (c *Client) retryLastReviews(ctx context.Context, ts []target) {
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(4)
+	for _, t := range ts {
+		s := t.sync
+		s.mu.Lock()
+		pr := s.prs[t.l.Number]
+		s.mu.Unlock()
+		g.Go(func() error {
+			before := *pr.LastReview
+			pr.Files = slices.Clone(pr.Files)
+			c.fillLastReview(gctx, s, &pr, before.At, nil)
+			if !reflect.DeepEqual(*pr.LastReview, before) {
+				s.set(pr)
+			}
 			return nil
 		})
 	}

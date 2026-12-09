@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,9 +48,24 @@ type fakeGitHub struct {
 	failBatchesOver int
 	// token is the only token accepted; empty accepts any.
 	token string
-	// noStacks rejects queries for stack fields, as GitHub Enterprise
-	// Server's schema does.
-	noStacks bool
+	// missing are schema fields (or "... on Bot") the server lacks, as on
+	// an older GitHub Enterprise Server: a query asking for one fails
+	// validation.
+	missing []string
+	// rejectGraphQL answers every GraphQL request with 401.
+	rejectGraphQL bool
+	// invalidDetails fails every detail query validation.
+	invalidDetails bool
+	// failVolatileOver makes a volatile query with more pull requests time
+	// out.
+	failVolatileOver int
+	// compareStatus answers every comparison with this status when set.
+	compareStatus int
+	// perPage paginates the list of open pull requests; failPage answers
+	// that page (counted from 1) with 500.
+	perPage, failPage int
+	// onVolatile runs while a volatile query is answered.
+	onVolatile func()
 
 	rest    []string // "GET path" of every REST request that reached the server
 	queries []string // the kind of every GraphQL query
@@ -80,6 +96,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("the account header reached the server")
 	}
 	if r.URL.Path == "/graphql" {
+		if f.rejectGraphQL {
+			f.queries = append(f.queries, "unauthorized")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		f.graphql(w, r)
 		return
 	}
@@ -98,12 +119,26 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if f.perPage > 0 {
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			page = max(page, 1)
+			if page == f.failPage {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			from := (page - 1) * f.perPage
+			if from+f.perPage < len(ids) {
+				w.Header().Set("Link", fmt.Sprintf(`<http://%s/repos/%s/pulls?page=%d>; rel="next"`, r.Host, repo, page+1))
+			}
+			ids = ids[min(from, len(ids)):min(from+f.perPage, len(ids))]
+		}
 		var list []map[string]any
 		for _, id := range ids {
 			p := f.prs[id]
 			list = append(list, map[string]any{
 				"node_id": id, "number": p["number"], "updated_at": p["updatedAt"],
 				"head": map[string]any{"sha": p["headRefOid"]},
+				"base": map[string]any{"repo": map[string]any{"default_branch": "main"}},
 			})
 		}
 		w.Header().Set("Cache-Control", "private, max-age=60, s-maxage=60")
@@ -129,6 +164,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		io.WriteString(w, a)
 	case strings.HasPrefix(rest, "compare/"):
+		if f.compareStatus != 0 {
+			w.WriteHeader(f.compareStatus)
+			return
+		}
 		files, ok := f.compares[strings.TrimPrefix(rest, "compare/")]
 		if !ok {
 			http.NotFound(w, r)
@@ -166,8 +205,22 @@ func (f *fakeGitHub) graphql(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("decoding a GraphQL request: %v", err)
 		return
 	}
-	if f.noStacks && strings.Contains(req.Query, "stackEntry") {
-		json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"message": "Field 'stackEntry' doesn't exist on type 'PullRequest'"}}})
+	invalid := func(what string) {
+		f.queries = append(f.queries, "invalid")
+		json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{
+			"message":    what + " doesn't exist on type 'PullRequest'",
+			"locations":  []any{map[string]any{"line": 3, "column": 5}},
+			"extensions": map[string]any{"code": "undefinedField"},
+		}}})
+	}
+	for _, m := range f.missing {
+		if strings.Contains(req.Query, m) {
+			invalid(m)
+			return
+		}
+	}
+	if f.invalidDetails && strings.Contains(req.Query, "fragment PR on PullRequest") {
+		invalid("someField")
 		return
 	}
 	data := map[string]any{"rateLimit": map[string]any{"cost": 1, "remaining": 4999, "resetAt": "2026-12-09T12:00:00Z"}}
@@ -187,6 +240,14 @@ func (f *fakeGitHub) graphql(w http.ResponseWriter, r *http.Request) {
 			kind = "volatile"
 		}
 		matches := aliasRe.FindAllStringSubmatch(q, -1)
+		if kind == "volatile" && f.onVolatile != nil {
+			f.onVolatile()
+		}
+		if kind == "volatile" && f.failVolatileOver > 0 && len(matches) > f.failVolatileOver {
+			f.queries = append(f.queries, "failed")
+			json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": []any{map[string]any{"message": "Something went wrong while executing your query. This may be the result of a timeout."}}})
+			return
+		}
 		if kind == "details" && f.failBatchesOver > 0 && len(matches) > f.failBatchesOver {
 			f.queries = append(f.queries, "failed")
 			json.NewEncoder(w).Encode(map[string]any{"data": nil, "errors": []any{map[string]any{"message": "Something went wrong while executing your query. This may be the result of a timeout."}}})
@@ -215,6 +276,20 @@ func (f *fakeGitHub) graphql(w http.ResponseWriter, r *http.Request) {
 			c["baseRef"] = nb
 			data[m[1]+m[2]] = c
 		}
+	case strings.Contains(q, "__type("):
+		kind = "schema"
+		names := func(all ...string) []any {
+			var out []any
+			for _, n := range all {
+				if !slices.ContainsFunc(f.missing, func(m string) bool { return strings.Contains(m, n) }) {
+					out = append(out, map[string]any{"name": n})
+				}
+			}
+			return out
+		}
+		data["pr"] = map[string]any{"fields": names("id", "statusCheckRollup", "checksUrl", "viewerLatestReviewRequest", "stackEntry")}
+		data["ref"] = map[string]any{"fields": names("name", "rules")}
+		data["reviewer"] = map[string]any{"possibleTypes": names("User", "Bot", "Mannequin", "Team")}
 	case strings.Contains(q, "nodes(ids: $ids)"):
 		kind = "viewed"
 		var nodes []any
@@ -330,6 +405,13 @@ type harness struct {
 
 func newHarness(t *testing.T, fake *fakeGitHub, caps domain.Capabilities) *harness {
 	t.Helper()
+	return newHarnessOn(t, fake, "github.com", caps)
+}
+
+// newHarnessOn is newHarness for a server with the given host name, for
+// example a GitHub Enterprise Server.
+func newHarnessOn(t *testing.T, fake *fakeGitHub, host string, caps domain.Capabilities) *harness {
+	t.Helper()
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	st, err := store.Open(context.Background(), t.TempDir())
@@ -338,14 +420,14 @@ func newHarness(t *testing.T, fake *fakeGitHub, caps domain.Capabilities) *harne
 	}
 	t.Cleanup(func() { st.Close() })
 	fc := fetch.NewClient(fetch.Options{Cache: st, Rate: rate.Inf, Burst: 100})
-	server := domain.Server{Provider: domain.ProviderGitHub, Host: "github.com", WebURL: "https://github.com",
+	server := domain.Server{Provider: domain.ProviderGitHub, Host: host, WebURL: "https://" + host,
 		APIBaseURL: srv.URL, GraphQLURL: srv.URL + "/graphql", Capabilities: caps}
-	acc := domain.Account{Provider: domain.ProviderGitHub, Host: "github.com", Login: "me"}
+	acc := domain.Account{Provider: domain.ProviderGitHub, Host: host, Login: "me"}
 	tokens := &staticTokens{tokens: []string{"token"}}
 	return &harness{
 		fake: fake, store: st, tokens: tokens,
 		client: NewClient(server, acc, tokens, provider.Deps{HTTP: fc.HTTP, Cache: st}),
-		repo:   domain.RepoRef{Provider: domain.ProviderGitHub, Host: "github.com", Account: "me", FullPath: "o/r"},
+		repo:   domain.RepoRef{Provider: domain.ProviderGitHub, Host: host, Account: "me", FullPath: "o/r"},
 	}
 }
 
@@ -451,7 +533,7 @@ func TestReviewItemsFillsEveryField(t *testing.T) {
 		t.Errorf("approvals = %d, requirement = %+v", pr.Approvals, pr.ApprovalRequirement)
 	}
 	lr := pr.LastReview
-	if lr == nil || lr.CommitSHA != "old1" || lr.LinesChangedSince != 37 ||
+	if lr == nil || lr.CommitSHA != "old1" || lr.LinesChangedSince == nil || *lr.LinesChangedSince != 37 ||
 		lr.ChangesSinceURL != "https://github.com/o/r/pull/1/changes/old1..head1" {
 		t.Errorf("last review = %+v", lr)
 	}
@@ -539,9 +621,9 @@ func TestReviewItemsGroupsNativeAndInferredStacks(t *testing.T) {
 
 func TestReviewItemsOmitsStackFieldsWithoutNativeStacks(t *testing.T) {
 	fake := newFake(t)
-	fake.noStacks = true
+	fake.missing = []string{"stackEntry"}
 	fake.add("o/r", prJSON("PR_1", 1, "h1", "2026-12-08T10:00:00Z"))
-	h := newHarness(t, fake, capabilities("ghe.example.com"))
+	h := newHarnessOn(t, fake, "ghe.example.com", capabilities("ghe.example.com"))
 	ctx := provider.WithManualRefresh(context.Background())
 	for range 2 { // the details, then the volatile fields
 		if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {

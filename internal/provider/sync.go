@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/fetch"
@@ -76,4 +77,44 @@ func Changed(listed []Listed, cached map[int]store.CachedPullRequest) (unchanged
 		}
 	}
 	return unchanged, changed
+}
+
+type tokenGuardKey struct{}
+
+// WithTokenGuard marks ctx as one sync, so that once the forge rejected the
+// account's token twice (see RejectToken), the sync's other requests fail
+// fast instead of each trying the rejected token again.
+func WithTokenGuard(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tokenGuardKey{}, new(atomic.Bool))
+}
+
+// RejectToken records in a ctx marked by WithTokenGuard that the forge
+// rejected the account's token twice.
+func RejectToken(ctx context.Context) {
+	if g, ok := ctx.Value(tokenGuardKey{}).(*atomic.Bool); ok {
+		g.Store(true)
+	}
+}
+
+// TokenRejected reports whether RejectToken was called on ctx's sync.
+func TokenRejected(ctx context.Context) bool {
+	g, ok := ctx.Value(tokenGuardKey{}).(*atomic.Bool)
+	return ok && g.Load()
+}
+
+// Unlisted returns the cached pull requests a listing did not reach, for a
+// listing that failed part-way: they are shown from the cache rather than
+// hidden.
+func Unlisted(listed []Listed, cached map[int]store.CachedPullRequest) []domain.PullRequest {
+	seen := make(map[int]bool, len(listed))
+	for _, l := range listed {
+		seen[l.Number] = true
+	}
+	var out []domain.PullRequest
+	for n, cp := range cached {
+		if !seen[n] {
+			out = append(out, cp.PullRequest)
+		}
+	}
+	return out
 }
