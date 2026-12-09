@@ -158,6 +158,10 @@ type PullRequest struct {
 	// branch; zero when the forge does not report it (see
 	// Capabilities.CommitsBehind).
 	CommitsBehind int `json:"commitsBehind"`
+	// BaseSHA is the base branch's head commit that CommitsBehind was counted
+	// against, so a provider that has to count it with an extra request knows
+	// when the count went stale; empty when the provider does not track it.
+	BaseSHA string `json:"baseSha"`
 }
 
 // ApprovalRequirement is what a forge reports about the approvals a pull

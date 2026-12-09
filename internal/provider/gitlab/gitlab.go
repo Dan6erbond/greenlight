@@ -65,10 +65,16 @@ func (*Provider) Capabilities() domain.Capabilities {
 // Sources implements provider.Provider.
 func (p *Provider) Sources() []provider.Source { return []provider.Source{p.glab} }
 
-// Client implements provider.Provider. The GitLab API client comes with the
-// GitLab provider batch.
-func (*Provider) Client(domain.Server, domain.Account, provider.TokenSource, provider.Deps) (provider.Client, error) {
-	return nil, provider.ErrNoClient
+// Client implements provider.Provider.
+func (*Provider) Client(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) (provider.Client, error) {
+	if server.APIBaseURL == "" {
+		return nil, fmt.Errorf("the GitLab server %s has no API URL", server.Host)
+	}
+	c, err := NewClient(server, account, tokens, deps)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // GlabSource discovers the hosts and logins of the glab CLI.
