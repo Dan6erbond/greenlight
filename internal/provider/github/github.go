@@ -39,8 +39,10 @@ func (*Provider) Capabilities() domain.Capabilities { return capabilities("githu
 // capabilities is what a GitHub host can report. GitHub stores the "Viewed"
 // ticks, resolves review threads and reports commits behind (Ref.compare). It
 // reports whether the approval requirement is met (reviewDecision) to
-// everyone, but the required count only to admins, so a count is not
-// promised. Native stacks exist on github.com and GitHub Enterprise Cloud
+// everyone. The required count comes from the base branch's rulesets, which
+// anyone who can read the repo sees, or its classic branch protection, which
+// only admins see, so a count is not promised; the client reports one per
+// pull request when it can read it. Native stacks exist on github.com and GitHub Enterprise Cloud
 // with data residency (*.ghe.com) only, not on GitHub Enterprise Server.
 func capabilities(host string) domain.Capabilities {
 	return domain.Capabilities{
@@ -64,10 +66,12 @@ func isCloud(host string) bool {
 // Sources implements provider.Provider.
 func (p *Provider) Sources() []provider.Source { return []provider.Source{p.gh} }
 
-// Client implements provider.Provider. The GitHub API client comes with the
-// GitHub provider batch.
-func (*Provider) Client(domain.Server, domain.Account, provider.TokenSource, provider.Deps) (provider.Client, error) {
-	return nil, provider.ErrNoClient
+// Client implements provider.Provider.
+func (*Provider) Client(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) (provider.Client, error) {
+	if server.APIBaseURL == "" || server.GraphQLURL == "" {
+		return nil, fmt.Errorf("the GitHub server %s has no API URLs", server.Host)
+	}
+	return NewClient(server, account, tokens, deps), nil
 }
 
 // GHSource discovers the hosts and logins of the gh CLI.

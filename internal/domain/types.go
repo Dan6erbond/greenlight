@@ -75,6 +75,14 @@ type Stack struct {
 	URL        string `json:"url"`
 }
 
+// StackMembership is a pull request's place in a native stack.
+type StackMembership struct {
+	// Stack is the native stack (Native is true).
+	Stack Stack `json:"stack"`
+	// Position orders the stack's pull requests, bottom first.
+	Position int `json:"position"`
+}
+
 // ReviewItem is either a single pull request or a stack of them.
 type ReviewItem struct {
 	Repo RepoRef `json:"repo"`
@@ -108,6 +116,14 @@ type PullRequest struct {
 	BaseBranch string    `json:"baseBranch"`
 	HeadBranch string    `json:"headBranch"`
 	HeadSHA    string    `json:"headSha"`
+	// CrossRepository is true when the head branch lives in another repo (a
+	// fork), so no other pull request of the repo can be stacked on it.
+	CrossRepository bool `json:"crossRepository"`
+	// NativeStack places the pull request in a stack the forge itself
+	// reports (see Capabilities.NativeStacks); nil when it is in none. The
+	// provider groups the pull requests of a native stack by it, and only
+	// infers stacks for the others.
+	NativeStack *StackMembership `json:"nativeStack"`
 
 	// ReviewRequestedAt is when the account's review was last requested; nil
 	// when no review is requested or the forge does not say when. In
