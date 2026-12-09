@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the foundation, the core service, the move to Wails v3, the SQLite settings storage, the provider and server model and the cache and sync layer are reviewed and committed on `main`. Tests and the TypeScript check pass. The build is paused because weekly usage reached the 20% limit you set.
+**State**: the backend layers (providers, storage, core service, cache and sync with its review fixes) and the native desktop shell are committed on `main`; tests, the TypeScript check and `wails3 build` pass. The build is paused because weekly usage passed the 45% limit you set.
 
-**Next**: show the app in a dev session; then the four follow-ups from the cache review (rate-limit holds per resource, the GitLab token on redirects, scheduler slots held by open bodies, and a test for fresh cache hits), then the GitHub and GitLab clients, then the frontend with the sidebar shell and command palette.
+**Next**: review and fix the native desktop shell; then the GitHub and GitLab clients, the dashboard sheet and repo picker, and the dashboard views.
 
-**Needs you**: nothing right now.
+**Needs you**: a quick manual check of the tray menu, close-to-tray and the dashboard right-click menu, which the builder could not test without leaving popups on your screen.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -263,29 +263,33 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 Rate-limit holds should apply per resource, not per account
-**Status**: open
-**Problem**: a low budget on one GitHub resource (for example search, 30 per minute) currently holds every request of that account, including free 304 answers and GraphQL calls with a full budget.
-**Fix**: key holds by account and resource, derived from the path (`/graphql`, `/search/`, everything else is core); keep account-wide holds only for 429 and secondary-limit 403 answers; add a test with two resources. Do this before the forge clients.
+### ✅ ~~Fixes from the cache review~~
+**Status**: done
+**Reason**: merged into `main` with a test for each fix.
 
-### 🟡 GitLab token must not follow a redirect to another host
-**Status**: open
-**Problem**: Go strips `Authorization` on a cross-host redirect but not `PRIVATE-TOKEN`, so a GitLab file download redirected to object storage would send the token there.
-**Fix**: a `CheckRedirect` on the shared client that drops credential headers when the host changes, and the GitLab client authenticates with `Authorization: Bearer`.
+<details>
+<summary>What was fixed</summary>
 
-### 🟡 Scheduler slots stay taken while a response body is open
-**Status**: open
-**Problem**: GraphQL responses (POST) are not buffered, so their slot is only freed when the body is closed. A pagination loop that defers `Close` takes both slots of a host and stalls on its third page.
-**Fix**: read every response body into memory in the transport (bounded, as already done for GET), so the slot is freed when the request returns.
+- **Rate-limit holds per resource**: a low budget holds back only that resource (graphql, search or core); 429, secondary limits and GitLab's per-account budget still hold the whole account.
+- **Credentials on redirects**: the shared client drops `Authorization`, `Private-Token`, `Job-Token` and similar headers when a redirect changes host; clients authenticate with `Authorization: Bearer`.
+- **Scheduler slots**: bodies up to 4 MB are read in the transport, so the slot is free when the request returns; larger bodies still stream.
+- **Fresh cache hits**: a test pins the `max-age=60` behaviour, and the `Deps` docs say a manual refresh uses `fetch.Revalidate`.
+- **Clean-ups**: cache markers and `Set-Cookie` are no longer stored; rate-limit events only fire when a hold starts or ends; `Store.ClearAccountCache` is ready for a remove-account flow; fetch logs through the app's logger.
 
-### 🟡 Pin down fresh cache hits and the manual-refresh contract
-**Status**: open
-**Problem**: GitHub answers `max-age=60`, so a repeat request within a minute never reaches GitHub. `Revalidate` handles this correctly, but no test covers it and the client documentation does not say a manual refresh must use it.
-**Fix**: a test with a `max-age=60` server, and the rule in the `Deps` documentation.
+</details>
 
-### 🟡 Minor cache clean-ups from the review
-**Status**: open
-**Notes**: correct the comment on the no-op cache `Delete` (fresh entries do answer without a 304); strip `X-From-Cache` and `X-Revalidated` before storing, so `Revalidated()` stops reporting stale truths; emit rate-limit events only when a hold starts or ends instead of on every response; add `Proxy-Authorization` and `Job-Token` to the headers dropped from `Vary` and drop `Set-Cookie` before storing; delete an account's cache rows when the account is removed; accept or fix that the 30-day prune can drop entries that are only ever revalidated.
+### 🟡 Native desktop shell
+**Status**: in progress
+**Reason**: built and committed; review, fixes and your manual check of the tray, close-to-tray and right-click menus are still open.
+
+<details>
+<summary>Scope and deviations</summary>
+
+**Scope**: frameless Mica window with a drawn title bar (snap layouts work), single instance, tray with close-to-tray, taskbar badge API, native dashboard context menu, shadcn Sidebar with dashboards only, profile menu with accounts, theme toggle and Settings, translucent menus, Ctrl+K palette, shortcuts, settings page with Appearance, Accounts and Data, tokens-only theming.
+
+**Deviations**: the runtime theme switch uses Wails' `pkg/w32.SetTheme` on Windows; "New dashboard" is a small name-and-mode dialog until the full sheet; the dashboard page is interim; the sidebar open state lives in shadcn's cookie and window size is not remembered; minimum width is 480 pixels; no macOS menu bar; `GREENLIGHT_WEBVIEW_DEBUG_PORT` enables WebView2 debugging for agents.
+
+</details>
 
 ### ✅ ~~Core service: modes, filters, ignore globs, totals, sorting and time estimate~~
 **Status**: done
@@ -329,3 +333,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-08: name chosen (Greenlight); GitLab viewed state inferred from the last reviewed version; dashboards, filters, ignore globs per repo, re-review badge, CI and approvals, and time estimate agreed; streaks dropped; the native GitHub stacks API confirmed in the live schema.
 - 2026-12-08: dashboard modes "Reviewing" and "My PRs" added, with merge readiness and its tooltip, waiting since last reviewer activity, and author replies as action items; ignore defaults seeded into the config; cache and rate-limit strategy agreed; local Git repository initialized without commits.
 - 2026-12-09: cache and sync layer committed after review; its fixes recorded as tasks; build paused at 20% weekly usage.
+- 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
