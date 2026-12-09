@@ -4,7 +4,7 @@
 
 **State**: the backend layers (providers, storage, core service, cache and sync with its review fixes) and the native desktop shell are committed on `main`; tests, the TypeScript check and `wails3 build` pass. The build is paused because weekly usage passed the 45% limit you set.
 
-**Next**: review and fix the native desktop shell; then the GitHub and GitLab clients, the dashboard sheet and repo picker, and the dashboard views.
+**Next**: merge the GitHub client once it is done, review it, then build the GitLab client, the dashboard sheet and repo picker, and the dashboard views.
 
 **Needs you**: a quick manual check of the tray menu, close-to-tray and the dashboard right-click menu, which the builder could not test without leaving popups on your screen.
 
@@ -278,16 +278,16 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 Native desktop shell
-**Status**: in progress
-**Reason**: built and committed; review, fixes and your manual check of the tray, close-to-tray and right-click menus are still open.
+### 🔴 Native desktop shell
+**Status**: needs your check
+**Reason**: built, reviewed and fixed on `main`; what remains is your manual check of the tray menu, close-to-tray, the dashboard right-click menu, reopening a maximised window, and whether a second launch brings the window to the front or only flashes the taskbar.
 
 <details>
 <summary>Scope and deviations</summary>
 
 **Scope**: frameless Mica window with a drawn title bar (snap layouts work), single instance, tray with close-to-tray, taskbar badge API, native dashboard context menu, shadcn Sidebar with dashboards only, profile menu with accounts, theme toggle and Settings, translucent menus, Ctrl+K palette, shortcuts, settings page with Appearance, Accounts and Data, tokens-only theming.
 
-**Deviations**: the runtime theme switch uses Wails' `pkg/w32.SetTheme` on Windows; "New dashboard" is a small name-and-mode dialog until the full sheet; the dashboard page is interim; the sidebar open state lives in shadcn's cookie and window size is not remembered; minimum width is 480 pixels; no macOS menu bar; `GREENLIGHT_WEBVIEW_DEBUG_PORT` enables WebView2 debugging for agents.
+**Deviations**: the window is always created with an explicit light or dark theme (System resolves to the current Windows setting) and Greenlight follows Windows theme changes itself, because Wails' own listener would fight the stored choice; the runtime theme switch uses Wails' `pkg/w32.SetTheme` on Windows; "New dashboard" is a small name-and-mode dialog until the full sheet; the dashboard page is interim; the sidebar open state lives in shadcn's cookie and window size is not remembered; minimum width is 480 pixels; no macOS menu bar; `GREENLIGHT_WEBVIEW_DEBUG_PORT` enables WebView2 debugging for agents in dev builds only (release builds use the `production` tag and ignore it).
 
 </details>
 
@@ -333,4 +333,5 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-08: name chosen (Greenlight); GitLab viewed state inferred from the last reviewed version; dashboards, filters, ignore globs per repo, re-review badge, CI and approvals, and time estimate agreed; streaks dropped; the native GitHub stacks API confirmed in the live schema.
 - 2026-12-08: dashboard modes "Reviewing" and "My PRs" added, with merge readiness and its tooltip, waiting since last reviewer activity, and author replies as action items; ignore defaults seeded into the config; cache and rate-limit strategy agreed; local Git repository initialized without commits.
 - 2026-12-09: cache and sync layer committed after review; its fixes recorded as tasks; build paused at 20% weekly usage.
+- 2026-12-09: shell reviewed and fixed (window restore, theme sync, debug port, keyboard access, tests).
 - 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
