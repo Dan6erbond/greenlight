@@ -9,8 +9,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
@@ -38,11 +36,10 @@ import {
   nativeContextMenu,
   type Platform,
   providersQuery,
-  store,
 } from "@/lib/api";
 import { setNewDashboardOpen, setPaletteOpen } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
-import { themes, useSetTheme } from "./theme";
+import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
 
 /**
@@ -181,7 +178,6 @@ function ProfileMenu() {
     p.enabled ? p.servers.flatMap((s) => s.accounts.map((a) => ({ ...a, providerName: p.name }))) : [],
   );
   const primary = accounts.find((a) => a.active) ?? accounts[0];
-  const { theme, setTheme } = useSetTheme();
   const formatHotkey = useFormatForDisplay();
 
   return (
@@ -235,16 +231,7 @@ function ProfileMenu() {
         )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">Theme</DropdownMenuLabel>
-        {/* Menu radio items, so the arrow keys reach the theme like the
-            other entries. */}
-        <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as store.Theme)}>
-          {themes.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <Icon aria-hidden />
-              {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        <ThemeMenuToggle />
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/settings">

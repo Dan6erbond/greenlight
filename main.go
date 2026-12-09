@@ -42,7 +42,6 @@ func main() {
 			// Closing the window hides it to the tray; the app ends through
 			// the tray's Quit.
 			DisableQuitOnLastWindowClosed: true,
-			AdditionalBrowserArgs:         webviewDebugArgs(),
 		},
 	})
 	shell.install(app)
