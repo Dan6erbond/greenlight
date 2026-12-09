@@ -77,8 +77,11 @@ type TrackerOptions struct {
 	// that says neither Retry-After nor when the budget resets. Zero means
 	// one minute, which GitHub's documentation asks for.
 	DefaultBackoff time.Duration
-	// OnChange, when set, is called with a host's status after every
-	// response from it, outside the tracker's lock.
+	// OnChange, when set, is called with a host's status, outside the
+	// tracker's lock, when a hold starts or is extended and on the first
+	// response after the host's latest hold has ended (so the budgets shown
+	// are fresh again). It is not called for every response: the budgets
+	// between those moments are available from Status.
 	OnChange func(RateLimitStatus)
 }
 
@@ -92,8 +95,13 @@ type TrackerOptions struct {
 //   - while the remaining budget is low (at most a fiftieth of the limit, and
 //     at least one request), until it resets.
 //
-// Backoffs are per host and account, because the forges' limits are per
-// token. It understands GitHub's X-RateLimit-* headers (with
+// Holds are per host and account, because the forges' limits are per token.
+// A low budget holds back only the requests that draw on it: when the forge
+// names the budget's resource (GitHub's X-RateLimit-Resource), the hold
+// applies to the account's requests for the same resource, which the
+// tracker derives from the request path (see Resource). A budget without a
+// resource (GitLab's) and every refusal (a 429, a secondary-limit 403, a
+// Retry-After) hold the whole account. It understands GitHub's X-RateLimit-* headers (with
 // X-RateLimit-Reset in Unix seconds) and GitLab's RateLimit-* headers
 // (RateLimit-Reset in Unix seconds, or in seconds from now as the IETF draft
 // has it). It is safe for concurrent use.
@@ -105,8 +113,42 @@ type Tracker struct {
 
 type hostLimits struct {
 	budgets map[string]Budget // by account + "\x00" + resource
-	holds   map[string]hold
-	last    hold // the latest backoff of any account, for the status
+	holds   map[string]hold   // by holdKey
+	last    hold              // the latest backoff of any account, for the status
+	// endReported is true once OnChange was called after last ended.
+	endReported bool
+}
+
+// holdKey keys a hold: the account alone for an account-wide hold, the
+// account and the resource for a hold on one resource.
+func holdKey(account, resource string) string {
+	if resource == "" {
+		return account
+	}
+	return account + "\x00" + resource
+}
+
+// The resources Resource derives from a request path. They match GitHub's
+// X-RateLimit-Resource names.
+const (
+	ResourceCore    = "core"
+	ResourceGraphQL = "graphql"
+	ResourceSearch  = "search"
+)
+
+// Resource names the rate-limit budget a request to path draws on: graphql
+// for a GraphQL endpoint (/graphql, /api/graphql), search for a search API
+// path (/search/..., /api/v3/search/... on GitHub Enterprise Server) and
+// core for everything else.
+func Resource(path string) string {
+	p := strings.ToLower(strings.TrimSuffix(path, "/"))
+	switch {
+	case strings.HasSuffix(p, "/graphql"):
+		return ResourceGraphQL
+	case strings.HasPrefix(p, "/search/") || strings.HasPrefix(p, "/api/v3/search/"):
+		return ResourceSearch
+	}
+	return ResourceCore
 }
 
 type hold struct {
@@ -137,13 +179,17 @@ func (t *Tracker) host(name string) *hostLimits {
 	return h
 }
 
-// Wait blocks while the account is held back on host. It returns a
-// *RateLimitError at once when the backoff lasts longer than MaxWait, and
-// ctx's error when ctx ends first.
-func (t *Tracker) Wait(ctx context.Context, host, account string) error {
+// Wait blocks while the account is held back on host, as a whole or for
+// resource (see Resource). It returns a *RateLimitError at once when the
+// backoff lasts longer than MaxWait, and ctx's error when ctx ends first.
+func (t *Tracker) Wait(ctx context.Context, host, account, resource string) error {
 	host = strings.ToLower(host)
 	t.mu.Lock()
-	b := t.host(host).holds[account]
+	hl := t.host(host)
+	b := hl.holds[holdKey(account, "")]
+	if r := hl.holds[holdKey(account, resource)]; resource != "" && r.until.After(b.until) {
+		b = r
+	}
 	t.mu.Unlock()
 	d := b.until.Sub(t.opts.Clock.Now())
 	if d <= 0 {
@@ -160,11 +206,13 @@ func (t *Tracker) Wait(ctx context.Context, host, account string) error {
 	}
 }
 
-// Observe records a response's rate-limit headers. body is the start of the
-// response body when the status is 403, where GitHub explains a secondary
-// rate limit; it may be nil. It reports whether the response was a
-// rate-limit refusal that is worth retrying once the backoff is over.
-func (t *Tracker) Observe(host, account string, status int, h http.Header, body []byte) (rateLimited bool) {
+// Observe records a response's rate-limit headers. resource is the
+// request's resource (see Resource): a low budget the forge names a resource
+// for holds only that resource. body is the start of the response body when
+// the status is 403, where GitHub explains a secondary rate limit; it may be
+// nil. It reports whether the response was a rate-limit refusal that is
+// worth retrying once the backoff is over.
+func (t *Tracker) Observe(host, account, resource string, status int, h http.Header, body []byte) (rateLimited bool) {
 	host = strings.ToLower(host)
 	now := t.opts.Clock.Now()
 	budget, hasBudget := parseBudget(h, now)
@@ -172,6 +220,7 @@ func (t *Tracker) Observe(host, account string, status int, h http.Header, body 
 
 	var until time.Time
 	var reason string
+	key := holdKey(account, "")
 	switch {
 	case status == http.StatusTooManyRequests ||
 		(status == http.StatusForbidden && (hasRetryAfter || (hasBudget && budget.Remaining == 0) ||
@@ -191,6 +240,10 @@ func (t *Tracker) Observe(host, account string, status int, h http.Header, body 
 	case hasBudget && budget.Limit > 0 && budget.ResetAt != nil &&
 		budget.Remaining <= max(1, budget.Limit/50) && budget.ResetAt.After(now):
 		until, reason = *budget.ResetAt, "the API budget is nearly used up"
+		if budget.Resource != "" {
+			key = holdKey(account, resource)
+			reason = "the " + resource + " API budget is nearly used up"
+		}
 	}
 
 	t.mu.Lock()
@@ -200,14 +253,22 @@ func (t *Tracker) Observe(host, account string, status int, h http.Header, body 
 		budget.UpdatedAt = now
 		hl.budgets[account+"\x00"+budget.Resource] = budget
 	}
-	if until.After(now) && until.After(hl.holds[account].until) {
-		hl.holds[account] = hold{until: until, reason: reason}
+	changed := false
+	if until.After(now) && until.After(hl.holds[key].until) {
+		hl.holds[key] = hold{until: until, reason: reason}
 		if until.After(hl.last.until) {
-			hl.last = hl.holds[account]
+			hl.last = hl.holds[key]
+			hl.endReported = false
 		}
+		changed = true
+	} else if !hl.last.until.IsZero() && !hl.last.until.After(now) && !hl.endReported {
+		hl.endReported = true
+		changed = true
 	}
-	changed := hasBudget || until.After(now)
-	st := hl.status(host)
+	var st RateLimitStatus
+	if changed {
+		st = hl.status(host)
+	}
 	t.mu.Unlock()
 
 	if changed && t.opts.OnChange != nil {
@@ -302,7 +363,8 @@ type rateLimitTransport struct {
 func (t *rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	host := req.URL.Hostname()
 	account := req.Header.Get(AccountHeader)
-	if err := t.tracker.Wait(req.Context(), host, account); err != nil {
+	resource := Resource(req.URL.Path)
+	if err := t.tracker.Wait(req.Context(), host, account, resource); err != nil {
 		return nil, err
 	}
 	resp, err := t.next.RoundTrip(req)
@@ -321,7 +383,7 @@ func (t *rateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error
 			io.Closer
 		}{io.MultiReader(bytes.NewReader(peek), resp.Body), resp.Body}
 	}
-	if t.tracker.Observe(host, account, resp.StatusCode, resp.Header, peek) {
+	if t.tracker.Observe(host, account, resource, resp.StatusCode, resp.Header, peek) {
 		resp.Header.Set(rateLimitedHeader, "1")
 	}
 	return resp, nil

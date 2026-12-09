@@ -366,6 +366,33 @@ func (s *Store) SaveGitAttributes(ctx context.Context, repo domain.RepoRef, ga G
 	return nil
 }
 
+// ClearAccountCache drops everything cached for one account, in one
+// transaction, for when the account is removed: its stored HTTP responses
+// and its pull request snapshots and sync times. httpCacheKeySuffix is how
+// the HTTP transport ends the cache keys of the account's requests
+// (fetch.CacheKeySuffix); the store does not build HTTP cache keys itself.
+// The repos' .gitattributes do not depend on the account and are kept.
+func (s *Store) ClearAccountCache(ctx context.Context, acc domain.Account, httpCacheKeySuffix string) error {
+	kind := normalizeKind(string(acc.Provider))
+	host, login := strings.TrimSpace(acc.Host), strings.TrimSpace(acc.Login)
+	if kind == "" || host == "" || login == "" || httpCacheKeySuffix == "" {
+		return fmt.Errorf("clearing the cache of an account needs its provider, host, login and HTTP cache key suffix, got %q", acc.Key())
+	}
+	err := s.tx(ctx, func(q *db.Queries) error {
+		if _, err := q.DeleteHTTPCacheWithKeySuffix(ctx, httpCacheKeySuffix); err != nil {
+			return err
+		}
+		return errors.Join(
+			q.DeleteAccountPullRequestSnapshots(ctx, db.DeleteAccountPullRequestSnapshotsParams{ProviderKind: kind, ServerHost: host, AccountLogin: login}),
+			q.DeleteAccountRepoSyncs(ctx, db.DeleteAccountRepoSyncsParams{ProviderKind: kind, ServerHost: host, AccountLogin: login}),
+		)
+	})
+	if err != nil {
+		return fmt.Errorf("clearing the cache of %s: %w", acc.Key(), err)
+	}
+	return nil
+}
+
 // ClearCache empties every cache table in one transaction and leaves the
 // settings untouched.
 func (s *Store) ClearCache(ctx context.Context) error {

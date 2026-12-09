@@ -12,11 +12,24 @@
 //     cache never writes a token into the database;
 //  3. retries transient failures (network errors, 502, 503, 504 and rate
 //     limit responses) with exponential backoff (github.com/cenkalti/backoff/v5);
-//  4. tracks the rate-limit headers per host and account, and holds requests
-//     back while the budget is low or the forge asked to back off (Tracker);
+//  4. tracks the rate-limit headers per host, account and resource, and
+//     holds requests back while the budget is low or the forge asked to back
+//     off (Tracker);
 //  5. schedules the requests per host: at most two in flight, served in
 //     arrival order, plus a token-bucket rate limit (golang.org/x/time/rate);
+//     each response body is read into memory before the slot is freed;
 //  6. removes Greenlight's own account header and sends the request.
+//
+// The client follows redirects, but drops every credential header
+// (Authorization, PRIVATE-TOKEN, JOB-TOKEN and the like) when a redirect
+// leaves the original host.
+//
+// # Fresh responses and manual refreshes
+//
+// A stored response the forge marked fresh (GitHub sends max-age=60) answers
+// a repeat request on its own, without reaching the forge. A refresh the
+// user asked for must therefore mark its requests with Revalidate, which
+// still sends the stored ETag, so an unchanged resource costs only a 304.
 //
 // # The account of a request
 //
@@ -28,8 +41,10 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jonboulle/clockwork"
@@ -48,6 +63,12 @@ const AccountHeader = "X-Greenlight-Account"
 // every request.
 func SetAccount(req *http.Request, acc domain.Account) {
 	req.Header.Set(AccountHeader, acc.Key())
+}
+
+// CacheKeySuffix is how the HTTP cache keys of acc's requests end, for
+// Store.ClearAccountCache when the account is removed.
+func CacheKeySuffix(acc domain.Account) string {
+	return "|" + AccountHeader + ":" + acc.Key()
 }
 
 // Revalidate asks the cache to check a stored response with the forge even
@@ -167,9 +188,28 @@ func NewClient(o Options) *Client {
 		}
 	}
 	return &Client{
-		HTTP:    &http.Client{Transport: rt, Timeout: o.Timeout},
+		HTTP:    &http.Client{Transport: rt, Timeout: o.Timeout, CheckRedirect: dropCredentialsOnRedirect},
 		Tracker: o.Tracker,
 	}
+}
+
+// dropCredentialsOnRedirect is the shared client's CheckRedirect. Go's
+// client already drops Authorization, Www-Authenticate and Cookie when a
+// redirect leaves the original host, but it copies every other header, so
+// GitLab's PRIVATE-TOKEN would reach the object storage a file download
+// redirects to. This drops every credential header (credentialHeaders)
+// whenever the redirect target's host differs from the original request's,
+// and otherwise keeps Go's default limit of 10 redirects.
+func dropCredentialsOnRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+		for name := range credentialHeaders {
+			req.Header.Del(name)
+		}
+	}
+	return nil
 }
 
 // stripAccount removes AccountHeader before the request is sent.

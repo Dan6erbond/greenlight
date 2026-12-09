@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/fetch"
@@ -37,12 +40,52 @@ func newBackend(registry *provider.Registry, openMainWindow func(store.Theme)) *
 	b.settings.providers = registry
 	cache := storeCache{s: b.settings}
 	tracker := fetch.NewTracker(fetch.TrackerOptions{Clock: b.clock, OnChange: emitRateLimit})
-	b.fetch = fetch.NewClient(fetch.Options{Cache: cache, Clock: b.clock, Tracker: tracker})
+	b.fetch = fetch.NewClient(fetch.Options{Cache: cache, Clock: b.clock, Tracker: tracker, Logger: appLogger()})
 	registry.SetDeps(provider.Deps{HTTP: b.fetch.HTTP, Cache: cache, Clock: b.clock})
 	b.accounts = NewAccountService(registry)
 	b.sync = NewSyncService(tracker)
 	b.events = NewSyncEvents(b.clock.Now)
 	return b
+}
+
+// appLogger returns a logger that writes to the Wails app's logger
+// (app.Logger). The backend is wired before the app exists, so the handler
+// looks the app up when it logs and falls back to slog.Default until then.
+func appLogger() *slog.Logger { return slog.New(appLogHandler{}) }
+
+// appLogHandler forwards to the app's logger handler; with records the
+// WithAttrs and WithGroup calls made on it, to replay them on that handler.
+type appLogHandler struct {
+	with []func(slog.Handler) slog.Handler
+}
+
+func (h appLogHandler) target() slog.Handler {
+	var out slog.Handler
+	if app := application.Get(); app != nil && app.Logger != nil {
+		out = app.Logger.Handler()
+	} else {
+		out = slog.Default().Handler()
+	}
+	for _, f := range h.with {
+		out = f(out)
+	}
+	return out
+}
+
+func (h appLogHandler) Enabled(ctx context.Context, l slog.Level) bool {
+	return h.target().Enabled(ctx, l)
+}
+
+func (h appLogHandler) Handle(ctx context.Context, r slog.Record) error {
+	return h.target().Handle(ctx, r)
+}
+
+func (h appLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return appLogHandler{with: append(slices.Clip(h.with), func(t slog.Handler) slog.Handler { return t.WithAttrs(attrs) })}
+}
+
+func (h appLogHandler) WithGroup(name string) slog.Handler {
+	return appLogHandler{with: append(slices.Clip(h.with), func(t slog.Handler) slog.Handler { return t.WithGroup(name) })}
 }
 
 // defaultBackend uses the built-in providers.

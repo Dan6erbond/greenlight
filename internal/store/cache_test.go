@@ -209,3 +209,61 @@ func TestClearCacheLeavesSettingsUntouched(t *testing.T) {
 		t.Fatalf("ClearCache changed the settings:\nbefore %+v\nafter  %+v", before, after)
 	}
 }
+
+func TestClearAccountCacheDropsOnlyThatAccount(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	at := time.UnixMilli(1_700_000_000_000)
+	alice := domain.Account{Provider: "github", Host: "github.com", Login: "Alice"}
+	aliceRepo := domain.RepoRef{Provider: "github", Host: "github.com", Account: "alice", FullPath: "o/r"}
+	bobRepo := domain.RepoRef{Provider: "github", Host: "github.com", Account: "bob", FullPath: "o/r"}
+	// The keys as the fetch package builds them (fetch.CacheKeySuffix). A
+	// login with an underscore checks that the suffix is not a LIKE pattern.
+	keys := map[string]string{
+		"alice": "https://api.github.com/x|X-Greenlight-Account:github:github.com/alice",
+		"bob":   "https://api.github.com/x|X-Greenlight-Account:github:github.com/bob",
+		"al_ce": "https://api.github.com/x|X-Greenlight-Account:github:github.com/alxce",
+	}
+	for _, k := range keys {
+		e := HTTPCacheEntry{Key: k, Status: 200, Response: []byte("HTTP/1.1 200 OK\r\n\r\nbody"), FetchedAt: at}
+		if err := s.SaveHTTPCacheEntry(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, repo := range []domain.RepoRef{aliceRepo, bobRepo} {
+		if err := s.SaveCachedPullRequests(ctx, repo, []domain.PullRequest{{Number: 1}}, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkRepoSynced(ctx, repo, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.ClearAccountCache(ctx, alice, "|X-Greenlight-Account:github:github.com/al_ce"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.HTTPCacheEntry(ctx, keys["al_ce"]); !ok {
+		t.Fatal("an underscore in the suffix matched another account's key")
+	}
+	if err := s.ClearAccountCache(ctx, alice, "|X-Greenlight-Account:github:github.com/alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.HTTPCacheEntry(ctx, keys["alice"]); ok {
+		t.Fatal("alice's HTTP cache entry survived")
+	}
+	if _, ok, _ := s.HTTPCacheEntry(ctx, keys["bob"]); !ok {
+		t.Fatal("bob's HTTP cache entry was dropped")
+	}
+	if prs, _ := s.CachedPullRequests(ctx, aliceRepo); len(prs) != 0 {
+		t.Fatalf("alice's snapshots survived: %d", len(prs))
+	}
+	if _, ok, _ := s.RepoSyncedAt(ctx, aliceRepo); ok {
+		t.Fatal("alice's sync time survived")
+	}
+	if prs, _ := s.CachedPullRequests(ctx, bobRepo); len(prs) != 1 {
+		t.Fatalf("bob's snapshots = %d, want 1", len(prs))
+	}
+	if _, ok, _ := s.RepoSyncedAt(ctx, bobRepo); !ok {
+		t.Fatal("bob's sync time was dropped")
+	}
+}

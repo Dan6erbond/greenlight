@@ -7,11 +7,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httputil"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"github.com/sandrolain/httpcache"
 
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
@@ -52,16 +54,41 @@ func (c *sqliteCache) Get(key string) ([]byte, bool) {
 	return e.Response, true
 }
 
+// Set stores a response. The caching library stores again every response
+// it serves from the cache (fresh or confirmed with a 304) once the caller
+// has read its body to the end, so FetchedAt, which Store.PruneHTTPCache
+// goes by, is also the last time the entry was used.
 func (c *sqliteCache) Set(key string, response []byte) {
-	e := store.HTTPCacheEntry{Key: key, Response: response, FetchedAt: c.clock.Now()}
-	if resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(response)), nil); err == nil {
-		resp.Body.Close()
-		e.Status = resp.StatusCode
-		e.ETag = resp.Header.Get("ETag")
-		e.LastModified = resp.Header.Get("Last-Modified")
-	} else {
+	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(response)), nil)
+	if err != nil {
 		c.logger.Warn("storing in the HTTP cache: the response does not parse", "error", err)
 		return
+	}
+	if hasUnstoredHeader(resp.Header) {
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			c.logger.Warn("storing in the HTTP cache: the response does not parse", "error", err)
+			return
+		}
+		for _, name := range unstoredHeaders {
+			resp.Header.Del(name)
+		}
+		resp.Body = io.NopCloser(bytes.NewReader(body))
+		if response, err = httputil.DumpResponse(resp, true); err != nil {
+			c.logger.Warn("storing in the HTTP cache: the response does not serialise", "error", err)
+			return
+		}
+	} else {
+		resp.Body.Close()
+	}
+	e := store.HTTPCacheEntry{
+		Key:          key,
+		Response:     response,
+		FetchedAt:    c.clock.Now(),
+		Status:       resp.StatusCode,
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
 	defer cancel()
@@ -70,13 +97,35 @@ func (c *sqliteCache) Set(key string, response []byte) {
 	}
 }
 
+// unstoredHeaders are removed from a response before it is stored: the
+// library's markers, which it adds to a response served from the cache and
+// would otherwise store along with it (so the next fresh hit would claim a
+// revalidation that never happened), and cookies, which are credentials.
+var unstoredHeaders = []string{
+	httpcache.XFromCache, httpcache.XRevalidated, httpcache.XStale, httpcache.XFreshness, "Set-Cookie",
+}
+
+func hasUnstoredHeader(h http.Header) bool {
+	for _, name := range unstoredHeaders {
+		if _, ok := h[name]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Delete is deliberately a no-op. The library deletes an entry whenever a
 // revalidation fails (a cancelled request, a rate-limit refusal, a 5xx),
 // which would throw away the ETag exactly when the budget is short and turn
-// the next refresh into a full, counted fetch. Keeping a stale entry is safe:
-// it only ever answers after the forge confirmed it with a 304 for the same
-// validator, and a new 200 replaces it. Entries never revalidated again are
-// removed by Store.PruneHTTPCache.
+// the next refresh into a full, counted fetch. Keeping the entry is safe: a
+// stored response answers on its own only while its max-age says it is
+// fresh (GitHub's max-age=60, for example), and once stale only after the
+// forge confirmed it with a 304 for the same validator; a new 200 replaces
+// it. The one case it keeps an outdated entry is a new answer that is not
+// stored (larger than the cache's limit) to a request sent with Revalidate
+// while the old entry was still fresh: plain requests then get the old
+// entry until its max-age ends, which is at most a minute on the forges.
+// Entries nobody uses any more are removed by Store.PruneHTTPCache.
 func (c *sqliteCache) Delete(string) {}
 
 // bufferTransport reads the body of every response to a cacheable request
@@ -128,13 +177,16 @@ func (b *bufferTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// credentialHeaders are request headers that carry secrets. The caching
-// library keeps the request's value of every header the response's Vary
-// names in the stored response (as X-Varied-<name>), which for GitHub's
-// "Vary: Authorization" would write the token into the database. They are
-// therefore dropped from Vary; the cache key already holds the account.
+// credentialHeaders are request headers that carry secrets, in canonical
+// form. The caching library keeps the request's value of every header the
+// response's Vary names in the stored response (as X-Varied-<name>), which
+// for GitHub's "Vary: Authorization" would write the token into the
+// database. They are therefore dropped from Vary; the cache key already
+// holds the account. The shared client also drops them from a request
+// redirected to another host (dropCredentialsOnRedirect).
 var credentialHeaders = map[string]bool{
-	"Authorization": true, "Cookie": true, "Private-Token": true, "X-Github-Otp": true,
+	"Authorization": true, "Proxy-Authorization": true, "Cookie": true,
+	"Private-Token": true, "Job-Token": true, "Deploy-Token": true, "X-Github-Otp": true,
 }
 
 func dropCredentialVary(h http.Header) {

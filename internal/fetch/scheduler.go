@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"strings"
@@ -22,14 +23,23 @@ type SchedulerOptions struct {
 	Burst int
 	// Clock times the rate limit; nil means the real clock.
 	Clock clockwork.Clock
+	// MaxBuffered is the largest response body the scheduler reads into
+	// memory before returning, so the request's slot is free when
+	// RoundTrip returns; zero means the HTTP cache's limit per response
+	// (store.MaxHTTPCacheResponseBytes).
+	MaxBuffered int64
 }
 
 // Scheduler is an http.RoundTripper that lets at most PerHost requests to
 // one host be in flight at once and paces them with a token bucket per
 // host. Waiting requests are served in arrival order: the slots are a
 // golang.org/x/sync/semaphore.Weighted, which queues its waiters first in,
-// first out. A request holds its slot until its response body is read to
-// the end or closed, so a slow download counts as in flight. Every account
+// first out. The scheduler reads each response body into memory (up to
+// MaxBuffered) before it returns, so a request's slot is free as soon as
+// RoundTrip returns, however long the caller keeps the body open: a
+// pagination loop that defers every Close cannot take all of a host's slots
+// and stall itself. Only a larger body is streamed, and its request keeps
+// the slot until that body is read to the end or closed. Every account
 // on a host shares the host's slots, because the forges' secondary limits
 // punish bursts from one machine.
 type Scheduler struct {
@@ -57,6 +67,9 @@ func NewScheduler(next http.RoundTripper, o SchedulerOptions) *Scheduler {
 	}
 	if o.Clock == nil {
 		o.Clock = clockwork.NewRealClock()
+	}
+	if o.MaxBuffered <= 0 {
+		o.MaxBuffered = maxStoredResponse
 	}
 	return &Scheduler{next: next, opts: o, hosts: map[string]*hostQueue{}}
 }
@@ -106,7 +119,24 @@ func (s *Scheduler) RoundTrip(req *http.Request) (*http.Response, error) {
 		release()
 		return resp, nil
 	}
-	resp.Body = &releasingBody{ReadCloser: resp.Body, release: release}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, s.opts.MaxBuffered+1))
+	if err != nil {
+		resp.Body.Close()
+		release()
+		return nil, err
+	}
+	if int64(len(data)) > s.opts.MaxBuffered {
+		// Too large to hold in memory: stream the rest and keep the slot
+		// until the body is read or closed.
+		resp.Body = &releasingBody{ReadCloser: struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(data), resp.Body), resp.Body}, release: release}
+		return resp, nil
+	}
+	resp.Body.Close()
+	release()
+	resp.Body = io.NopCloser(bytes.NewReader(data))
 	return resp, nil
 }
 
