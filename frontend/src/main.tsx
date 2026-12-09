@@ -3,12 +3,16 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installWindowFocusListener, queryClient } from "@/lib/query";
-import { followSystemTheme } from "@/lib/theme";
+import { onPlatformKnown, platform } from "@/lib/api";
+import { applyPlatform, applyTheme } from "@/lib/theme";
 import { installSyncStatusListener } from "@/stores/sync-status";
 import { router } from "./router";
 import "./index.css";
 
-followSystemTheme();
+// Follow the system until the stored theme has loaded (useStoredTheme).
+applyTheme("system");
+applyPlatform(platform());
+onPlatformKnown(() => applyPlatform(platform()));
 installWindowFocusListener();
 installSyncStatusListener();
 

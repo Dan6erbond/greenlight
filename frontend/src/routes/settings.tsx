@@ -1,17 +1,148 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { Download, Eraser, Upload } from "lucide-react";
+import { toast } from "sonner";
+import { AccountsSection } from "@/components/settings/accounts-section";
+import { ThemeToggle } from "@/components/shell/theme";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  clearCacheMutation,
+  errorMessage,
+  exportSettingsMutation,
+  importSettingsMutation,
+  storageInfoQuery,
+} from "@/lib/api";
 
 export const Route = createFileRoute("/settings")({
-  component: AppSettings,
+  component: SettingsPage,
 });
 
-/** Placeholder for the app settings; the real form comes in a later batch. */
-function AppSettings() {
+/**
+ * The settings: the theme, the accounts Greenlight found, and where the
+ * settings live with their backup and the cache. Ignore globs, reading pace
+ * and the refresh interval join them with the dashboards batch.
+ */
+function SettingsPage() {
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-      <p className="text-sm text-muted-foreground">
-        App settings (ignore globs, reading pace and refresh interval) come in a later step.
-      </p>
+    <div className="mx-auto flex max-w-3xl flex-col gap-4 sm:gap-6">
+      <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Settings</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+          <CardDescription>System follows the light or dark setting of your operating system.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThemeToggle />
+        </CardContent>
+      </Card>
+      <AccountsSection />
+      <DataCard />
+    </div>
+  );
+}
+
+function DataCard() {
+  const storage = useQuery(storageInfoQuery);
+  const exportSettings = useMutation(exportSettingsMutation);
+  const importSettings = useMutation(importSettingsMutation);
+  const clearCache = useMutation(clearCacheMutation);
+
+  return (
+    <Card className="@container">
+      <CardHeader>
+        <CardTitle>Data</CardTitle>
+        <CardDescription>
+          Dashboards, repo settings and the cache of pull requests live in one database on this computer.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-medium">Database</span>
+          {storage.isPending ? (
+            <Skeleton className="h-5 w-2/3" />
+          ) : storage.isError ? (
+            <span role="alert" className="text-sm text-danger">
+              {errorMessage(storage.error)}
+            </span>
+          ) : (
+            <code className="text-sm break-all text-muted-foreground">{storage.data.databasePath}</code>
+          )}
+        </div>
+        <Separator />
+        <SettingRow
+          title="Back up the settings"
+          description="Writes dashboards, repo settings and app settings to a YAML file, or replaces them all with one."
+        >
+          <Button
+            variant="outline"
+            className="h-10"
+            disabled={exportSettings.isPending}
+            onClick={() =>
+              exportSettings.mutate(undefined, {
+                onSuccess: (r) => {
+                  if (!r.cancelled) toast.success("Settings exported", { description: r.path });
+                },
+                onError: (e) => toast.error("The settings could not be exported", { description: errorMessage(e) }),
+              })
+            }
+          >
+            <Download aria-hidden />
+            Export
+          </Button>
+          <Button
+            variant="outline"
+            className="h-10"
+            disabled={importSettings.isPending}
+            onClick={() =>
+              importSettings.mutate(undefined, {
+                onSuccess: (r) => {
+                  if (!r.cancelled) toast.success("Settings imported", { description: r.path });
+                },
+                onError: (e) => toast.error("The settings could not be imported", { description: errorMessage(e) }),
+              })
+            }
+          >
+            <Upload aria-hidden />
+            Import
+          </Button>
+        </SettingRow>
+        <Separator />
+        <SettingRow
+          title="Clear the cache"
+          description="Removes the stored responses and pull requests. The settings stay; the next refresh fetches everything again."
+        >
+          <Button
+            variant="outline"
+            className="h-10"
+            disabled={clearCache.isPending}
+            onClick={() =>
+              clearCache.mutate(undefined, {
+                onSuccess: () => toast.success("Cache cleared"),
+                onError: (e) => toast.error("The cache could not be cleared", { description: errorMessage(e) }),
+              })
+            }
+          >
+            <Eraser aria-hidden />
+            Clear cache
+          </Button>
+        </SettingRow>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A setting with its explanation; the actions move below it in narrow cards. */
+function SettingRow({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between @md:gap-6">
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm font-medium">{title}</span>
+        <span className="text-sm text-muted-foreground">{description}</span>
+      </div>
+      <div className="flex shrink-0 gap-2">{children}</div>
     </div>
   );
 }

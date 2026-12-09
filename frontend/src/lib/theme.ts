@@ -1,11 +1,32 @@
 /**
- * Light and dark mode follow the operating system. shadcn/ui's dark styles
- * hang off a `dark` class on <html>, so mirror the media query onto it.
+ * shadcn/ui's dark styles hang off a `dark` class on <html>. The stored theme
+ * decides it: "light" and "dark" force it, "system" (the default) mirrors the
+ * operating system's setting and follows it while the app runs.
  */
-export function followSystemTheme(): () => void {
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const apply = () => document.documentElement.classList.toggle("dark", media.matches);
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+/** "system", "light" or "dark", the values of the stored theme (store.Theme). */
+let current = "system";
+
+function apply() {
+  const dark = current === "dark" || (current === "system" && media.matches);
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
+
+media.addEventListener("change", apply);
+
+/** Applies a theme to the page; call it whenever the stored theme changes. */
+export function applyTheme(theme: string): void {
+  current = theme;
   apply();
-  media.addEventListener("change", apply);
-  return () => media.removeEventListener("change", apply);
+}
+
+/**
+ * Marks the page for the platform: on Windows and macOS the window has a
+ * translucent backdrop (Mica, vibrancy), so index.css lets it show through
+ * the sidebar and keeps the content on a layer above it.
+ */
+export function applyPlatform(platform: string): void {
+  document.documentElement.dataset.platform = platform;
+  document.documentElement.classList.toggle("translucent", platform === "windows" || platform === "mac");
 }

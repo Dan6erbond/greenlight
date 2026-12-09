@@ -1,8 +1,20 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { Events } from "@wailsio/runtime";
-import { GreenlightRateLimit, GreenlightSyncStatus } from "../../bindings/events";
-import { AccountService, SettingsService, SyncService, SyncState } from "../../bindings/github.com/Dan6erbond/greenlight";
-import type { FileResult, StorageInfo, SyncStatusEvent } from "../../bindings/github.com/Dan6erbond/greenlight";
+import { Events, System, Window } from "@wailsio/runtime";
+import type { CSSProperties } from "react";
+import { GreenlightDashboardMenu, GreenlightRateLimit, GreenlightSyncStatus } from "../../bindings/events";
+import {
+  AccountService,
+  SettingsService,
+  ShellService,
+  SyncService,
+  SyncState,
+} from "../../bindings/github.com/Dan6erbond/greenlight";
+import type {
+  DashboardMenuEvent,
+  FileResult,
+  StorageInfo,
+  SyncStatusEvent,
+} from "../../bindings/github.com/Dan6erbond/greenlight";
 import * as domain from "../../bindings/github.com/Dan6erbond/greenlight/internal/domain";
 import type * as fetch from "../../bindings/github.com/Dan6erbond/greenlight/internal/fetch";
 import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal/store";
@@ -376,6 +388,87 @@ export function onRateLimit(callback: (status: RateLimitStatus) => void): () => 
 /** The latest rate-limit status of every host Go has talked to, by host. */
 export async function fetchRateLimits(): Promise<RateLimitStatus[]> {
   return ((await SyncService.RateLimits()) ?? []).map(rateLimitStatus);
+}
+
+/**
+ * The desktop shell: the platform, the window's caption buttons, the taskbar
+ * badge and the native context menus.
+ */
+
+/**
+ * The platform the app runs on. "browser" means the frontend runs without the
+ * Go side, for example in a plain browser against the Vite dev server.
+ */
+export type Platform = "windows" | "mac" | "linux" | "browser";
+
+export function platform(): Platform {
+  if (System.IsWindows()) return "windows";
+  if (System.IsMac()) return "mac";
+  if (System.IsLinux()) return "linux";
+  return "browser";
+}
+
+/**
+ * Go injects the platform once the page has loaded, after the app's modules
+ * ran, and announces it with Wails' "wails:runtime-config-ready" event. This
+ * calls back then; it returns the function that unsubscribes.
+ */
+export function onPlatformKnown(callback: () => void): () => void {
+  window.addEventListener("wails:runtime-config-ready", callback);
+  return () => window.removeEventListener("wails:runtime-config-ready", callback);
+}
+
+export const windowControls = {
+  minimise: (): Promise<void> => Window.Minimise(),
+  toggleMaximise: (): Promise<void> => Window.ToggleMaximise(),
+  /** Closing hides the window to the tray; the tray menu quits the app. */
+  close: (): Promise<void> => Window.Close(),
+  isMaximised: (): Promise<boolean> => Window.IsMaximised(),
+};
+
+/**
+ * Calls back with the window's maximised state whenever it changes (also
+ * through snapping, double-clicking the title bar or a keyboard shortcut).
+ * Returns the function that unsubscribes.
+ */
+export function onMaximisedChange(callback: (maximised: boolean) => void): () => void {
+  const types = Events.Types.Common;
+  const update = () => {
+    Window.IsMaximised()
+      .then(callback)
+      .catch(() => {});
+  };
+  const offs = [types.WindowMaximise, types.WindowUnMaximise, types.WindowRestore, types.WindowDidResize].map((t) =>
+    Events.On(t, update),
+  );
+  update();
+  return () => {
+    for (const off of offs) off();
+  };
+}
+
+/** Shows a count on the taskbar button (Windows) or dock icon (macOS); 0 removes it. */
+export function setBadgeCount(count: number): Promise<void> {
+  return ShellService.SetBadgeCount(count);
+}
+
+/** The native context menus Go registers (see shell_service.go). */
+export type NativeMenu = "dashboard";
+
+/**
+ * The style that attaches a native context menu to an element: Wails reads
+ * the --custom-contextmenu CSS properties on right click and hands `data` to
+ * the menu's handlers in Go.
+ */
+export function nativeContextMenu(menu: NativeMenu, data: string | number): CSSProperties {
+  return { "--custom-contextmenu": menu, "--custom-contextmenu-data": String(data) } as CSSProperties;
+}
+
+/** An entry picked in a dashboard's native context menu: "open" or "delete". */
+export type { DashboardMenuEvent };
+
+export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): () => void {
+  return Events.On(GreenlightDashboardMenu, (event) => callback(event.data));
 }
 
 /**

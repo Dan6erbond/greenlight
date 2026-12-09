@@ -69,6 +69,9 @@ type SettingsService struct {
 	// concurrent switches from applying their reads out of order.
 	providers providerSwitches
 	switchMu  sync.Mutex
+	// onThemeChange, when set, is called with the theme after every
+	// successful SaveAppSettings, so the open window's own theme follows.
+	onThemeChange func(store.Theme)
 }
 
 // NewSettingsService creates the bound settings service. The database is
@@ -191,15 +194,18 @@ func (s *SettingsService) GetAppSettings(ctx context.Context) (store.AppSettings
 // SaveAppSettings validates and stores the app settings and returns them as
 // stored. An empty theme is stored as "system".
 //
-// Wails v3.1.0 has no call to change a window's theme once it exists, so a
-// new theme reaches the native window frame (title bar, menus) at the next
-// start. Styling the page itself is up to the frontend.
+// The stored theme is also applied to the open window, which on Windows
+// switches the Mica tint and the native menus. Styling the page itself is up
+// to the frontend.
 func (s *SettingsService) SaveAppSettings(ctx context.Context, in store.AppSettings) (store.AppSettings, error) {
 	var out store.AppSettings
 	err := s.withStore(func(st *store.Store) (err error) {
 		out, err = st.SaveAppSettings(ctx, in)
 		return err
 	})
+	if err == nil && s.onThemeChange != nil {
+		s.onThemeChange(out.Theme)
+	}
 	return out, err
 }
 

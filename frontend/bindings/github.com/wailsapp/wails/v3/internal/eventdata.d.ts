@@ -15,6 +15,7 @@ import type * as fetch$0 from "../../../../Dan6erbond/greenlight/internal/fetch/
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "greenlight:dashboard-menu": main$0.DashboardMenuEvent;
             "greenlight:rate-limit": fetch$0.RateLimitStatus;
             "greenlight:sync-status": main$0.SyncStatusEvent;
         }

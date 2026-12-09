@@ -157,9 +157,9 @@ export function RestoreDefaultIgnoreGlobs(): $CancellablePromise<$models.Restore
  * SaveAppSettings validates and stores the app settings and returns them as
  * stored. An empty theme is stored as "system".
  * 
- * Wails v3.1.0 has no call to change a window's theme once it exists, so a
- * new theme reaches the native window frame (title bar, menus) at the next
- * start. Styling the page itself is up to the frontend.
+ * The stored theme is also applied to the open window, which on Windows
+ * switches the Mica tint and the native menus. Styling the page itself is up
+ * to the frontend.
  */
 export function SaveAppSettings($in: store$0.AppSettings): $CancellablePromise<store$0.AppSettings> {
     return $Call.ByID(1886202517, $in);

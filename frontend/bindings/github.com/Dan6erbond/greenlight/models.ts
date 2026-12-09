@@ -6,6 +6,19 @@
 import * as store$0 from "./internal/store/models.js";
 
 /**
+ * DashboardMenuEvent is sent when the user picks an entry of a dashboard's
+ * native context menu.
+ */
+export interface DashboardMenuEvent {
+    "dashboardId": number;
+
+    /**
+     * Action is "open" or "delete".
+     */
+    "action": string;
+}
+
+/**
  * FileResult is the outcome of an export or import through a file dialog.
  */
 export interface FileResult {

@@ -3,10 +3,12 @@
 
 import * as AccountService from "./accountservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as ShellService from "./shellservice.js";
 import * as SyncService from "./syncservice.js";
 export {
     AccountService,
     SettingsService,
+    ShellService,
     SyncService
 };
 
@@ -15,6 +17,7 @@ export {
 } from "./models.js";
 
 export type {
+    DashboardMenuEvent,
     FileResult,
     ImportResult,
     RestoreResult,

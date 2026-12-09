@@ -1,0 +1,115 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useSelector } from "@tanstack/react-store";
+import { PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command";
+import { useSidebar } from "@/components/ui/sidebar";
+import { dashboardsQuery } from "@/lib/api";
+import { setNewDashboardOpen, setPaletteOpen, shellStore } from "@/stores/shell";
+import { modeInfo } from "./dashboard-mode";
+import { themes, useSetTheme } from "./theme";
+
+/**
+ * The command palette (Ctrl+K): search and open the dashboards, reach the
+ * settings (which hold the accounts), and run the shell's actions. Each entry shows its
+ * own shortcut where it has one.
+ */
+export function CommandPalette() {
+  const open = useSelector(shellStore, (s) => s.paletteOpen);
+  const dashboards = useQuery(dashboardsQuery);
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const { toggleSidebar } = useSidebar();
+  const { theme, setTheme } = useSetTheme();
+
+  /** Closes the palette, then runs the command. */
+  const run = (command: () => void) => () => {
+    setPaletteOpen(false);
+    command();
+  };
+
+  return (
+    <CommandDialog open={open} onOpenChange={setPaletteOpen} title="Commands" description="Search dashboards and commands">
+      <Command>
+        <CommandInput placeholder="Search dashboards and commands" />
+        <CommandList>
+          <CommandEmpty>Nothing matches.</CommandEmpty>
+          {dashboards.data && dashboards.data.length > 0 ? (
+            <CommandGroup heading="Dashboards">
+              {dashboards.data.map((d, i) => {
+                const mode = modeInfo(d.mode);
+                return (
+                  <CommandItem
+                    key={d.id}
+                    value={`dashboard ${d.id} ${d.name}`}
+                    keywords={[d.name, mode.label]}
+                    onSelect={run(() =>
+                      navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(d.id) } }),
+                    )}
+                  >
+                    <mode.icon aria-label={mode.label} />
+                    <span className="truncate">{d.name}</span>
+                    {i < 9 ? <CommandShortcut>Ctrl+{i + 1}</CommandShortcut> : null}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          ) : null}
+          <CommandGroup heading="Go to">
+            <CommandItem
+              keywords={["accounts", "providers", "servers", "theme", "export", "import", "cache"]}
+              onSelect={run(() => navigate({ to: "/settings" }))}
+            >
+              <Settings aria-hidden />
+              Settings
+              <CommandShortcut>Ctrl+,</CommandShortcut>
+            </CommandItem>
+          </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Actions">
+            <CommandItem onSelect={run(() => setNewDashboardOpen(true))}>
+              <Plus aria-hidden />
+              New dashboard
+            </CommandItem>
+            <CommandItem onSelect={run(() => void client.refetchQueries({ type: "active" }))}>
+              <RefreshCw aria-hidden />
+              Refresh
+              <CommandShortcut>Ctrl+R</CommandShortcut>
+            </CommandItem>
+            <CommandItem onSelect={run(toggleSidebar)}>
+              <PanelLeft aria-hidden />
+              Toggle sidebar
+              <CommandShortcut>Ctrl+B</CommandShortcut>
+            </CommandItem>
+          </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Theme">
+            {themes.map(({ value, label, icon: Icon }) => (
+              <CommandItem
+                key={value}
+                value={`theme ${label}`}
+                keywords={["theme", "appearance", label]}
+                data-checked={theme === value}
+                onSelect={run(() => setTheme(value))}
+              >
+                <Icon aria-hidden />
+                {label} theme
+                {theme === value ? <CommandShortcut>Current</CommandShortcut> : null}
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </CommandDialog>
+  );
+}
