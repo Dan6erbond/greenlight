@@ -2,9 +2,9 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass.
+**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, repo pages in the sidebar, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass.
 
-**Next**: repo pages in the sidebar, then the split view, then file categories, then the end-to-end check.
+**Next**: the split view (several dashboards or repos open at once), then file categories, then the end-to-end check.
 
 **Needs you**: nothing blocks. You confirmed on 2026-12-10 that the right-click "Edit" and "Duplicate" entries and mouse dragging work; a second launch only marks the window active in the taskbar instead of bringing it forward, which you accept for now.
 
@@ -379,11 +379,22 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 **Scope**: named file categories, each with globs and a color, set at three levels: app-wide in Settings, per dashboard in the dashboard sheet, and per repo next to the ignore globs (dashboard level added at your request, 2026-12-10). The levels add up: a dashboard or repo can add globs to an existing category or add its own category. A file matched by two categories counts in the most specific level's category (repo, then dashboard, then app), and within one level in the first listed. The shipped default is a "Tests" category in yellow matching `spec/**`, `**/*.spec.ts` and the usual test patterns. A file in a category stays visible and counted, unlike an ignored file, but its unreviewed lines show in the category's color in the pull request, stack and dashboard progress bars, with the split in the tooltip ("120 lines left, of which 80 in Tests"). The core reports remaining lines per category; the frontend draws the progress (bar or circle, whichever the views use) in segments. Hovering a category's segment shows a tooltip with the category's name and its remaining lines ("Tests: 80 lines left"), so the color never has to be remembered (your request, 2026-12-10).
 **Decision**: each category has a switch "Count in the estimate" that decides whether its lines count towards the time estimate and the "lines left" headline; it is off by default for Tests, because you don't review test files and the estimate should reflect what you actually read (agreed 2026-12-10). The category's lines stay visible in the progress either way.
 
-### 🟡 Repo pages in the sidebar
-**Status**: open
-**Notes**: your request, 2026-12-10. It changes the earlier rule that the sidebar shows dashboards only. It comes right after the dashboard views, because it reuses their components, which the views batch builds as presentational components with generic inputs for this reason.
-**Scope**: a collapsible "Repositories" group below "Dashboards" in the sidebar, listing every repo pinned in any dashboard plus repos added directly through a "+" that opens the repo search; directly added repos can be removed, pinned ones stay while pinned. A page per repo shows that repo's pull requests and stacks with the dashboard view components and a switch between "Reviewing" and "My PRs"; the backend builds a one-repo view through the same core, so filters, sorting and ignore globs behave the same. A settings button opens the existing repo settings page, where the repo's file categories will also live. Repo and dashboard pages share the cache and one sync per repo, so no extra API cost.
+### ✅ ~~Repo pages in the sidebar~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-10; checked live against an internal GitLab in the browser pane against the server build.
 
+<details>
+<summary>What it does, decisions and deviations</summary>
+
+**Sidebar**: a collapsible "Repositories" group (open state remembered) lists every repo pinned in a dashboard plus repos added directly through "+", sorted by path. Pinned repos show a pin naming their dashboards and can't be removed; directly added ones can, with Undo. Native right-click menus offer Open, Repo settings… and Remove from sidebar. The palette lists "Repo: <path>" and "Add repository".
+
+**Repo page**: `/repos/$repoKey` renders the dashboard view components unchanged, with a "Reviewing" / "My PRs" toggle; mode, filter, sort and drafts live in nuqs search params and are saved per repo in a `repo_views` table (separate from repo settings, which are deleted when they equal the defaults). Directly added repos live in `sidebar_repos`; both tables are in the settings export and import. Repo pages exclude no authors.
+
+**Syncing**: dashboards and repo pages share the cache. A per-repo lock, taken in sorted order, keeps two syncs from fetching the same repo at once; an automatic sync that had to wait reads the repos fetched meanwhile from the cache instead of fetching again (only the REST list is free on GitHub, the volatile GraphQL query costs points), while a manual refresh still fetches. A round locks a whole account batch, so a repo page can wait for a dashboard's batch. Sync problems are kept per repo and account, so they show on both pages. After a sync only the views that list a synced repo are rebuilt.
+
+**Not verified**: the native right-click menus, GitHub repos, light mode, the focus "Viewed" refresh in the running app (Go tests cover it).
+
+</details>
 ### 🟡 Several dashboards open at once: split view
 **Status**: open
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
@@ -408,3 +419,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-10: dashboard service, sheet, repo picker, reordering (DiceUI Sortable) and dashboard and repo settings built, reviewed and fixed; weekly limit suspended, batches pause at 60% of the 5-hour limit.
 - 2026-12-10: dashboard views built for both modes with Duplicate, the Edit split button, container-query sheet layout and taskbar badge; Wails server mode adopted for agent UI checks; GitHub kept out of agent test runs; review stopped early at the end of the week's usage.
 - 2026-12-10: dashboard views reviewed, fixed with your feedback and merged.
+- 2026-12-10: repo pages in the sidebar built, reviewed, fixed and merged.
