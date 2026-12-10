@@ -26,8 +26,12 @@ export type {
     DashboardViewOptions,
     FileResult,
     ImportResult,
+    RepoMenuEvent,
+    RepoPageData,
+    RepoPageSync,
     RepoProblem,
     RepoStatus,
+    RepoViewOptions,
     RestoreResult,
     StorageInfo,
     SyncStatusEvent

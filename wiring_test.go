@@ -115,13 +115,13 @@ func TestSyncEvents(t *testing.T) {
 		}
 		got = append(got, data.(SyncStatusEvent))
 	}}
-	e.Started(3)
-	e.Failed(3, "GitHub could not be reached.")
-	e.Succeeded(3)
+	e.Started(dashboardTarget(3))
+	e.Failed(dashboardTarget(3), "GitHub could not be reached.")
+	e.Succeeded(repoTarget(store.RepoKey{ProviderKind: "gitlab", ServerHost: "Git.Example.com", RepoFullPath: "Group/App"}))
 	want := []SyncStatusEvent{
 		{DashboardID: 3, State: SyncStarted, At: at},
 		{DashboardID: 3, State: SyncFailed, At: at, Message: "GitHub could not be reached."},
-		{DashboardID: 3, State: SyncSucceeded, At: at},
+		{RepoKey: "gitlab:git.example.com/group/app", State: SyncSucceeded, At: at},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("events = %+v", got)

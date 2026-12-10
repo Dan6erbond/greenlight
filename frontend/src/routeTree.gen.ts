@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as DashboardsDashboardIdRouteImport } from './routes/dashboards/$dashboardId'
+import { Route as ReposRepoKeyIndexRouteImport } from './routes/repos/$repoKey/index'
 import { Route as ReposRepoKeySettingsRouteImport } from './routes/repos/$repoKey/settings'
 
 const IndexRoute = IndexRouteImport.update({
@@ -29,6 +30,11 @@ const DashboardsDashboardIdRoute = DashboardsDashboardIdRouteImport.update({
   path: '/dashboards/$dashboardId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReposRepoKeyIndexRoute = ReposRepoKeyIndexRouteImport.update({
+  id: '/repos/$repoKey/',
+  path: '/repos/$repoKey/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReposRepoKeySettingsRoute = ReposRepoKeySettingsRouteImport.update({
   id: '/repos/$repoKey/settings',
   path: '/repos/$repoKey/settings',
@@ -40,12 +46,14 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/repos/$repoKey/settings': typeof ReposRepoKeySettingsRoute
+  '/repos/$repoKey/': typeof ReposRepoKeyIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/repos/$repoKey/settings': typeof ReposRepoKeySettingsRoute
+  '/repos/$repoKey': typeof ReposRepoKeyIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,20 +61,30 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/repos/$repoKey/settings': typeof ReposRepoKeySettingsRoute
+  '/repos/$repoKey/': typeof ReposRepoKeyIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/settings' | '/dashboards/$dashboardId' | '/repos/$repoKey/settings'
+    | '/'
+    | '/settings'
+    | '/dashboards/$dashboardId'
+    | '/repos/$repoKey/settings'
+    | '/repos/$repoKey/'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/settings' | '/dashboards/$dashboardId' | '/repos/$repoKey/settings'
+    | '/'
+    | '/settings'
+    | '/dashboards/$dashboardId'
+    | '/repos/$repoKey/settings'
+    | '/repos/$repoKey'
   id:
     | '__root__'
     | '/'
     | '/settings'
     | '/dashboards/$dashboardId'
     | '/repos/$repoKey/settings'
+    | '/repos/$repoKey/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -74,6 +92,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   DashboardsDashboardIdRoute: typeof DashboardsDashboardIdRoute
   ReposRepoKeySettingsRoute: typeof ReposRepoKeySettingsRoute
+  ReposRepoKeyIndexRoute: typeof ReposRepoKeyIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +118,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardsDashboardIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/repos/$repoKey/': {
+      id: '/repos/$repoKey/'
+      path: '/repos/$repoKey'
+      fullPath: '/repos/$repoKey/'
+      preLoaderRoute: typeof ReposRepoKeyIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/repos/$repoKey/settings': {
       id: '/repos/$repoKey/settings'
       path: '/repos/$repoKey/settings'
@@ -114,6 +140,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   DashboardsDashboardIdRoute: DashboardsDashboardIdRoute,
   ReposRepoKeySettingsRoute: ReposRepoKeySettingsRoute,
+  ReposRepoKeyIndexRoute: ReposRepoKeyIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

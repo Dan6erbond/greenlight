@@ -103,8 +103,25 @@ type RepoSync struct {
 	SyncedAt     int64
 }
 
+type RepoView struct {
+	ProviderKind string
+	ServerHost   string
+	RepoFullPath string
+	Mode         string
+	Filter       string
+	Sort         string
+	ShowDrafts   int64
+}
+
 type Server struct {
 	ID           int64
 	ProviderKind string
 	Host         string
+}
+
+type SidebarRepo struct {
+	ProviderKind string
+	ServerHost   string
+	AccountLogin string
+	RepoFullPath string
 }

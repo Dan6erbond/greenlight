@@ -501,9 +501,9 @@ func TestManualSyncDuringAnAutomaticOneRunsAfterIt(t *testing.T) {
 
 	// While the automatic round runs, two manual calls queue one manual
 	// round, and another automatic call joins the running one.
-	manual1 := svc.joinRound(f.ctx, d.ID, true)
-	manual2 := svc.joinRound(f.ctx, d.ID, true)
-	auto2 := svc.joinRound(f.ctx, d.ID, false)
+	manual1 := svc.joinRound(f.ctx, dashboardTarget(d.ID), true)
+	manual2 := svc.joinRound(f.ctx, dashboardTarget(d.ID), true)
+	auto2 := svc.joinRound(f.ctx, dashboardTarget(d.ID), false)
 	if manual1 != manual2 || !manual1.manual {
 		t.Fatal("the manual calls did not share one queued manual round")
 	}

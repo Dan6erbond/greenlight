@@ -19,6 +19,11 @@ export const GreenlightDashboardMenu = "greenlight:dashboard-menu";
 export const GreenlightRateLimit = "greenlight:rate-limit";
 
 /**
+ * Name of the custom event "greenlight:repo-menu".
+ */
+export const GreenlightRepoMenu = "greenlight:repo-menu";
+
+/**
  * Name of the custom event "greenlight:sync-status".
  */
 export const GreenlightSyncStatus = "greenlight:sync-status";

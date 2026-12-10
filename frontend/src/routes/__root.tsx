@@ -4,6 +4,7 @@ import { AppSidebar } from "@/components/shell/app-sidebar";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { DashboardSheet } from "@/components/dashboards/dashboard-sheet";
 import { DeleteDashboardDialog, useDashboardMenu } from "@/components/shell/dashboard-dialogs";
+import { AddRepoDialog, useRepoMenu } from "@/components/repos/repo-dialogs";
 import { useCloseSidebarSheetOnNavigate, useShellShortcuts } from "@/components/shell/shortcuts";
 import { useStoredTheme } from "@/components/shell/theme";
 import { TitleBar } from "@/components/shell/title-bar";
@@ -60,6 +61,7 @@ function AppShell() {
           <CommandPalette />
           <DashboardSheet />
           <DeleteDashboardDialog />
+          <AddRepoDialog />
         </SidebarProvider>
         <Toaster />
       </TooltipProvider>
@@ -75,6 +77,7 @@ function ShellHooks() {
   useShellShortcuts();
   useCloseSidebarSheetOnNavigate();
   useDashboardMenu();
+  useRepoMenu();
   const dashboards = useQuery(dashboardsQuery);
   useNeedsYouBadge(dashboards.data ?? []);
   return null;

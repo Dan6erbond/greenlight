@@ -22,6 +22,15 @@ import * as store$0 from "./internal/store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AddSidebarRepo adds a repo to the sidebar directly, read through the
+ * given account, and returns its sidebar entry. Adding a repo that is
+ * already there changes its account.
+ */
+export function AddSidebarRepo(repo: store$0.PinnedRepo): $CancellablePromise<store$0.SidebarRepo> {
+    return $Call.ByID(559431873, repo);
+}
+
+/**
  * ClearCache empties every cache table: stored HTTP responses, pull request
  * snapshots, sync times and .gitattributes. Settings are not touched. The
  * next refresh of every dashboard fetches everything again.
@@ -74,6 +83,14 @@ export function GetDashboard(id: number): $CancellablePromise<store$0.Dashboard>
  */
 export function GetRepoSettings(key: store$0.RepoKey): $CancellablePromise<store$0.RepoSettings> {
     return $Call.ByID(1102049721, key);
+}
+
+/**
+ * GetRepoView returns the mode, filter, sort and drafts setting a repo page
+ * opens with.
+ */
+export function GetRepoView(key: store$0.RepoKey): $CancellablePromise<store$0.RepoView> {
+    return $Call.ByID(1101453837, key);
 }
 
 /**
@@ -130,6 +147,22 @@ export function ListServers(): $CancellablePromise<store$0.Server[] | null> {
 }
 
 /**
+ * ListSidebarRepos lists the sidebar's "Repositories" group: every repo a
+ * dashboard pins and every repo added directly, once each, sorted by path.
+ */
+export function ListSidebarRepos(): $CancellablePromise<store$0.SidebarRepo[] | null> {
+    return $Call.ByID(2833662125);
+}
+
+/**
+ * RemoveSidebarRepo takes a directly added repo off the sidebar; a
+ * dashboard that pins it keeps it listed.
+ */
+export function RemoveSidebarRepo(key: store$0.RepoKey): $CancellablePromise<void> {
+    return $Call.ByID(3707005028, key);
+}
+
+/**
  * RenameServer changes a server's host (for a self-hosted forge that moved);
  * every pinned repo and repo setting on it follows. It is refused when the
  * provider kind already has a server with the new host.
@@ -179,6 +212,15 @@ export function SaveDashboardView(id: number, v: store$0.DashboardView): $Cancel
  */
 export function SaveRepoSettings($in: store$0.RepoSettings): $CancellablePromise<store$0.RepoSettings> {
     return $Call.ByID(1023852860, $in);
+}
+
+/**
+ * SaveRepoView stores what a repo page opens with, as the page changes it;
+ * empty values keep the stored ones, and a new mode resets the sort and
+ * drafts setting to that mode's defaults unless they are given too.
+ */
+export function SaveRepoView(key: store$0.RepoKey, $in: store$0.RepoViewInput): $CancellablePromise<store$0.RepoView> {
+    return $Call.ByID(413150028, key, $in);
 }
 
 /**

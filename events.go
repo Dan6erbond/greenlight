@@ -13,8 +13,8 @@ import (
 // and Emit checks the data. The frontend subscribes through
 // frontend/src/lib/api.ts.
 const (
-	// EventSyncStatus carries a SyncStatusEvent whenever a dashboard's sync
-	// starts, succeeds or fails.
+	// EventSyncStatus carries a SyncStatusEvent whenever the sync of a
+	// dashboard or a repo page starts, succeeds or fails.
 	EventSyncStatus = "greenlight:sync-status"
 	// EventRateLimit carries a fetch.RateLimitStatus when Greenlight starts
 	// or extends holding back requests to a host, and on the first response
@@ -28,7 +28,7 @@ func init() {
 	application.RegisterEvent[fetch.RateLimitStatus]("greenlight:rate-limit")
 }
 
-// SyncState is where a dashboard's sync stands.
+// SyncState is where the sync of a dashboard or a repo page stands.
 type SyncState string
 
 const (
@@ -37,10 +37,15 @@ const (
 	SyncFailed    SyncState = "failed"
 )
 
-// SyncStatusEvent reports a change in a dashboard's sync.
+// SyncStatusEvent reports a change in the sync of a dashboard or of a repo
+// page. Exactly one of DashboardID and RepoKey is set.
 type SyncStatusEvent struct {
-	DashboardID int64     `json:"dashboardId"`
-	State       SyncState `json:"state"`
+	// DashboardID is the dashboard that syncs; 0 for a repo page.
+	DashboardID int64 `json:"dashboardId"`
+	// RepoKey is the repo page's repo key (domain.RepoRef.Key); empty for a
+	// dashboard.
+	RepoKey string    `json:"repoKey"`
+	State   SyncState `json:"state"`
 	// At is when the sync started, succeeded or failed.
 	At time.Time `json:"at"`
 	// Message is the plain-language reason when State is "failed"; empty
@@ -56,8 +61,8 @@ func emit(name string, data any) {
 	}
 }
 
-// SyncEvents publishes the sync status of dashboards. The dashboard service
-// calls it around every refresh.
+// SyncEvents publishes the sync status of dashboards and repo pages. The
+// dashboard service calls it around every refresh.
 type SyncEvents struct {
 	// now is the clock; tests replace it.
 	now func() time.Time
@@ -70,20 +75,20 @@ func NewSyncEvents(now func() time.Time) *SyncEvents {
 	return &SyncEvents{now: now, send: emit}
 }
 
-// Started reports that a dashboard's sync began.
-func (e *SyncEvents) Started(dashboardID int64) {
-	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: dashboardID, State: SyncStarted, At: e.now()})
+// Started reports that the target's sync began.
+func (e *SyncEvents) Started(t syncTarget) {
+	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: t.dashboardID, RepoKey: t.repoKey(), State: SyncStarted, At: e.now()})
 }
 
-// Succeeded reports that a dashboard's sync finished without errors.
-func (e *SyncEvents) Succeeded(dashboardID int64) {
-	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: dashboardID, State: SyncSucceeded, At: e.now()})
+// Succeeded reports that the target's sync finished without errors.
+func (e *SyncEvents) Succeeded(t syncTarget) {
+	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: t.dashboardID, RepoKey: t.repoKey(), State: SyncSucceeded, At: e.now()})
 }
 
-// Failed reports that a dashboard's sync failed; message is shown to the
+// Failed reports that the target's sync failed; message is shown to the
 // user as it is, so it must be a plain sentence without tokens.
-func (e *SyncEvents) Failed(dashboardID int64, message string) {
-	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: dashboardID, State: SyncFailed, At: e.now(), Message: message})
+func (e *SyncEvents) Failed(t syncTarget, message string) {
+	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: t.dashboardID, RepoKey: t.repoKey(), State: SyncFailed, At: e.now(), Message: message})
 }
 
 // emitRateLimit forwards the tracker's changes to the frontend.

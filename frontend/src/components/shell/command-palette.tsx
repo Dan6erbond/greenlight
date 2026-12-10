@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { Copy, PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
+import { Copy, FolderGit2, FolderPlus, PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -15,19 +15,21 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { useSidebar } from "@/components/ui/sidebar";
-import { dashboardsQuery, refreshActive } from "@/lib/api";
-import { openDuplicateDashboard, openNewDashboard, setPaletteOpen, shellStore } from "@/stores/shell";
+import { dashboardsQuery, refreshActive, repoParamOf, sidebarReposQuery } from "@/lib/api";
+import { openDuplicateDashboard, openNewDashboard, setAddRepoOpen, setPaletteOpen, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { themes, useSetTheme } from "./theme";
 
 /**
- * The command palette (Ctrl+K): search and open the dashboards, reach the
- * settings (which hold the accounts), and run the shell's actions. Each entry shows its
+ * The command palette (Ctrl+K): search and open the dashboards and the
+ * sidebar's repos ("Repo: <path>"), reach the settings (which hold the
+ * accounts), and run the shell's actions. Each entry shows its
  * own shortcut where it has one.
  */
 export function CommandPalette() {
   const open = useSelector(shellStore, (s) => s.paletteOpen);
   const dashboards = useQuery(dashboardsQuery);
+  const repos = useQuery(sidebarReposQuery);
   const navigate = useNavigate();
   const client = useQueryClient();
   const { toggleSidebar } = useSidebar();
@@ -44,9 +46,14 @@ export function CommandPalette() {
   };
 
   return (
-    <CommandDialog open={open} onOpenChange={setPaletteOpen} title="Commands" description="Search dashboards and commands">
+    <CommandDialog
+      open={open}
+      onOpenChange={setPaletteOpen}
+      title="Commands"
+      description="Search dashboards, repos and commands"
+    >
       <Command>
-        <CommandInput placeholder="Search dashboards and commands" />
+        <CommandInput placeholder="Search dashboards, repos and commands" />
         <CommandList>
           <CommandEmpty>Nothing matches.</CommandEmpty>
           {dashboards.data && dashboards.data.length > 0 ? (
@@ -70,6 +77,24 @@ export function CommandPalette() {
               })}
             </CommandGroup>
           ) : null}
+          {repos.data && repos.data.length > 0 ? (
+            <CommandGroup heading="Repositories">
+              {repos.data.map((r) => {
+                const param = repoParamOf(r.repo);
+                return (
+                  <CommandItem
+                    key={param}
+                    value={`repo ${param}`}
+                    keywords={["repo", r.repo.repoFullPath, r.repo.serverHost]}
+                    onSelect={run(() => navigate({ to: "/repos/$repoKey", params: { repoKey: param } }))}
+                  >
+                    <FolderGit2 aria-hidden />
+                    <span className="truncate">Repo: {r.repo.repoFullPath}</span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          ) : null}
           <CommandGroup heading="Go to">
             <CommandItem
               keywords={["accounts", "providers", "servers", "theme", "export", "import", "cache"]}
@@ -85,6 +110,10 @@ export function CommandPalette() {
             <CommandItem onSelect={run(() => openNewDashboard())}>
               <Plus aria-hidden />
               New dashboard
+            </CommandItem>
+            <CommandItem keywords={["repo", "repository", "sidebar"]} onSelect={run(() => setAddRepoOpen(true))}>
+              <FolderPlus aria-hidden />
+              Add repository
             </CommandItem>
             {current ? (
               <CommandItem

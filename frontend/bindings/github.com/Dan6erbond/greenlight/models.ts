@@ -117,6 +117,55 @@ export interface ImportResult {
 }
 
 /**
+ * RepoMenuEvent is sent when the user picks an entry of a repo's native
+ * context menu.
+ */
+export interface RepoMenuEvent {
+    /**
+     * Repo is the repo's page parameter as the frontend set it,
+     * "kind:host/path".
+     */
+    "repo": string;
+
+    /**
+     * Action is "open", "settings" or "remove".
+     */
+    "action": string;
+}
+
+/**
+ * RepoPageData is a repo page's view: the one repo's pull requests and
+ * stacks, built through the same core as a dashboard's.
+ */
+export interface RepoPageData {
+    /**
+     * Repo is the repo with the account the page reads it through.
+     */
+    "repo": domain$0.RepoRef;
+    "view": core$0.DashboardView;
+
+    /**
+     * Repos holds the repo's state, as the one entry of a dashboard's list,
+     * so the dashboard components show it as they are.
+     */
+    "repos": RepoStatus[] | null;
+
+    /**
+     * SyncedAt is the repo's last successful sync; nil when it never synced.
+     */
+    "syncedAt": string | null;
+}
+
+/**
+ * RepoPageSync is the outcome of a repo page's sync: the repo's state. The
+ * view itself is read with RepoFromCache.
+ */
+export interface RepoPageSync {
+    "repos": RepoStatus[] | null;
+    "syncedAt": string | null;
+}
+
+/**
  * RepoProblem is why a pinned repo's last sync failed.
  */
 export interface RepoProblem {
@@ -195,6 +244,23 @@ export interface RepoStatus {
 }
 
 /**
+ * RepoViewOptions override a repo page's stored choices for one view, for
+ * example from the page's mode switch, filter and sort. Empty values take
+ * the stored choices; a mode other than the stored one takes that mode's
+ * default sort and drafts setting unless they are given too.
+ */
+export interface RepoViewOptions {
+    "mode": domain$0.DashboardMode;
+    "filter": domain$0.Filter;
+    "sort": domain$0.Sort;
+
+    /**
+     * ShowDrafts overrides the stored drafts setting when not nil.
+     */
+    "showDrafts": boolean | null;
+}
+
+/**
  * RestoreResult is the app settings after restoring the shipped ignore globs.
  */
 export interface RestoreResult {
@@ -217,7 +283,7 @@ export interface StorageInfo {
 }
 
 /**
- * SyncState is where a dashboard's sync stands.
+ * SyncState is where the sync of a dashboard or a repo page stands.
  */
 export enum SyncState {
     /**
@@ -231,10 +297,20 @@ export enum SyncState {
 };
 
 /**
- * SyncStatusEvent reports a change in a dashboard's sync.
+ * SyncStatusEvent reports a change in the sync of a dashboard or of a repo
+ * page. Exactly one of DashboardID and RepoKey is set.
  */
 export interface SyncStatusEvent {
+    /**
+     * DashboardID is the dashboard that syncs; 0 for a repo page.
+     */
     "dashboardId": number;
+
+    /**
+     * RepoKey is the repo page's repo key (domain.RepoRef.Key); empty for a
+     * dashboard.
+     */
+    "repoKey": string;
     "state": SyncState;
 
     /**

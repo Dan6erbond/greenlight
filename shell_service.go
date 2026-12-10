@@ -36,8 +36,39 @@ const dashboardMenu = "dashboard"
 // events.go because only the shell sends it.
 const EventDashboardMenu = "greenlight:dashboard-menu"
 
+// repoMenu and removableRepoMenu are the native context menus of a repo in
+// the sidebar: the second, for a repo added directly that no dashboard
+// pins, adds "Remove from sidebar". The frontend puts the repo's page
+// parameter ("kind:host/path") in --custom-contextmenu-data.
+const (
+	repoMenu          = "repo"
+	removableRepoMenu = "repo-removable"
+)
+
+// EventRepoMenu carries a RepoMenuEvent when the user picks an entry of a
+// repo's native context menu.
+const EventRepoMenu = "greenlight:repo-menu"
+
 func init() {
 	application.RegisterEvent[DashboardMenuEvent]("greenlight:dashboard-menu")
+	application.RegisterEvent[RepoMenuEvent]("greenlight:repo-menu")
+}
+
+// The actions of the repo context menus, sent in a RepoMenuEvent.
+const (
+	RepoMenuOpen     = "open"
+	RepoMenuSettings = "settings"
+	RepoMenuRemove   = "remove"
+)
+
+// RepoMenuEvent is sent when the user picks an entry of a repo's native
+// context menu.
+type RepoMenuEvent struct {
+	// Repo is the repo's page parameter as the frontend set it,
+	// "kind:host/path".
+	Repo string `json:"repo"`
+	// Action is "open", "settings" or "remove".
+	Action string `json:"action"`
 }
 
 // The actions of the dashboard context menu, sent to the frontend in a
@@ -170,6 +201,38 @@ func (s *ShellService) install(app *application.App) {
 	dashboard.AddSeparator()
 	dashboard.Add("Delete dashboard…").OnClick(dashboardAction(DashboardMenuDelete))
 	app.ContextMenu.Add(dashboardMenu, dashboard)
+
+	// A repo that a dashboard pins stays in the sidebar while it is pinned,
+	// so only a repo added directly (and pinned nowhere) gets "Remove".
+	for name, removable := range map[string]bool{repoMenu: false, removableRepoMenu: true} {
+		repo := app.ContextMenu.New()
+		repo.Add("Open").OnClick(repoAction(RepoMenuOpen))
+		repo.Add("Repo settings…").OnClick(repoAction(RepoMenuSettings))
+		if removable {
+			repo.AddSeparator()
+			repo.Add("Remove from sidebar").OnClick(repoAction(RepoMenuRemove))
+		}
+		app.ContextMenu.Add(name, repo)
+	}
+}
+
+// repoAction forwards a repo context menu click to the frontend, which
+// owns navigation and the sidebar's repos.
+func repoAction(action string) func(*application.Context) {
+	return func(ctx *application.Context) {
+		key := repoMenuKey(ctx.ContextMenuData())
+		if key == "" {
+			application.Get().Logger.Warn("repo context menu without a repo", "data", ctx.ContextMenuData())
+			return
+		}
+		emit(EventRepoMenu, RepoMenuEvent{Repo: key, Action: action})
+	}
+}
+
+// repoMenuKey reads the repo the frontend put in --custom-contextmenu-data,
+// dropping surrounding spaces and quotes as dashboardMenuID does.
+func repoMenuKey(data string) string {
+	return strings.Trim(strings.TrimSpace(data), `"'`)
 }
 
 // dashboardAction forwards a context menu click to the frontend, which owns

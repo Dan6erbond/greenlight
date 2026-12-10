@@ -10,6 +10,12 @@
  * setting and excluded authors, and each repo's ignore globs and "Required
  * approvals". SyncDashboard and RefreshViewed bring the cache up to date
  * through the providers' clients. It also searches repos for the repo picker.
+ * 
+ * A repo page is a view of one repo through the same core, built and synced
+ * by RepoFromCache, SyncRepo and RefreshRepoViewed with the page's stored
+ * choices (store.RepoView) in place of a dashboard's. Dashboards and repo
+ * pages share the snapshot cache, and a repo is never synced by two rounds
+ * at once, whichever dashboards or repo pages they belong to.
  * @module
  */
 
@@ -20,6 +26,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as domain$0 from "./internal/domain/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "./internal/store/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -35,6 +44,14 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
 }
 
 /**
+ * RefreshRepoViewed is RefreshViewed for a repo page whose stored mode is
+ * "Reviewing"; the view is then read with RepoFromCache.
+ */
+export function RefreshRepoViewed(key: store$0.RepoKey): $CancellablePromise<void> {
+    return $Call.ByID(4130695384, key);
+}
+
+/**
  * RefreshViewed fetches the files' "Viewed" states of a "Reviewing"
  * dashboard's cached pull requests, which change detection cannot see, so
  * ticks made in the browser show up when the user comes back to Greenlight.
@@ -44,6 +61,16 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
  */
 export function RefreshViewed(id: number): $CancellablePromise<void> {
     return $Call.ByID(4113960852, id);
+}
+
+/**
+ * RepoFromCache returns a repo page's view from the snapshot cache at once,
+ * without asking any forge. The repo must be in the sidebar (pinned by a
+ * dashboard or added directly), which says the account that reads it. The
+ * view takes the page's stored choices, overridden by opts.
+ */
+export function RepoFromCache(key: store$0.RepoKey, opts: $models.RepoViewOptions): $CancellablePromise<$models.RepoPageData> {
+    return $Call.ByID(332094829, key, opts);
 }
 
 /**
@@ -67,7 +94,9 @@ export function SearchRepos(account: domain$0.Account, query: string): $Cancella
  * it, unless it is manual and the running round is not: then one manual
  * round runs after it, which every manual call in the meantime joins. The
  * sync status events bracket the rounds as a whole: one start, and one end
- * after the last round.
+ * after the last round. A repo that another dashboard or a repo page is
+ * syncing at the moment is waited for, and then read from the cache when
+ * that sync fetched it, or fetched again when this round is manual.
  * 
  * A repo that fails (not found, a rejected token, a rate-limit hold, an
  * account that is gone) does not fail the dashboard: its cached pull
@@ -76,4 +105,15 @@ export function SearchRepos(account: domain$0.Account, query: string): $Cancella
  */
 export function SyncDashboard(id: number, manual: boolean): $CancellablePromise<$models.DashboardSync> {
     return $Call.ByID(2771568698, id, manual);
+}
+
+/**
+ * SyncRepo syncs a repo page's repo, as SyncDashboard syncs a dashboard: in
+ * rounds that never overlap, and never at the same time as a dashboard's
+ * or another page's sync of the same repo. A manual sync in "Reviewing"
+ * mode (the page's stored mode) also refetches the "Viewed" states. The
+ * view is then read with RepoFromCache.
+ */
+export function SyncRepo(key: store$0.RepoKey, manual: boolean): $CancellablePromise<$models.RepoPageSync> {
+    return $Call.ByID(1127296750, key, manual);
 }

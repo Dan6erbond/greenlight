@@ -1,7 +1,7 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { Browser, Events, System, Window } from "@wailsio/runtime";
 import type { CSSProperties } from "react";
-import { GreenlightDashboardMenu, GreenlightRateLimit, GreenlightSyncStatus } from "../../bindings/events";
+import { GreenlightDashboardMenu, GreenlightRateLimit, GreenlightRepoMenu, GreenlightSyncStatus } from "../../bindings/events";
 import {
   AccountService,
   DashboardService,
@@ -17,7 +17,11 @@ import type {
   DashboardMenuEvent,
   DashboardViewOptions,
   FileResult,
+  RepoMenuEvent,
+  RepoPageData as RepoPageDataModel,
+  RepoPageSync as RepoPageSyncModel,
   RepoProblem,
+  RepoViewOptions as RepoViewOptionsModel,
   StorageInfo,
   SyncStatusEvent,
 } from "../../bindings/github.com/Dan6erbond/greenlight";
@@ -124,12 +128,26 @@ export function parseRepoKey(key: string): RepoKey | null {
 /** requiredApprovals: null means automatic (follow the forge), a number overrides it. */
 export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
 export type StoredServer = store.Server;
-export type SettingsSnapshot = Omit<store.Snapshot, "settings" | "providers" | "servers" | "dashboards" | "repos"> & {
+/**
+ * One entry of the sidebar's "Repositories" group: a repo that dashboards
+ * pin (`dashboards`, in sidebar order), that was added directly (`direct`),
+ * or both. `repo` carries the account its page reads it through. Only a
+ * direct repo that no dashboard pins can be removed.
+ */
+export type SidebarRepo = Omit<store.SidebarRepo, "dashboards"> & { dashboards: store.DashboardRef[] };
+/** What a repo page opens with: its mode, filter, sort and drafts setting. */
+export type RepoPageChoices = store.RepoView;
+export type SettingsSnapshot = Omit<
+  store.Snapshot,
+  "settings" | "providers" | "servers" | "dashboards" | "repos" | "sidebarRepos" | "repoViews"
+> & {
   settings: AppSettings;
   providers: ProviderSetting[];
   servers: StoredServer[];
   dashboards: Dashboard[];
   repos: RepoSettings[];
+  sidebarRepos: PinnedRepo[];
+  repoViews: RepoPageChoices[];
 };
 export type RestoreResult = { settings: AppSettings; added: number };
 export type ImportResult = FileResult & { settings: SettingsSnapshot };
@@ -186,7 +204,13 @@ function snapshot(s: store.Snapshot): SettingsSnapshot {
     servers: s.servers ?? [],
     dashboards: (s.dashboards ?? []).map(dashboard),
     repos: (s.repos ?? []).map(repoSettings),
+    sidebarRepos: s.sidebarRepos ?? [],
+    repoViews: s.repoViews ?? [],
   };
+}
+
+function sidebarRepo(r: store.SidebarRepo): SidebarRepo {
+  return { ...r, dashboards: r.dashboards ?? [] };
 }
 
 /**
@@ -229,6 +253,8 @@ export const settingsKeys = {
   repos: ["settings", "repos"] as const,
   repo: (key: RepoKey) =>
     ["settings", "repos", key.providerKind.toLowerCase(), key.serverHost.toLowerCase(), key.repoFullPath.toLowerCase()] as const,
+  sidebarRepos: ["settings", "sidebar-repos"] as const,
+  repoPageChoices: (key: RepoKey) => ["settings", "repo-pages", repoKeyOf(key)] as const,
   providers: ["settings", "providers"] as const,
 };
 
@@ -268,6 +294,62 @@ export const repoSettingsQuery = (key: RepoKey) =>
       repoSettings(await SettingsService.GetRepoSettings(key).cancelOn(signal)),
   });
 
+/**
+ * The sidebar's "Repositories" group: every repo a dashboard pins and every
+ * repo added directly, once each, sorted by path. The dashboard mutations
+ * invalidate it, since pinning changes it.
+ */
+export const sidebarReposQuery = queryOptions({
+  queryKey: settingsKeys.sidebarRepos,
+  queryFn: async ({ signal }): Promise<SidebarRepo[]> =>
+    ((await SettingsService.ListSidebarRepos().cancelOn(signal)) ?? []).map(sidebarRepo),
+});
+
+/** Adds a repo to the sidebar directly, read through the account that found it. */
+export const addSidebarRepoMutation = mutationOptions({
+  mutationKey: ["settings", "sidebar-repos", "add"],
+  mutationFn: async (repo: PinnedRepo): Promise<SidebarRepo> => sidebarRepo(await SettingsService.AddSidebarRepo(repo)),
+  onSuccess: (_r, _vars, _result, { client }) => invalidate(client, settingsKeys.sidebarRepos),
+});
+
+/**
+ * Takes a directly added repo off the sidebar. A page that shows the repo
+ * must navigate away first (useRepoMenu does), or its queries refetch a repo
+ * that is no longer in the sidebar.
+ */
+export const removeSidebarRepoMutation = mutationOptions({
+  mutationKey: ["settings", "sidebar-repos", "remove"],
+  mutationFn: (key: RepoKey): Promise<void> => SettingsService.RemoveSidebarRepo(key),
+  onSuccess: (_r, key, _result, { client }) => {
+    client.removeQueries({ queryKey: repoDataKeys.repo(key) });
+    return invalidate(client, settingsKeys.sidebarRepos);
+  },
+});
+
+/** What a repo page opens with: "Reviewing" and its defaults until the page saves a choice. */
+export const repoPageChoicesQuery = (key: RepoKey) =>
+  queryOptions({
+    queryKey: settingsKeys.repoPageChoices(key),
+    queryFn: ({ signal }): Promise<RepoPageChoices> => SettingsService.GetRepoView(key).cancelOn(signal),
+  });
+
+/**
+ * Saves what a repo page opens with, as the page changes it; empty values
+ * keep the stored ones, and a new mode takes that mode's default sort and
+ * drafts setting unless they are given too. Every view of the page is
+ * rebuilt: those with an override in their key still take the stored
+ * choices the override leaves out.
+ */
+export const saveRepoPageChoicesMutation = mutationOptions({
+  mutationKey: ["settings", "repo-pages", "save"],
+  mutationFn: ({ key, choices }: { key: RepoKey; choices: RepoViewOptions }): Promise<RepoPageChoices> =>
+    SettingsService.SaveRepoView(key, repoViewOptions(choices)),
+  onSuccess: (saved, { key }, _result, { client }) => {
+    client.setQueryData(settingsKeys.repoPageChoices(key), saved);
+    return client.invalidateQueries({ queryKey: repoDataKeys.repo(key), predicate: isViewQuery });
+  },
+});
+
 /** The provider kinds with a stored row; a kind without one is enabled. */
 export const providerSettingsQuery = queryOptions({
   queryKey: settingsKeys.providers,
@@ -290,7 +372,7 @@ export const saveAppSettingsMutation = mutationOptions({
   onSuccess: (saved, _vars, _result, { client }) => {
     client.setQueryData(settingsKeys.app, saved);
     // The ignore globs and the reading pace feed every dashboard view.
-    return client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
+    return invalidateViews(client);
   },
 });
 
@@ -302,7 +384,7 @@ export const restoreDefaultIgnoreGlobsMutation = mutationOptions({
   },
   onSuccess: (res, _vars, _result, { client }) => {
     client.setQueryData(settingsKeys.app, res.settings);
-    return client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
+    return invalidateViews(client);
   },
 });
 
@@ -310,7 +392,7 @@ export const createDashboardMutation = mutationOptions({
   mutationKey: ["settings", "dashboards", "create"],
   mutationFn: async (input: DashboardInput): Promise<Dashboard> =>
     dashboard(await SettingsService.CreateDashboard(input)),
-  onSuccess: (_d, _vars, _result, { client }) => invalidate(client, settingsKeys.dashboards),
+  onSuccess: (_d, _vars, _result, { client }) => invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos),
 });
 
 export const updateDashboardMutation = mutationOptions({
@@ -321,7 +403,7 @@ export const updateDashboardMutation = mutationOptions({
     client.setQueryData(settingsKeys.dashboard(d.id), d);
     // Its pinned repos or mode may have changed: rebuild its views from the
     // cache and sync it.
-    return invalidate(client, settingsKeys.dashboards, dashboardDataKeys.dashboard(d.id));
+    return invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos, dashboardDataKeys.dashboard(d.id));
   },
 });
 
@@ -364,7 +446,7 @@ export const deleteDashboardMutation = mutationOptions({
   onSuccess: (_d, id, _result, { client }) => {
     client.removeQueries({ queryKey: settingsKeys.dashboard(id) });
     client.removeQueries({ queryKey: dashboardDataKeys.dashboard(id) });
-    return invalidate(client, settingsKeys.dashboards);
+    return invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos);
   },
 });
 
@@ -387,7 +469,7 @@ export const saveRepoSettingsMutation = mutationOptions({
     repoSettings(await SettingsService.SaveRepoSettings(settings)),
   onSuccess: async (saved, _vars, _result, { client }) => {
     client.setQueryData(settingsKeys.repo(saved), saved);
-    await client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
+    await invalidateViews(client);
     return invalidate(client, settingsKeys.repos);
   },
 });
@@ -420,7 +502,7 @@ export const importSettingsMutation = mutationOptions({
   },
   onSuccess: (res, _vars, _result, { client }) => {
     if (res.cancelled) return;
-    return invalidate(client, settingsKeys.all, dashboardDataKeys.all);
+    return invalidate(client, settingsKeys.all, dashboardDataKeys.all, repoDataKeys.all);
   },
 });
 
@@ -498,8 +580,44 @@ export const dashboardDataKeys = {
   viewed: (id: number) => ["dashboard-data", id, "viewed"] as const,
 };
 
+/** Whether a query builds a view of a dashboard or a repo page from the cache. */
 function isViewQuery(q: { queryKey: readonly unknown[] }): boolean {
-  return q.queryKey[0] === dashboardDataKeys.all[0] && q.queryKey[2] === "view";
+  return (q.queryKey[0] === dashboardDataKeys.all[0] || q.queryKey[0] === repoDataKeys.all[0]) && q.queryKey[2] === "view";
+}
+
+/**
+ * Rebuilds every view of a dashboard or repo page from the cache, after a
+ * settings change that feeds them all. Only the open views refetch now; the
+ * others do when they open again.
+ */
+function invalidateViews(client: QueryClient): Promise<void> {
+  return client.invalidateQueries({ predicate: isViewQuery });
+}
+
+/** The repo keys a cached view of a dashboard or repo page lists. */
+function viewRepoKeys(q: { state: { data: unknown } }): string[] {
+  return ((q.state.data as { repos?: RepoStatus[] } | undefined)?.repos ?? []).map((r) => r.key);
+}
+
+/**
+ * Rebuilds the views after a sync or a "Viewed" refresh of one dashboard or
+ * repo page (target, its query key prefix): its own views, and every other
+ * view that lists one of the repos it brought up to date, since dashboards
+ * and repo pages share the cache. repoKeys are the synced repos; left out,
+ * they are the repos the target's own cached views list.
+ */
+function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], repoKeys?: string[]): Promise<void> {
+  const isOwn = (q: { queryKey: readonly unknown[] }) => target.every((part, i) => q.queryKey[i] === part);
+  const synced = new Set(
+    repoKeys ??
+      client
+        .getQueryCache()
+        .findAll({ queryKey: target, predicate: isViewQuery })
+        .flatMap(viewRepoKeys),
+  );
+  return client.invalidateQueries({
+    predicate: (q) => isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k))),
+  });
 }
 
 /** A dashboard's view from the cache, without asking any forge. */
@@ -513,7 +631,7 @@ export const dashboardViewQuery = (id: number, o: ViewOptions) =>
   });
 
 /**
- * Syncs a dashboard with the forges, then rebuilds its views from the cache.
+ * Syncs a dashboard with the forges, then rebuilds the views from the cache.
  * refreshMinutes is the background interval from the app settings; offsetMs
  * spreads the dashboards' refreshes so they do not run in lockstep. The
  * interval runs while the window is visible (`visible`, from
@@ -536,8 +654,9 @@ export type DashboardSync = Omit<DashboardSyncModel, "repos"> & { repos: RepoSta
 async function syncDashboard(client: QueryClient, id: number, manual: boolean, signal?: AbortSignal): Promise<DashboardSync> {
   const call = DashboardService.SyncDashboard(id, manual);
   const res = await (signal ? call.cancelOn(signal) : call);
-  await client.invalidateQueries({ queryKey: dashboardDataKeys.dashboard(id), predicate: isViewQuery });
-  return { ...res, repos: res.repos ?? [] };
+  const repos = res.repos ?? [];
+  await invalidateSyncedViews(client, dashboardDataKeys.dashboard(id), repos.map((r) => r.key));
+  return { ...res, repos };
 }
 
 /**
@@ -564,7 +683,7 @@ export const dashboardViewedQuery = (id: number) =>
     queryKey: dashboardDataKeys.viewed(id),
     queryFn: async ({ signal, client }): Promise<null> => {
       await DashboardService.RefreshViewed(id).cancelOn(signal);
-      await client.invalidateQueries({ queryKey: dashboardDataKeys.dashboard(id), predicate: isViewQuery });
+      await invalidateSyncedViews(client, dashboardDataKeys.dashboard(id));
       return null;
     },
     initialData: null,
@@ -574,17 +693,109 @@ export const dashboardViewedQuery = (id: number) =>
   });
 
 /**
- * Refreshes everything the open page shows: a manual sync of every dashboard
- * on it, and a refetch of the other active queries.
+ * Repo pages: one repo's view, built in Go through the same core as a
+ * dashboard's, with the page's stored choices (repoPageChoicesQuery) in
+ * place of a dashboard's defaults, and its sync. They work like the
+ * dashboard queries: the view reads the cache, the sync asks the forges, and
+ * a "Reviewing" page refreshes the "Viewed" states on focus. Go never syncs
+ * a repo for a repo page and a dashboard at the same time.
+ */
+export type RepoPageData = Omit<RepoPageDataModel, "view" | "repos"> & { view: DashboardView; repos: RepoStatus[] };
+export type RepoPageSync = Omit<RepoPageSyncModel, "repos"> & { repos: RepoStatus[] };
+/** The page's mode, filter, sort and drafts toggle; left out, they take the stored choices. */
+export type RepoViewOptions = ViewOptions & { mode?: domain.DashboardMode };
+
+function repoViewOptions(o: RepoViewOptions): RepoViewOptionsModel {
+  return { mode: o.mode ?? domain.DashboardMode.$zero, ...viewOptions(o) };
+}
+
+export const repoDataKeys = {
+  all: ["repo-data"] as const,
+  repo: (key: RepoKey) => ["repo-data", repoKeyOf(key)] as const,
+  view: (key: RepoKey, o: RepoViewOptions) =>
+    ["repo-data", repoKeyOf(key), "view", o.mode ?? "", o.filter ?? "", o.sort ?? "", o.drafts ?? null] as const,
+  sync: (key: RepoKey) => ["repo-data", repoKeyOf(key), "sync"] as const,
+  viewed: (key: RepoKey) => ["repo-data", repoKeyOf(key), "viewed"] as const,
+};
+
+/** A repo page's view from the cache, without asking any forge. */
+export const repoPageViewQuery = (key: RepoKey, o: RepoViewOptions) =>
+  queryOptions({
+    queryKey: repoDataKeys.view(key, o),
+    queryFn: async ({ signal }): Promise<RepoPageData> => {
+      const d = await DashboardService.RepoFromCache(key, repoViewOptions(o)).cancelOn(signal);
+      return {
+        ...d,
+        repos: d.repos ?? [],
+        view: { ...d.view, items: (d.view.items ?? []).map((it) => ({ ...it, prs: it.prs ?? [] })) },
+      };
+    },
+    staleTime: Infinity,
+  });
+
+/** Syncs a repo page's repo with the forge, as dashboardSyncQuery does for a dashboard. */
+export const repoPageSyncQuery = (key: RepoKey, refreshMinutes: number, offsetMs: number, visible: boolean) =>
+  queryOptions({
+    queryKey: repoDataKeys.sync(key),
+    queryFn: ({ signal, client }) => syncRepoPage(client, key, false, signal),
+    staleTime: 60_000,
+    refetchInterval: visible ? refreshMinutes * 60_000 + offsetMs : false,
+    refetchIntervalInBackground: true,
+  });
+
+async function syncRepoPage(client: QueryClient, key: RepoKey, manual: boolean, signal?: AbortSignal): Promise<RepoPageSync> {
+  const call = DashboardService.SyncRepo(key, manual);
+  const res = await (signal ? call.cancelOn(signal) : call);
+  const repos = res.repos ?? [];
+  await invalidateSyncedViews(client, repoDataKeys.repo(key), repos.map((r) => r.key));
+  return { ...res, repos };
+}
+
+/** A refresh of a repo page the user asked for, as refreshDashboard. */
+export async function refreshRepoPage(client: QueryClient, key: RepoKey): Promise<RepoPageSync> {
+  const data = await syncRepoPage(client, key, true);
+  client.setQueryData(repoDataKeys.sync(key), data);
+  return data;
+}
+
+/**
+ * Fetches the "Viewed" states of a repo page in "Reviewing" mode (its
+ * stored mode) when the window regains focus, as dashboardViewedQuery.
+ */
+export const repoPageViewedQuery = (key: RepoKey) =>
+  queryOptions({
+    queryKey: repoDataKeys.viewed(key),
+    queryFn: async ({ signal, client }): Promise<null> => {
+      await DashboardService.RefreshRepoViewed(key).cancelOn(signal);
+      await invalidateSyncedViews(client, repoDataKeys.repo(key));
+      return null;
+    },
+    initialData: null,
+    initialDataUpdatedAt: 0,
+    refetchOnMount: false,
+    refetchOnWindowFocus: true,
+  });
+
+/**
+ * Refreshes everything the open page shows: a manual sync of every
+ * dashboard and repo page on it, and a refetch of the other active queries.
  */
 export async function refreshActive(client: QueryClient): Promise<void> {
-  const syncs = client
+  const active = client
     .getQueryCache()
-    .findAll({ queryKey: dashboardDataKeys.all, type: "active" })
-    .filter((q) => q.queryKey[2] === "sync");
+    .getAll()
+    .filter((q) => q.isActive() && q.queryKey[2] === "sync");
+  const syncs = active.flatMap((q) => {
+    if (q.queryKey[0] === dashboardDataKeys.all[0]) return [refreshDashboard(client, q.queryKey[1] as number)];
+    const key = q.queryKey[0] === repoDataKeys.all[0] ? parseRepoKey(String(q.queryKey[1])) : null;
+    return key ? [refreshRepoPage(client, key)] : [];
+  });
   await Promise.allSettled([
-    ...syncs.map((q) => refreshDashboard(client, q.queryKey[1] as number)),
-    client.refetchQueries({ type: "active", predicate: (q) => q.queryKey[0] !== dashboardDataKeys.all[0] }),
+    ...syncs,
+    client.refetchQueries({
+      type: "active",
+      predicate: (q) => q.queryKey[0] !== dashboardDataKeys.all[0] && q.queryKey[0] !== repoDataKeys.all[0],
+    }),
   ]);
 }
 
@@ -693,8 +904,12 @@ export function setBadgeCount(count: number): Promise<void> {
   return ShellService.SetBadgeCount(count);
 }
 
-/** The native context menus Go registers (see shell_service.go). */
-export type NativeMenu = "dashboard";
+/**
+ * The native context menus Go registers (see shell_service.go): a
+ * dashboard's, a repo's in the sidebar, and a repo's that can be removed
+ * from the sidebar (added directly and pinned nowhere).
+ */
+export type NativeMenu = "dashboard" | "repo" | "repo-removable";
 
 /**
  * The style that attaches a native context menu to an element: Wails reads
@@ -702,7 +917,10 @@ export type NativeMenu = "dashboard";
  * the menu's handlers in Go.
  */
 export function nativeContextMenu(menu: NativeMenu, data: string | number): CSSProperties {
-  return { "--custom-contextmenu": menu, "--custom-contextmenu-data": String(data) } as CSSProperties;
+  // A string goes in quotes, so a repo parameter's colon and slashes stay
+  // one CSS value; Go drops the quotes.
+  const value = typeof data === "string" ? JSON.stringify(data) : String(data);
+  return { "--custom-contextmenu": menu, "--custom-contextmenu-data": value } as CSSProperties;
 }
 
 /** An entry picked in a dashboard's native context menu: "open" or "delete". */
@@ -710,6 +928,16 @@ export type { DashboardMenuEvent };
 
 export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): () => void {
   return Events.On(GreenlightDashboardMenu, (event) => callback(event.data));
+}
+
+/**
+ * An entry picked in a repo's native context menu: "open", "settings" or
+ * "remove"; `repo` is the repo's page parameter (repoParamOf).
+ */
+export type { RepoMenuEvent };
+
+export function onRepoMenu(callback: (event: RepoMenuEvent) => void): () => void {
+  return Events.On(GreenlightRepoMenu, (event) => callback(event.data));
 }
 
 /**

@@ -333,6 +333,71 @@ func (s *SettingsService) SaveRepoSettings(ctx context.Context, in store.RepoSet
 	return out, err
 }
 
+// ListSidebarRepos lists the sidebar's "Repositories" group: every repo a
+// dashboard pins and every repo added directly, once each, sorted by path.
+func (s *SettingsService) ListSidebarRepos(ctx context.Context) ([]store.SidebarRepo, error) {
+	var out []store.SidebarRepo
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.SidebarRepos(ctx)
+		return err
+	})
+	return out, err
+}
+
+// AddSidebarRepo adds a repo to the sidebar directly, read through the
+// given account, and returns its sidebar entry. Adding a repo that is
+// already there changes its account.
+func (s *SettingsService) AddSidebarRepo(ctx context.Context, repo store.PinnedRepo) (store.SidebarRepo, error) {
+	var out store.SidebarRepo
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.AddSidebarRepo(ctx, repo)
+		return err
+	})
+	return out, err
+}
+
+// RemoveSidebarRepo takes a directly added repo off the sidebar; a
+// dashboard that pins it keeps it listed.
+func (s *SettingsService) RemoveSidebarRepo(ctx context.Context, key store.RepoKey) error {
+	return s.withStore(func(st *store.Store) error {
+		return st.RemoveSidebarRepo(ctx, key)
+	})
+}
+
+// sidebarRepo returns one repo's sidebar entry, or store.ErrNotFound when
+// the repo is not in the sidebar. It is not bound to the frontend.
+func (s *SettingsService) sidebarRepo(ctx context.Context, key store.RepoKey) (store.SidebarRepo, error) {
+	var out store.SidebarRepo
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.SidebarRepo(ctx, key)
+		return err
+	})
+	return out, err
+}
+
+// GetRepoView returns the mode, filter, sort and drafts setting a repo page
+// opens with.
+func (s *SettingsService) GetRepoView(ctx context.Context, key store.RepoKey) (store.RepoView, error) {
+	var out store.RepoView
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.RepoView(ctx, key)
+		return err
+	})
+	return out, err
+}
+
+// SaveRepoView stores what a repo page opens with, as the page changes it;
+// empty values keep the stored ones, and a new mode resets the sort and
+// drafts setting to that mode's defaults unless they are given too.
+func (s *SettingsService) SaveRepoView(ctx context.Context, key store.RepoKey, in store.RepoViewInput) (store.RepoView, error) {
+	var out store.RepoView
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.SaveRepoView(ctx, key, in)
+		return err
+	})
+	return out, err
+}
+
 // ListProviders returns the provider kinds with a stored row and whether
 // each is enabled. Kinds without a row are enabled.
 func (s *SettingsService) ListProviders(ctx context.Context) ([]store.Provider, error) {

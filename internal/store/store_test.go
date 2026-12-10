@@ -112,7 +112,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err := again.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal_mode = %q, %v", mode, err)
 	}
-	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 2 {
+	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 3 {
 		t.Fatalf("goose version = %d, %v", version, err)
 	}
 }
@@ -477,6 +477,12 @@ func populate(t *testing.T, s *Store) {
 	if _, err := s.SetProviderEnabled(ctx, "gitlab", false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.AddSidebarRepo(ctx, PinnedRepo{ProviderKind: "github", ServerHost: "github.com", AccountLogin: "octocat", RepoFullPath: "octo/direct"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveRepoView(ctx, RepoKey{ProviderKind: "github", ServerHost: "github.com", RepoFullPath: "octo/direct"}, RepoViewInput{Mode: domain.ModeMyPRs}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestExportImportRoundTrip(t *testing.T) {
@@ -492,7 +498,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := buf.String()
-	for _, key := range []string{"readingPaceLinesPerHour: 420", "defaultSort: needs_my_action", "requiredApprovals: 0", "repoFullPath: Octo/Hello"} {
+	for _, key := range []string{"readingPaceLinesPerHour: 420", "defaultSort: needs_my_action", "requiredApprovals: 0", "repoFullPath: Octo/Hello", "sidebarRepos:", "repoFullPath: octo/direct", "mode: my_prs"} {
 		if !strings.Contains(text, key) {
 			t.Errorf("export lacks %q:\n%s", key, text)
 		}
@@ -534,6 +540,7 @@ func TestInvalidImportChangesNothing(t *testing.T) {
 		{"bad refresh", "version: 1\nsettings:\n  refreshIntervalMinutes: 1\n", "at least 2 minutes"},
 		{"bad dashboard", "version: 1\ndashboards:\n  - name: ok\n    mode: reviewing\n  - name: bad\n    mode: weird\n", "unknown mode"},
 		{"duplicate id", "version: 1\ndashboards:\n  - id: 3\n    name: a\n    mode: reviewing\n  - id: 3\n    name: b\n    mode: reviewing\n", "used twice"},
+		{"bad repo view", "version: 1\nrepoViews:\n  - providerKind: github\n    serverHost: github.com\n    repoFullPath: a/b\n    mode: reviewing\n    filter: all_open\n    sort: newest\n", "cannot sort"},
 		{"duplicate repo", "version: 1\nrepos:\n  - providerKind: github\n    serverHost: github.com\n    repoFullPath: a/b\n    ignoreGlobs: [x]\n  - providerKind: github\n    serverHost: GitHub.com\n    repoFullPath: A/B\n    ignoreGlobs: [y]\n", "settings twice"},
 	}
 	for _, c := range bad {
@@ -560,7 +567,8 @@ func TestImportMinimalFileUsesDefaults(t *testing.T) {
 	if got.Settings.RefreshIntervalMinutes != DefaultRefreshIntervalMinutes || !slices.Equal(got.Settings.IgnoreGlobs, defaults.IgnoreGlobs) {
 		t.Fatalf("settings = %+v", got.Settings)
 	}
-	if len(got.Dashboards) != 1 || got.Dashboards[0].DefaultSort != domain.SortNeedsMyAction || len(got.Repos) != 0 || len(got.Providers) != 0 {
+	if len(got.Dashboards) != 1 || got.Dashboards[0].DefaultSort != domain.SortNeedsMyAction || len(got.Repos) != 0 || len(got.Providers) != 0 ||
+		len(got.SidebarRepos) != 0 || len(got.RepoViews) != 0 {
 		t.Fatalf("imported = %+v", got)
 	}
 }

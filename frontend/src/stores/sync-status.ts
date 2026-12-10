@@ -13,13 +13,25 @@ import {
  * Wails events (installSyncStatusListener subscribes through lib/api). Kept in
  * TanStack Store because it is neither server data nor URL state.
  */
+/**
+ * The key a repo page's sync status is stored under, beside the dashboards'
+ * ids: "repo:" and the repo key (repoKeyOf).
+ */
+export function repoSyncKey(repoKey: string): string {
+  return `repo:${repoKey}`;
+}
+
+/**
+ * The status of the syncs of dashboards (by dashboard id) and repo pages
+ * (by repoSyncKey).
+ */
 export interface SyncStatus {
-  /** Dashboards currently refreshing, by dashboard id. */
+  /** Dashboards and repo pages currently refreshing. */
   syncing: Record<string, boolean>;
-  /** Last successful sync per dashboard id, as an ISO timestamp. */
+  /** Last successful sync per dashboard or repo page, as an ISO timestamp. */
   lastSyncedAt: Record<string, string>;
   /**
-   * The error of the latest sync per dashboard id, when it failed. Cleared
+   * The error of the latest sync per dashboard or repo page, when it failed. Cleared
    * by the next successful sync; the last successful time is kept meanwhile.
    */
   lastError: Record<string, string>;
@@ -79,7 +91,7 @@ export function rateLimitChanged(status: RateLimitStatus): void {
 
 /** Applies one sync event from Go to the store. */
 export function applySyncEvent(event: SyncStatusEvent): void {
-  const id = String(event.dashboardId);
+  const id = event.repoKey ? repoSyncKey(event.repoKey) : String(event.dashboardId);
   switch (event.state) {
     case SyncState.SyncStarted:
       syncStarted(id);

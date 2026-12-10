@@ -17,6 +17,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "greenlight:dashboard-menu": main$0.DashboardMenuEvent;
             "greenlight:rate-limit": fetch$0.RateLimitStatus;
+            "greenlight:repo-menu": main$0.RepoMenuEvent;
             "greenlight:sync-status": main$0.SyncStatusEvent;
         }
     }

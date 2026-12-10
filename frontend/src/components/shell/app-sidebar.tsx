@@ -1,9 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
-import { ChevronsUpDown, CircleCheckBig, GripVertical, Keyboard, Plus, Search, Settings } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Pin, Plus, Search, Settings, X } from "lucide-react";
+import { useLocalStorage } from "usehooks-ts";
 import { toast } from "sonner";
+import { removable, useRemoveSidebarRepo } from "@/components/repos/repo-dialogs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +29,7 @@ import {
   SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
@@ -41,9 +45,11 @@ import {
   type Platform,
   providersQuery,
   reorderDashboardsMutation,
+  repoParamOf,
   settingsKeys,
+  sidebarReposQuery,
 } from "@/lib/api";
-import { openNewDashboard, setPaletteOpen } from "@/stores/shell";
+import { openNewDashboard, setAddRepoOpen, setPaletteOpen } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
@@ -82,6 +88,7 @@ export function AppSidebar({ platform }: { platform: Platform }) {
       </SidebarHeader>
       <SidebarContent>
         <DashboardsGroup />
+        <RepositoriesGroup />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
@@ -210,6 +217,109 @@ function DashboardsGroup() {
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
+  );
+}
+
+/**
+ * The "Repositories" group: every repo a dashboard pins and every repo added
+ * directly, sorted by path, each opening its repo page. It collapses, and
+ * remembers whether it is open. The "+" opens the repo search to add a repo
+ * directly. A repo added directly that no dashboard pins can be removed
+ * through the hover action or its native context menu; a pinned repo shows
+ * a pin and stays while a dashboard pins it (its page names the dashboards).
+ */
+function RepositoriesGroup() {
+  const repos = useQuery(sidebarReposQuery);
+  const { isMobile, setOpenMobile } = useSidebar();
+  const [open, setOpen] = useLocalStorage("greenlight:sidebar-repos-open", true);
+  const remove = useRemoveSidebarRepo();
+  const addRepo = () => {
+    // The dialog opens over the page, so the sheet goes first.
+    if (isMobile) setOpenMobile(false);
+    setAddRepoOpen(true);
+  };
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="group/repos">
+      <SidebarGroup>
+        <SidebarGroupLabel asChild>
+          <CollapsibleTrigger>
+            <ChevronRight
+              className="transition-transform group-data-[state=open]/repos:rotate-90 motion-reduce:transition-none"
+              aria-hidden
+            />
+            Repositories
+          </CollapsibleTrigger>
+        </SidebarGroupLabel>
+        <SidebarGroupAction title="Add repository" onClick={addRepo}>
+          <Plus aria-hidden />
+          <span className="sr-only">Add repository</span>
+        </SidebarGroupAction>
+        <CollapsibleContent>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {repos.isPending ? (
+                <SidebarMenuItem>
+                  <SidebarMenuSkeleton showIcon />
+                </SidebarMenuItem>
+              ) : repos.isError ? (
+                <SidebarMenuItem>
+                  <p
+                    role="alert"
+                    className="px-2 py-1 text-xs text-danger group-data-[collapsible=icon]:hidden"
+                    title={errorMessage(repos.error)}
+                  >
+                    The repositories could not be loaded.
+                  </p>
+                </SidebarMenuItem>
+              ) : (
+                repos.data.map((r) => {
+                  const param = repoParamOf(r.repo);
+                  const canRemove = removable(r);
+                  const pinnedIn = r.dashboards.map((d) => d.name).join(", ");
+                  return (
+                    <SidebarMenuItem key={param} style={nativeContextMenu(canRemove ? "repo-removable" : "repo", param)}>
+                      <SidebarMenuButton
+                        asChild
+                        tooltip={`${r.repo.repoFullPath} on ${r.repo.serverHost}`}
+                        className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                      >
+                        <Link to="/repos/$repoKey" params={{ repoKey: param }} activeProps={{ "data-active": true }}>
+                          <FolderGit2 aria-hidden />
+                          <span>{r.repo.repoFullPath}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                      {canRemove ? (
+                        <SidebarMenuAction
+                          showOnHover
+                          aria-label={`Remove ${r.repo.repoFullPath} from the sidebar`}
+                          title="Remove from the sidebar"
+                          onClick={() => remove(r)}
+                        >
+                          <X aria-hidden />
+                        </SidebarMenuAction>
+                      ) : r.dashboards.length > 0 ? (
+                        <SidebarMenuBadge title={`Pinned in ${pinnedIn}`}>
+                          <Pin className="size-3.5" aria-label={`Pinned in ${pinnedIn}`} />
+                        </SidebarMenuBadge>
+                      ) : null}
+                    </SidebarMenuItem>
+                  );
+                })
+              )}
+              {repos.data?.length === 0 ? (
+                <SidebarMenuItem>
+                  <SidebarMenuButton tooltip="Add repository" className="text-sidebar-foreground/70" onClick={addRepo}>
+                    <Plus aria-hidden />
+                    <span>Add repository</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ) : null}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
   );
 }
 

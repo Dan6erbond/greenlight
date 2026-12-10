@@ -1,10 +1,9 @@
-import { useDebouncedValue } from "@tanstack/react-pacer";
 import { useForm } from "@tanstack/react-form";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { Archive, Check, GripVertical, Lock, Settings2, TriangleAlert, X } from "lucide-react";
-import { type Ref, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { GripVertical, Settings2, TriangleAlert, X } from "lucide-react";
+import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { dashboardModes, modeInfo } from "@/components/shell/dashboard-mode";
@@ -19,10 +18,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -37,7 +35,6 @@ import { Switch } from "@/components/ui/switch";
 import { TagsInput, TagsInputInput, TagsInputItem, TagsInputList } from "@/components/ui/tags-input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
-  type Account,
   createDashboardMutation,
   type Dashboard,
   dashboardQuery,
@@ -45,15 +42,12 @@ import {
   enumValues,
   errorMessage,
   type PinnedRepo,
-  type ProviderStatus,
-  providersQuery,
-  type Repo,
   repoKeyOf,
   repoParamOf,
-  repoSearchQuery,
   updateDashboardMutation,
 } from "@/lib/api";
 import { closeDashboardSheet, shellStore } from "@/stores/shell";
+import { escapeClearsSearch, fieldBody, fieldLabel, fieldRow, pinnedRepoOf, RepoPicker } from "@/components/repos/repo-picker";
 import { defaultShowDrafts, defaultSortOf, filterInfo, reviewFilters, sortsByMode } from "@/components/review/options";
 
 const sheetSchema = z.object({
@@ -76,36 +70,11 @@ const sheetSchema = z.object({
 type SheetValues = z.infer<typeof sheetSchema>;
 
 /**
- * The layout of a field against the sheet's width (the form body is a
- * container): label above the control in a narrow sheet, label column beside
- * it once the sheet is wide enough.
- */
-const fieldRow = "grid gap-2 @lg:grid-cols-[8rem_minmax(0,1fr)] @lg:gap-x-4";
-const fieldLabel = "self-start @lg:pt-2.5";
-const fieldBody = "flex min-w-0 flex-col gap-2";
-/**
  * Segmented choices whose options keep their full text: they share the row
  * while they fit and wrap onto a second row when they do not.
  */
 const wrappingGroup = "w-full flex-wrap";
 const wrappingItem = "h-10 flex-1 basis-auto";
-
-/** An account with the name of its provider, for the account picker. */
-type PickableAccount = Account & { providerName: string };
-
-function accountKey(a: { provider: string; host: string; login: string }): string {
-  return `${a.provider}:${a.host}/${a.login}`.toLowerCase();
-}
-
-function pinnedAccountKey(r: PinnedRepo): string {
-  return accountKey({ provider: r.providerKind, host: r.serverHost, login: r.accountLogin });
-}
-
-function accountsOf(providers: ProviderStatus[] | undefined): PickableAccount[] {
-  return (providers ?? []).flatMap((p) =>
-    p.enabled ? p.servers.flatMap((s) => s.accounts.map((a) => ({ ...a, providerName: p.name }))) : [],
-  );
-}
 
 /**
  * The logins trimmed, with later duplicates dropped. Logins compare as Go's
@@ -158,8 +127,7 @@ export function DashboardSheet() {
         onEscapeKeyDown={(e) => {
           // Escape in the repo search clears the search first (RepoPicker
           // does that); only an empty search lets it close the sheet.
-          const t = e.target;
-          if (t instanceof HTMLInputElement && t.hasAttribute("cmdk-input") && t.value !== "") e.preventDefault();
+          if (escapeClearsSearch(e)) e.preventDefault();
         }}
       >
         <SheetHeader className="border-b">
@@ -488,7 +456,22 @@ function DashboardForm({
               {(field) => (
                 <>
                   <PinnedRepos repos={field.state.value} onChange={field.handleChange} dirty={dirty} />
-                  <RepoPicker repos={field.state.value} onChange={field.handleChange} />
+                  <RepoPicker
+                    heading="Add repos"
+                    selected={new Set(field.state.value.map(repoKeyOf))}
+                    selectedLabel="pinned"
+                    preferredAccount={field.state.value[0]}
+                    noAccountsHint="Log in with the gh or glab command-line tool, then reopen this sheet."
+                    onSelect={(repo) => {
+                      const key = repoKeyOf(pinnedRepoOf(repo));
+                      const repos = field.state.value;
+                      field.handleChange(
+                        repos.some((r) => repoKeyOf(r) === key)
+                          ? repos.filter((r) => repoKeyOf(r) !== key)
+                          : [...repos, pinnedRepoOf(repo)],
+                      );
+                    }}
+                  />
                 </>
               )}
             </form.Field>
@@ -608,149 +591,6 @@ function PinnedRepos({
             : "Drag a repo by its handle to reorder, or focus the handle and use Space and the arrow keys."}
         </p>
       ) : null}
-    </section>
-  );
-}
-
-/**
- * Finds repos through one account and pins or unpins them. Without a query
- * it lists the account's own repos, most recently active first.
- */
-function RepoPicker({ repos, onChange }: { repos: PinnedRepo[]; onChange: (repos: PinnedRepo[]) => void }) {
-  const providers = useQuery(providersQuery);
-  const accounts = useMemo(() => accountsOf(providers.data), [providers.data]);
-  const [chosen, setChosen] = useState<string | null>(null);
-  // The account of the first pinned repo, the active one, or the first.
-  const fallback =
-    accounts.find((a) => repos[0] && accountKey(a) === pinnedAccountKey(repos[0])) ??
-    accounts.find((a) => a.active) ??
-    accounts[0];
-  const account = accounts.find((a) => accountKey(a) === chosen) ?? fallback;
-
-  const [search, setSearch] = useState("");
-  const [query] = useDebouncedValue(search.trim(), { wait: 300 });
-  const results = useQuery({
-    ...repoSearchQuery(account ?? { provider: "", host: "", login: "", sources: [], active: false }, query),
-    enabled: account !== undefined,
-    placeholderData: keepPreviousData,
-  });
-
-  const pinned = new Set(repos.map(repoKeyOf));
-  const toggle = (repo: Repo) => {
-    const p: PinnedRepo = {
-      providerKind: repo.ref.provider,
-      serverHost: repo.ref.host,
-      accountLogin: repo.ref.account,
-      repoFullPath: repo.ref.fullPath,
-    };
-    const key = repoKeyOf(p);
-    onChange(pinned.has(key) ? repos.filter((r) => repoKeyOf(r) !== key) : [...repos, p]);
-  };
-
-  const byProvider = new Map<string, PickableAccount[]>();
-  for (const a of accounts) byProvider.set(a.providerName, [...(byProvider.get(a.providerName) ?? []), a]);
-
-  return (
-    <section className="flex flex-col gap-2" aria-labelledby="add-repos">
-      <h3 id="add-repos" className="text-sm font-medium">
-        Add repos
-      </h3>
-      {providers.isPending ? (
-        <Skeleton className="h-10" />
-      ) : accounts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No logged-in accounts found. Log in with the gh or glab command-line tool, then reopen this sheet.
-        </p>
-      ) : (
-        <>
-          <div className={fieldRow}>
-            <Label htmlFor="repo-account" className={`${fieldLabel} text-muted-foreground`}>
-              Account
-            </Label>
-            <Select
-              value={account ? accountKey(account) : undefined}
-              onValueChange={(key) => {
-                setChosen(key);
-                // A new account starts a new search.
-                setSearch("");
-              }}
-            >
-              <SelectTrigger id="repo-account" className="h-10 w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[...byProvider].map(([name, list]) => (
-                  <SelectGroup key={name}>
-                    <SelectLabel>{name}</SelectLabel>
-                    {list.map((a) => (
-                      <SelectItem key={accountKey(a)} value={accountKey(a)}>
-                        {a.login} on {a.host}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <Command shouldFilter={false} className="rounded-lg border">
-            <CommandInput
-              value={search}
-              onValueChange={setSearch}
-              onKeyDown={(e) => {
-                // The sheet leaves this Escape alone while there is text.
-                if (e.key === "Escape" && search !== "") setSearch("");
-              }}
-              placeholder="Search repos by name or owner/name"
-              aria-label="Search repos"
-            />
-            <CommandList className="max-h-72">
-              {results.isPending ? (
-                <div className="flex flex-col gap-2 p-2">
-                  <Skeleton className="h-10" />
-                  <Skeleton className="h-10" />
-                  <Skeleton className="h-10" />
-                </div>
-              ) : results.isError ? (
-                <p role="alert" className="flex items-start gap-2 p-3 text-sm text-danger">
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  {errorMessage(results.error)}
-                </p>
-              ) : (
-                <>
-                  <CommandEmpty>{query ? "No repos match." : "This account has no repos."}</CommandEmpty>
-                  <CommandGroup heading={query ? "Results" : "Recently active"}>
-                    {results.data.map((repo) => {
-                      const key = repoKeyOf({
-                        providerKind: repo.ref.provider,
-                        serverHost: repo.ref.host,
-                        accountLogin: repo.ref.account,
-                        repoFullPath: repo.ref.fullPath,
-                      });
-                      const isPinned = pinned.has(key);
-                      return (
-                        <CommandItem key={key} value={key} onSelect={() => toggle(repo)} className="min-h-10">
-                          <Check className={isPinned ? "text-brand" : "invisible"} aria-hidden />
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate">
-                              {repo.ref.fullPath}
-                              {isPinned ? <span className="sr-only"> (pinned)</span> : null}
-                            </span>
-                            {repo.description ? (
-                              <span className="truncate text-xs text-muted-foreground">{repo.description}</span>
-                            ) : null}
-                          </div>
-                          {repo.private ? <Lock className="text-muted-foreground" aria-label="Private" /> : null}
-                          {repo.archived ? <Archive className="text-muted-foreground" aria-label="Archived" /> : null}
-                        </CommandItem>
-                      );
-                    })}
-                  </CommandGroup>
-                </>
-              )}
-            </CommandList>
-          </Command>
-        </>
-      )}
     </section>
   );
 }

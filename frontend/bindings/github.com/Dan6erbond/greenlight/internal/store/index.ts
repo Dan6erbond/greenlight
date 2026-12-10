@@ -9,11 +9,15 @@ export type {
     AppSettings,
     Dashboard,
     DashboardInput,
+    DashboardRef,
     DashboardView,
     PinnedRepo,
     Provider,
     RepoKey,
     RepoSettings,
+    RepoView,
+    RepoViewInput,
     Server,
+    SidebarRepo,
     Snapshot
 } from "./models.js";

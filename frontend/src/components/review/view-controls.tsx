@@ -91,17 +91,20 @@ export function ViewControls({
 /**
  * What to do when a list of review items is empty: names why, in the terms
  * of the mode and filter, and offers the filter or drafts switch that would
- * show more.
+ * show more. scope names the repos the list covers, as it reads after "in"
+ * ("these repos" by default, "this repo" on a repo page).
  */
 export function EmptyItems({
   mode,
   filter,
+  scope = "these repos",
   showDrafts,
   onFilterChange,
   onShowDraftsChange,
 }: {
   mode: string;
   filter: string;
+  scope?: string;
   showDrafts: boolean;
   onFilterChange: (filter: domain.Filter) => void;
   onShowDraftsChange: (show: boolean) => void;
@@ -112,16 +115,16 @@ export function EmptyItems({
   let description: string;
   if (!reviewing) {
     title = "None of your pull requests is open";
-    description = `You have no open pull requests in these repos.${draftsHint}`;
+    description = `You have no open pull requests in ${scope}.${draftsHint}`;
   } else if (filter === domain.Filter.FilterNeedsMyReview) {
     title = "Nothing needs your review";
-    description = `No open pull request in these repos asks for your review or is assigned to you. "Not mine" shows everything you could review.${draftsHint}`;
+    description = `No open pull request in ${scope} asks for your review or is assigned to you. "Not mine" shows everything you could review.${draftsHint}`;
   } else if (filter === domain.Filter.FilterNotMine) {
     title = "Nothing to review";
-    description = `These repos have no open pull requests by other people.${draftsHint}`;
+    description = `There are no open pull requests by other people in ${scope}.${draftsHint}`;
   } else {
     title = "No open pull requests";
-    description = `These repos have no open pull requests.${draftsHint}`;
+    description = `There are no open pull requests in ${scope}.${draftsHint}`;
   }
   const offerNotMine = reviewing && filter === domain.Filter.FilterNeedsMyReview;
   return (

@@ -79,6 +79,14 @@ export interface DashboardInput {
 }
 
 /**
+ * DashboardRef names a dashboard, for saying which dashboards pin a repo.
+ */
+export interface DashboardRef {
+    "id": number;
+    "name": string;
+}
+
+/**
  * DashboardView is the filter, sort and drafts setting a dashboard opens
  * with, as the dashboard page saves them on each change. Empty values keep
  * the stored ones.
@@ -143,6 +151,32 @@ export interface RepoSettings {
 }
 
 /**
+ * RepoView is what a repo page opens with: its mode, filter, sort and
+ * drafts setting, as the page saves them on each change.
+ */
+export interface RepoView {
+    "providerKind": string;
+    "serverHost": string;
+    "repoFullPath": string;
+    "mode": domain$0.DashboardMode;
+    "filter": domain$0.Filter;
+    "sort": domain$0.Sort;
+    "showDrafts": boolean;
+}
+
+/**
+ * RepoViewInput changes what a repo page opens with. Empty values, and a
+ * nil ShowDrafts, keep the stored ones. A new mode also resets the sort and
+ * the drafts setting to that mode's defaults, unless they are given too.
+ */
+export interface RepoViewInput {
+    "mode": domain$0.DashboardMode;
+    "filter": domain$0.Filter;
+    "sort": domain$0.Sort;
+    "showDrafts": boolean | null;
+}
+
+/**
  * Server is one server of a provider kind, such as github.com or a GitLab
  * instance. Servers are discovered at runtime; the store records every server
  * a pinned repo or a repo setting uses.
@@ -150,6 +184,31 @@ export interface RepoSettings {
 export interface Server {
     "providerKind": string;
     "host": string;
+}
+
+/**
+ * SidebarRepo is one entry of the sidebar's "Repositories" group: a repo
+ * that a dashboard pins, that was added directly, or both.
+ */
+export interface SidebarRepo {
+    /**
+     * Repo is the repo with the account its page reads it through: the
+     * account it was added with directly, otherwise the account of the first
+     * dashboard (in sidebar order) that pins it.
+     */
+    "repo": PinnedRepo;
+
+    /**
+     * Direct is whether the repo was added to the sidebar directly. Only
+     * such a repo can be removed from the sidebar, and it stays while a
+     * dashboard pins it.
+     */
+    "direct": boolean;
+
+    /**
+     * Dashboards are the dashboards that pin the repo, in sidebar order.
+     */
+    "dashboards": DashboardRef[] | null;
 }
 
 /**
@@ -168,6 +227,17 @@ export interface Snapshot {
     "servers": Server[] | null;
     "dashboards": Dashboard[] | null;
     "repos": RepoSettings[] | null;
+
+    /**
+     * SidebarRepos are the repos added to the sidebar directly, with the
+     * account each is read through.
+     */
+    "sidebarRepos": PinnedRepo[] | null;
+
+    /**
+     * RepoViews are the choices each repo page opens with.
+     */
+    "repoViews": RepoView[] | null;
 }
 
 /**

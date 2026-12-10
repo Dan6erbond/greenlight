@@ -33,6 +33,11 @@ type Snapshot struct {
 	Servers    []Server       `json:"servers" yaml:"servers"`
 	Dashboards []Dashboard    `json:"dashboards" yaml:"dashboards"`
 	Repos      []RepoSettings `json:"repos" yaml:"repos"`
+	// SidebarRepos are the repos added to the sidebar directly, with the
+	// account each is read through.
+	SidebarRepos []PinnedRepo `json:"sidebarRepos" yaml:"sidebarRepos"`
+	// RepoViews are the choices each repo page opens with.
+	RepoViews []RepoView `json:"repoViews" yaml:"repoViews"`
 }
 
 // snapshotFile is the export file as read. It differs from Snapshot only in
@@ -44,6 +49,10 @@ type snapshotFile struct {
 	Servers    []Server        `yaml:"servers"`
 	Dashboards []dashboardFile `yaml:"dashboards"`
 	Repos      []RepoSettings  `yaml:"repos"`
+	// SidebarRepos and RepoViews came with the repo pages; older files
+	// leave them out.
+	SidebarRepos []PinnedRepo `yaml:"sidebarRepos"`
+	RepoViews    []RepoView   `yaml:"repoViews"`
 }
 
 // dashboardFile is a dashboard as read from an export file. ShowDrafts is a
@@ -78,7 +87,13 @@ func (s *Store) Export(ctx context.Context) (Snapshot, error) {
 		if snap.Dashboards, err = readDashboards(ctx, q); err != nil {
 			return err
 		}
-		snap.Repos, err = readAllRepoSettings(ctx, q)
+		if snap.Repos, err = readAllRepoSettings(ctx, q); err != nil {
+			return err
+		}
+		if snap.SidebarRepos, err = readAllSidebarRepos(ctx, q); err != nil {
+			return err
+		}
+		snap.RepoViews, err = readAllRepoViews(ctx, q)
 		return err
 	})
 	return snap, err
@@ -125,7 +140,7 @@ func ParseSnapshot(r io.Reader) (Snapshot, error) {
 	}
 	snap := Snapshot{
 		Version: file.Version, Settings: file.Settings, Providers: file.Providers,
-		Servers: file.Servers, Repos: file.Repos,
+		Servers: file.Servers, Repos: file.Repos, SidebarRepos: file.SidebarRepos, RepoViews: file.RepoViews,
 		Dashboards: make([]Dashboard, len(file.Dashboards)),
 	}
 	for i, d := range file.Dashboards {
@@ -162,6 +177,12 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 	}
 	err = s.tx(ctx, func(q *db.Queries) error {
 		// Children before parents, so no foreign key blocks a delete.
+		if err := q.DeleteAllSidebarRepos(ctx); err != nil {
+			return fmt.Errorf("clearing the sidebar's repos: %w", err)
+		}
+		if err := q.DeleteAllRepoViews(ctx); err != nil {
+			return fmt.Errorf("clearing the repo pages' choices: %w", err)
+		}
 		if err := q.DeleteAllRepoSettings(ctx); err != nil {
 			return fmt.Errorf("clearing the repo settings: %w", err)
 		}
@@ -228,6 +249,16 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 		}
 		for _, r := range snap.Repos {
 			if err := writeRepoSettings(ctx, q, r); err != nil {
+				return err
+			}
+		}
+		for _, r := range snap.SidebarRepos {
+			if err := writeSidebarRepo(ctx, q, r); err != nil {
+				return err
+			}
+		}
+		for _, v := range snap.RepoViews {
+			if err := writeRepoView(ctx, q, v); err != nil {
 				return err
 			}
 		}
@@ -321,5 +352,22 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 		repos = append(repos, r)
 	}
 	snap.Repos = repos
+
+	// The sidebar's limit, MaxSidebarRepos, equals MaxPinnedRepos, which
+	// normalizePinnedRepos checks.
+	snap.SidebarRepos = normalizePinnedRepos(&p, snap.SidebarRepos, "the sidebar")
+	viewKeys := make(map[string]bool, len(snap.RepoViews))
+	views := make([]RepoView, 0, len(snap.RepoViews))
+	for _, v := range snap.RepoViews {
+		v = normalizeRepoView(&p, v)
+		key := repoKeyString(v.ProviderKind, v.ServerHost, v.RepoFullPath)
+		if viewKeys[key] {
+			p.add("the page of %s on %s has its choices twice", v.RepoFullPath, v.ServerHost)
+			continue
+		}
+		viewKeys[key] = true
+		views = append(views, v)
+	}
+	snap.RepoViews = views
 	return snap, p.err()
 }

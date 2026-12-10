@@ -78,3 +78,16 @@ func TestDashboardMenuID(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoMenuKey(t *testing.T) {
+	for data, want := range map[string]string{
+		"gitlab:git.example.com/group/app": "gitlab:git.example.com/group/app",
+		` "github:github.com/acme/app" `:   "github:github.com/acme/app",
+		"'github:github.com/acme/app'":     "github:github.com/acme/app",
+		"":                                 "",
+	} {
+		if got := repoMenuKey(data); got != want {
+			t.Errorf("repoMenuKey(%q) = %q; want %q", data, got, want)
+		}
+	}
+}

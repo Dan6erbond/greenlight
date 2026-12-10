@@ -15,12 +15,15 @@ export interface ShellState {
   dashboardSheet: "new" | number | { duplicateOf: number } | null;
   /** The dashboard whose delete confirmation is open, or null. */
   deleteDashboardId: number | null;
+  /** Whether the "Add repository" dialog (the sidebar's repo search) is open. */
+  addRepoOpen: boolean;
 }
 
 export const shellStore = new Store<ShellState>({
   paletteOpen: false,
   dashboardSheet: null,
   deleteDashboardId: null,
+  addRepoOpen: false,
 });
 
 export function setPaletteOpen(open: boolean): void {
@@ -53,7 +56,12 @@ export function setDeleteDashboardId(id: number | null): void {
   shellStore.setState((s) => ({ ...s, deleteDashboardId: id }));
 }
 
+/** Opens or closes the "Add repository" dialog, which adds a repo to the sidebar. */
+export function setAddRepoOpen(open: boolean): void {
+  shellStore.setState((s) => ({ ...s, addRepoOpen: open, paletteOpen: open ? false : s.paletteOpen }));
+}
+
 /** Whether any of the shell's dialogs is open; the global shortcuts pause then. */
 export function anyDialogOpen(s: ShellState): boolean {
-  return s.paletteOpen || s.dashboardSheet !== null || s.deleteDashboardId !== null;
+  return s.paletteOpen || s.dashboardSheet !== null || s.deleteDashboardId !== null || s.addRepoOpen;
 }
