@@ -6,7 +6,7 @@
 
 **Next**: the dashboard service that calls the core with both clients, then the dashboard sheet with repo picker and reordering, then the dashboard views, then the end-to-end check.
 
-**Needs you**: a quick manual check of the tray menu, close-to-tray and the dashboard right-click menu, which the builder could not test without leaving popups on your screen.
+**Needs you**: nothing right now. You checked the shell on 2026-12-10. Nobody has checked yet whether a second launch brings the window to the front; you will file it as a bug if it misbehaves.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -278,9 +278,9 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🔴 Native desktop shell
-**Status**: needs your check
-**Reason**: built, reviewed and fixed on `main`; what remains is your manual check of the tray menu, close-to-tray, the dashboard right-click menu, reopening a maximised window, and whether a second launch brings the window to the front or only flashes the taskbar.
+### ✅ ~~Native desktop shell~~
+**Status**: done
+**Reason**: built, reviewed and fixed on `main`. Your manual check on 2026-12-10 confirmed the tray menu, close-to-tray, the dashboard right-click menu, reopening a maximised window from the tray, and the theme toggle group in the profile menu. Nobody has checked yet whether a second launch brings the window to the front; you will file it as a bug if it misbehaves.
 
 <details>
 <summary>Scope and deviations</summary>
