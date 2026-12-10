@@ -11,6 +11,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useQuery } from "@tanstack/react-query";
+import { NuqsAdapter } from "nuqs/adapters/tanstack-router";
 import { useSyncExternalStore } from "react";
 import { useNeedsYouBadge } from "@/components/dashboards/headlines";
 import { dashboardsQuery, onPlatformKnown, platform } from "@/lib/api";
@@ -38,29 +39,31 @@ function AppShell() {
   useStoredTheme();
   const currentPlatform = useSyncExternalStore(onPlatformKnown, platform);
   return (
-    <TooltipProvider>
-      <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-dvh min-h-0">
-        <ShellHooks />
-        <AppSidebar platform={currentPlatform} />
-        <SidebarInset className="min-w-0 bg-transparent">
-          <TitleBar platform={currentPlatform} />
-          {/* The content scrolls here, not in the document. The router
-              restores this element's position on back and forward through
-              its data-scroll-restoration-id, and resets it on new navigations
-              (scrollToTopSelectors in router.tsx). */}
-          <div
-            data-scroll-restoration-id="main"
-            className="min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
-          >
-            <Outlet />
-          </div>
-        </SidebarInset>
-        <CommandPalette />
-        <DashboardSheet />
-        <DeleteDashboardDialog />
-      </SidebarProvider>
-      <Toaster />
-    </TooltipProvider>
+    <NuqsAdapter>
+      <TooltipProvider>
+        <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-dvh min-h-0">
+          <ShellHooks />
+          <AppSidebar platform={currentPlatform} />
+          <SidebarInset className="min-w-0 bg-transparent">
+            <TitleBar platform={currentPlatform} />
+            {/* The content scrolls here, not in the document. The router
+                restores this element's position on back and forward through
+                its data-scroll-restoration-id, and resets it on new navigations
+                (scrollToTopSelectors in router.tsx). */}
+            <div
+              data-scroll-restoration-id="main"
+              className="min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
+            >
+              <Outlet />
+            </div>
+          </SidebarInset>
+          <CommandPalette />
+          <DashboardSheet />
+          <DeleteDashboardDialog />
+        </SidebarProvider>
+        <Toaster />
+      </TooltipProvider>
+    </NuqsAdapter>
   );
 }
 

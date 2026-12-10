@@ -86,10 +86,25 @@ export function applySyncEvent(event: SyncStatusEvent): void {
       break;
     case SyncState.SyncSucceeded:
       syncSucceeded(id, new Date(event.at));
+      void refreshRateLimits();
       break;
     case SyncState.SyncFailed:
       syncFailed(id, event.message || "The sync failed.");
+      void refreshRateLimits();
       break;
+  }
+}
+
+/**
+ * Re-reads every host's rate-limit status from Go. Go only pushes an event
+ * when a hold starts or ends, so the budgets themselves are re-read after
+ * every sync and whenever the budgets popover opens.
+ */
+export async function refreshRateLimits(): Promise<void> {
+  try {
+    for (const status of await fetchRateLimits()) rateLimitChanged(status);
+  } catch {
+    // Outside the app (a plain browser) there is no Go side.
   }
 }
 

@@ -166,6 +166,15 @@ export function SaveAppSettings($in: store$0.AppSettings): $CancellablePromise<s
 }
 
 /**
+ * SaveDashboardView stores the filter, sort and drafts setting a dashboard
+ * opens with, as the dashboard page changes them; empty values keep the
+ * stored ones.
+ */
+export function SaveDashboardView(id: number, v: store$0.DashboardView): $CancellablePromise<store$0.Dashboard> {
+    return $Call.ByID(525148474, id, v);
+}
+
+/**
  * SaveRepoSettings stores one repo's settings and returns them as stored.
  */
 export function SaveRepoSettings($in: store$0.RepoSettings): $CancellablePromise<store$0.RepoSettings> {

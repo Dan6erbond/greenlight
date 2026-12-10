@@ -303,6 +303,15 @@ export interface PRView {
     "headBranch": string;
 
     /**
+     * AuthorURL, BaseBranchURL and HeadBranchURL are the web pages of the
+     * author's profile and the target and source branches; empty when not
+     * known, so the frontend shows plain text.
+     */
+    "authorUrl": string;
+    "baseBranchUrl": string;
+    "headBranchUrl": string;
+
+    /**
      * Dimmed is true for a pull request inside a kept stack that does not pass
      * the filter, the drafts rule or the excluded authors (or, in "My PRs"
      * mode, is not yours). It is shown for context but not counted in any
@@ -379,6 +388,11 @@ export interface RepoView {
     "provider": domain$0.ProviderKind;
     "host": string;
     "fullPath": string;
+
+    /**
+     * URL is the repo's web page; empty when it is not known.
+     */
+    "url": string;
 
     /**
      * Capabilities are what the repo's server can report.

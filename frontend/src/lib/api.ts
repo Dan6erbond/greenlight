@@ -155,19 +155,6 @@ function rateLimitStatus(s: fetch.RateLimitStatus): RateLimitStatus {
 }
 
 /**
- * The sorts of a dashboard view, mirroring domain.Sort in
- * internal/domain/enums.go. Wails v3 now generates domain.Sort as well (the
- * dashboards carry a default sort), but the generated enum has the extra
- * `$zero` member, and search parameters must not accept the empty value, so
- * this hand-written copy without it stays for those.
- */
-export enum Sort {
-  SortQuickWins = "quick_wins",
-  SortWaitingLongest = "waiting_longest",
-  SortNeedsMyAction = "needs_my_action",
-}
-
-/**
  * The values of a generated enum without its `$zero` member, for example to
  * validate a URL parameter, where the Go zero value is not a valid choice.
  */
@@ -335,6 +322,34 @@ export const updateDashboardMutation = mutationOptions({
     // Its pinned repos or mode may have changed: rebuild its views from the
     // cache and sync it.
     return invalidate(client, settingsKeys.dashboards, dashboardDataKeys.dashboard(d.id));
+  },
+});
+
+/**
+ * Saves the filter, sort and drafts setting a dashboard opens with, as its
+ * page changes them; empty values keep the stored ones. The views built with
+ * the stored defaults (no override in their key, such as the start screen's)
+ * are rebuilt.
+ */
+export const saveDashboardViewMutation = mutationOptions({
+  mutationKey: ["settings", "dashboards", "view"],
+  mutationFn: async ({ id, view }: { id: number; view: Partial<store.DashboardView> }): Promise<Dashboard> =>
+    dashboard(
+      await SettingsService.SaveDashboardView(id, {
+        defaultFilter: view.defaultFilter ?? domain.Filter.$zero,
+        defaultSort: view.defaultSort ?? domain.Sort.$zero,
+        showDrafts: view.showDrafts ?? null,
+      }),
+    ),
+  onSuccess: (d, _vars, _result, { client }) => {
+    client.setQueryData(settingsKeys.dashboard(d.id), d);
+    return Promise.all([
+      client.invalidateQueries({ queryKey: settingsKeys.dashboards }),
+      client.invalidateQueries({
+        queryKey: dashboardDataKeys.dashboard(d.id),
+        predicate: (q) => isViewQuery(q) && q.queryKey[3] === "" && q.queryKey[4] === "" && q.queryKey[5] === null,
+      }),
+    ]);
   },
 });
 

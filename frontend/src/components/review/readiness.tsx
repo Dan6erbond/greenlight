@@ -1,6 +1,5 @@
 import { CircleCheck, Circle } from "lucide-react";
-import { useState } from "react";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { core, type DashboardPR, domain, type ReadinessCheck } from "@/lib/api";
 import { percent, plural } from "./format";
 import { ProgressRing, progressSegments } from "./progress";
@@ -8,29 +7,27 @@ import { ProgressRing, progressSegments } from "./progress";
 type Mine = NonNullable<DashboardPR["mine"]>;
 
 /**
- * The merge-readiness circle of one of your pull requests. Hovering or
- * focusing it, or tapping it on a touch screen, opens the four checks as a
- * task list with the numbers behind each and what an open check waits on.
+ * The merge-readiness circle of one of your pull requests. Clicking or
+ * tapping it, or pressing Enter or Space on it, opens the checks as a task
+ * list with the numbers behind each and what an open check waits on; focus
+ * moves into the list and Escape closes it.
  */
 export function ReadinessRing({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
-  const [open, setOpen] = useState(false);
   return (
-    <HoverCard open={open} onOpenChange={setOpen} openDelay={150} closeDelay={100}>
-      <HoverCardTrigger asChild>
+    <Popover>
+      <PopoverTrigger asChild>
         <button
           type="button"
           className="shrink-0 rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           aria-label={`Merge readiness ${percent(mine.readiness)}%, show the checks`}
-          // A tap has no hover, so a click opens the card too.
-          onClick={() => setOpen(true)}
         >
           <ProgressRing segments={progressSegments(mine.readiness, "Merge readiness")} label="Merge readiness" />
         </button>
-      </HoverCardTrigger>
-      <HoverCardContent align="start" className="w-80">
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80" aria-label="Merge checks">
         <ReadinessDetails pr={pr} mine={mine} />
-      </HoverCardContent>
-    </HoverCard>
+      </PopoverContent>
+    </Popover>
   );
 }
 

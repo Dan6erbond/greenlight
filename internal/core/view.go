@@ -86,6 +86,8 @@ type RepoView struct {
 	Provider domain.ProviderKind `json:"provider"`
 	Host     string              `json:"host"`
 	FullPath string              `json:"fullPath"`
+	// URL is the repo's web page; empty when it is not known.
+	URL string `json:"url"`
 	// Capabilities are what the repo's server can report.
 	Capabilities domain.Capabilities `json:"capabilities"`
 }
@@ -132,6 +134,12 @@ type PRView struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 	BaseBranch string    `json:"baseBranch"`
 	HeadBranch string    `json:"headBranch"`
+	// AuthorURL, BaseBranchURL and HeadBranchURL are the web pages of the
+	// author's profile and the target and source branches; empty when not
+	// known, so the frontend shows plain text.
+	AuthorURL     string `json:"authorUrl"`
+	BaseBranchURL string `json:"baseBranchUrl"`
+	HeadBranchURL string `json:"headBranchUrl"`
 
 	// Dimmed is true for a pull request inside a kept stack that does not pass
 	// the filter, the drafts rule or the excluded authors (or, in "My PRs"

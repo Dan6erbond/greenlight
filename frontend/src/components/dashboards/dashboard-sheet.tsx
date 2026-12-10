@@ -42,6 +42,7 @@ import {
   type Dashboard,
   dashboardQuery,
   domain,
+  enumValues,
   errorMessage,
   type PinnedRepo,
   type ProviderStatus,
@@ -53,12 +54,13 @@ import {
   updateDashboardMutation,
 } from "@/lib/api";
 import { closeDashboardSheet, shellStore } from "@/stores/shell";
-import { defaultShowDrafts, filterInfo, reviewFilters } from "@/components/review/options";
+import { defaultShowDrafts, defaultSortOf, filterInfo, reviewFilters, sortsByMode } from "@/components/review/options";
 
 const sheetSchema = z.object({
   name: z.string().trim().min(1, "Give the dashboard a name."),
   mode: z.enum([domain.DashboardMode.ModeReviewing, domain.DashboardMode.ModeMyPRs]),
   defaultFilter: z.enum([domain.Filter.FilterNeedsMyReview, domain.Filter.FilterNotMine, domain.Filter.FilterAllOpen]),
+  defaultSort: z.enum(enumValues(domain.Sort)),
   showDrafts: z.boolean(),
   excludedAuthors: z.array(z.string()),
   repos: z.array(
@@ -103,6 +105,23 @@ function accountsOf(providers: ProviderStatus[] | undefined): PickableAccount[] 
   return (providers ?? []).flatMap((p) =>
     p.enabled ? p.servers.flatMap((s) => s.accounts.map((a) => ({ ...a, providerName: p.name }))) : [],
   );
+}
+
+/**
+ * The logins trimmed, with later duplicates dropped. Logins compare as Go's
+ * core.normalizeLogin compares them: ignoring case and a trailing "[bot]".
+ */
+function uniqueAuthors(logins: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of logins) {
+    const login = raw.trim();
+    const key = login.toLowerCase().replace(/\[bot\]$/, "");
+    if (login === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(login);
+  }
+  return out;
 }
 
 /** What the sheet asks of its form before closing. */
@@ -217,6 +236,7 @@ function DashboardForm({
     name: source ? (duplicate ? `${source.name} copy` : source.name) : "",
     mode,
     defaultFilter: filterInfo(source?.defaultFilter ?? "").value,
+    defaultSort: defaultSortOf(mode, source?.defaultSort),
     showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
     excludedAuthors: source?.excludedAuthors ?? [],
     repos: source?.repos ?? [],
@@ -225,13 +245,11 @@ function DashboardForm({
     defaultValues,
     validators: { onSubmit: sheetSchema },
     onSubmit: async ({ value }) => {
-      const modeChanged = source !== undefined && source.mode !== value.mode;
       const input = {
         name: value.name.trim(),
         mode: value.mode,
         defaultFilter: value.defaultFilter,
-        // A sort belongs to its mode; a new mode takes its own default.
-        defaultSort: source && !modeChanged ? source.defaultSort : domain.Sort.$zero,
+        defaultSort: value.defaultSort,
         showDrafts: value.showDrafts,
         repos: value.repos,
         excludedAuthors: value.excludedAuthors,
@@ -309,8 +327,12 @@ function DashboardForm({
                   onValueChange={(v) => {
                     if (!v || v === field.state.value) return;
                     field.handleChange(v as SheetValues["mode"]);
-                    // Drafts follow the new mode's default, as for a new dashboard.
-                    form.setFieldValue("showDrafts", defaultShowDrafts(v));
+                    // Drafts and sort follow the new mode's defaults, as for a
+                    // new dashboard; back in the source's mode they return to
+                    // its stored values.
+                    const back = source !== undefined && v === source.mode;
+                    form.setFieldValue("showDrafts", back ? source.showDrafts : defaultShowDrafts(v));
+                    form.setFieldValue("defaultSort", defaultSortOf(v, back ? source.defaultSort : undefined));
                   }}
                   aria-labelledby="dashboard-mode"
                   className={wrappingGroup}
@@ -355,8 +377,8 @@ function DashboardForm({
                         ))}
                       </ToggleGroup>
                       <p className="text-sm text-muted-foreground">
-                        {filterInfo(field.state.value).description} The dashboard opens with this filter; its page
-                        can switch to another for a while.
+                        {filterInfo(field.state.value).description} The dashboard opens with this filter. A filter
+                        chosen on its page becomes the new default.
                       </p>
                     </div>
                   </div>
@@ -364,6 +386,36 @@ function DashboardForm({
               </form.Field>
             ) : null
           }
+        </form.Subscribe>
+        <form.Subscribe selector={(s) => s.values.mode}>
+          {(currentMode) => (
+            <form.Field name="defaultSort">
+              {(field) => (
+                <div className={fieldRow}>
+                  <Label htmlFor="dashboard-sort" className={fieldLabel}>
+                    Default sort
+                  </Label>
+                  <div className={fieldBody}>
+                    <Select value={field.state.value} onValueChange={(v) => field.handleChange(v as SheetValues["defaultSort"])}>
+                      <SelectTrigger id="dashboard-sort" className="h-10 w-full" aria-describedby="dashboard-sort-description">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(sortsByMode[currentMode] ?? []).map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {o.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p id="dashboard-sort-description" className="text-sm text-muted-foreground">
+                      The dashboard opens sorted this way. A sort chosen on its page becomes the new default.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </form.Field>
+          )}
         </form.Subscribe>
         <form.Field name="showDrafts">
           {(field) => (
@@ -397,14 +449,16 @@ function DashboardForm({
                 <TagsInput
                   className="w-full"
                   value={field.state.value}
-                  onValueChange={field.handleChange}
+                  // Only empty entries are refused here: checking for
+                  // duplicates in onValidate would also refuse a tag being
+                  // edited, which is still in the list. Duplicates are
+                  // dropped from the new list instead.
+                  onValueChange={(v) => field.handleChange(uniqueAuthors(v))}
                   editable
                   addOnPaste
                   addOnTab
                   blurBehavior="add"
-                  onValidate={(v) =>
-                    v.trim() !== "" && !field.state.value.some((a) => a.toLowerCase() === v.trim().toLowerCase())
-                  }
+                  onValidate={(v) => v.trim() !== ""}
                 >
                   <TagsInputList>
                     {field.state.value.map((a) => (

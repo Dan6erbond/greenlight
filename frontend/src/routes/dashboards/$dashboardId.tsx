@@ -1,10 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate as useAppNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { ChevronDown, Copy, FolderGit2, Pencil, TriangleAlert } from "lucide-react";
+import { parseAsBoolean, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ItemList } from "@/components/review/item-card";
+import { defaultSortOf, filterInfo } from "@/components/review/options";
 import { RefreshButton, RepoProblems, rateLimitsFor, SyncLine } from "@/components/review/sync-status";
 import { TotalsHeader } from "@/components/review/totals-header";
 import { EmptyItems, ViewControls } from "@/components/review/view-controls";
@@ -24,19 +26,38 @@ import {
   dashboardViewedQuery,
   dashboardViewQuery,
   domain,
+  enumValues,
   errorMessage,
   nativeContextMenu,
   refreshDashboard,
   repoParamOf,
+  saveDashboardViewMutation,
+  type store,
+  type ViewOptions,
 } from "@/lib/api";
-import { type DashboardSearch, dashboardSearchSchema } from "@/lib/search";
 import { openDuplicateDashboard, openEditDashboard } from "@/stores/shell";
-import { syncStatusStore } from "@/stores/sync-status";
+import { refreshRateLimits, syncStatusStore } from "@/stores/sync-status";
 
 export const Route = createFileRoute("/dashboards/$dashboardId")({
-  validateSearch: dashboardSearchSchema,
   component: DashboardPage,
 });
+
+/**
+ * The page's search parameters, read and written through nuqs. Each overrides
+ * the dashboard's stored default; unknown values read as absent, so an old
+ * link still opens. Filters ("Reviewing" mode): needs_my_review, not_mine,
+ * all_open. Sorts: each mode's, as in components/review/options. Drafts: true
+ * or false.
+ */
+const viewParams = {
+  filter: parseAsStringLiteral(enumValues(domain.Filter)),
+  sort: parseAsStringLiteral(enumValues(domain.Sort)),
+  drafts: parseAsBoolean,
+};
+
+function useViewParams() {
+  return useQueryStates(viewParams, { history: "replace" });
+}
 
 /** The shipped background refresh interval, until the app settings load. */
 const defaultRefreshMinutes = 5;
@@ -47,12 +68,12 @@ const defaultRefreshMinutes = 5;
  * it. This route owns the data (queries, sync status, the URL's search
  * parameters) and hands plain view-model values to the presentational
  * components in components/review, which a repo page can reuse. The filter,
- * sort and drafts toggle live in the URL, so they last until the user leaves
- * the dashboard; the stored defaults are edited in the dashboard sheet.
+ * sort and drafts toggle live in the URL through nuqs and are saved as the
+ * dashboard's defaults on each change, which the dashboard sheet edits too.
  */
 function DashboardPage() {
   const { dashboardId } = Route.useParams();
-  const search = Route.useSearch();
+  const [search] = useViewParams();
   const id = Number(dashboardId);
   const valid = Number.isInteger(id);
   const dashboard = useQuery({ ...dashboardQuery(id), enabled: valid });
@@ -60,7 +81,19 @@ function DashboardPage() {
   // A random offset per dashboard keeps pinned repos from refreshing in lockstep.
   const [offsetMs] = useState(() => Math.floor(Math.random() * 30_000));
   const visible = useDocumentVisible();
-  const view = useQuery({ ...dashboardViewQuery(id, search), enabled: valid });
+  const options: ViewOptions = {
+    filter: search.filter ?? undefined,
+    sort: search.sort ?? undefined,
+    drafts: search.drafts ?? undefined,
+  };
+  // The previous view of this dashboard stays while another filter or sort
+  // loads, and while a saved choice moves from the URL to the stored default;
+  // another dashboard's view never stands in.
+  const view = useQuery({
+    ...dashboardViewQuery(id, options),
+    enabled: valid,
+    placeholderData: (previous, query) => (query?.queryKey[1] === id ? previous : undefined),
+  });
   const hasRepos = (dashboard.data?.repos.length ?? 0) > 0;
   const sync = useQuery({
     ...dashboardSyncQuery(id, app.data?.refreshIntervalMinutes ?? defaultRefreshMinutes, offsetMs, visible),
@@ -147,6 +180,7 @@ function DashboardPage() {
             syncedAt={view.data.syncedAt}
             error={sync.isError ? errorMessage(sync.error) : lastError}
             rateLimits={rateLimitsFor(Object.values(allRateLimits), view.data.repos)}
+            onRateLimitsOpen={() => void refreshRateLimits()}
           />
           <DashboardBody dashboard={d} data={view.data} syncing={syncing} />
         </>
@@ -157,24 +191,46 @@ function DashboardPage() {
 
 /**
  * The dashboard's problems, totals, view controls and items. A choice in the
- * controls that equals the dashboard's stored default is dropped from the
- * URL, so the default view keeps sharing its cached query with the start
- * screen.
+ * controls is shown at once through the URL and saved as the dashboard's
+ * default, so the dashboard reopens with it and the sheet shows it. A choice
+ * equal to the default it replaces does not enter the URL, and once the save
+ * lands the URL drops it again, so the default view keeps sharing its cached
+ * query with the start screen.
  */
 function DashboardBody({ dashboard, data, syncing }: { dashboard: Dashboard; data: DashboardData; syncing: boolean }) {
-  const navigate = Route.useNavigate();
   const appNavigate = useAppNavigate();
+  const [, setSearch] = useViewParams();
+  const save = useMutation(saveDashboardViewMutation);
   const v = data.view;
-  const setSearch = (patch: Partial<DashboardSearch>) =>
-    void navigate({ search: (s) => ({ ...s, ...patch }), replace: true });
+  // What the dashboard opens with, resolved as Go resolves empty values.
+  const defaults = {
+    filter: filterInfo(dashboard.defaultFilter).value,
+    sort: defaultSortOf(dashboard.mode, dashboard.defaultSort),
+    drafts: dashboard.showDrafts,
+  };
+  const choose = (param: "filter" | "sort" | "drafts", value: string | boolean, stored: Partial<store.DashboardView>) => {
+    if (value === defaults[param]) {
+      void setSearch({ [param]: null });
+      return;
+    }
+    void setSearch({ [param]: value });
+    save.mutate(
+      { id: dashboard.id, view: stored },
+      {
+        // The choice is the stored default now; the URL no longer needs it.
+        onSuccess: () => void setSearch({ [param]: null }),
+        onError: (e) => toast.error("The choice could not be saved as the default", { description: errorMessage(e) }),
+      },
+    );
+  };
   const controls = {
     mode: v.mode,
     filter: v.filter,
     sort: v.sort,
     showDrafts: v.showDrafts,
-    onFilterChange: (f: domain.Filter) => setSearch({ filter: f === dashboard.defaultFilter ? undefined : f }),
-    onSortChange: (s: DashboardSearch["sort"]) => setSearch({ sort: s === dashboard.defaultSort ? undefined : s }),
-    onShowDraftsChange: (on: boolean) => setSearch({ drafts: on === dashboard.showDrafts ? undefined : on }),
+    onFilterChange: (f: domain.Filter) => choose("filter", f, { defaultFilter: f }),
+    onSortChange: (s: domain.Sort) => choose("sort", s, { defaultSort: s }),
+    onShowDraftsChange: (on: boolean) => choose("drafts", on, { showDrafts: on }),
   };
   const firstSync = !data.syncedAt && syncing && data.repos.every((r) => !r.syncedAt);
   return (

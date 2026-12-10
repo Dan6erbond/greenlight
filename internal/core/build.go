@@ -32,9 +32,10 @@ type DashboardInput struct {
 	// when it is false, drafts are dropped (or dimmed inside a kept stack). The
 	// default for a new dashboard is the frontend's and the config's concern.
 	ShowDrafts bool
-	// Sort must fit the mode: "Quick wins" or "Waiting longest" for
-	// "Reviewing", "Needs my action" for "My PRs". Any other value falls back
-	// to the mode's default.
+	// Sort must fit the mode (see domain.Sort.FitsMode): "Quick wins" or
+	// "Waiting longest" for "Reviewing"; "Needs my action", "Recently
+	// updated", "Newest" or "Closest to merge" for "My PRs". Any other value
+	// falls back to the mode's default.
 	Sort domain.Sort
 	// ExcludedAuthors are logins whose pull requests are dropped (bots such as
 	// Dependabot). The comparison ignores case and a trailing "[bot]".
@@ -69,6 +70,8 @@ type RepoInput struct {
 	// altogether: no threads check, no threads awaiting anyone, no author
 	// replies.
 	Capabilities domain.Capabilities
+	// URL is the repo's web page; empty when it is not known.
+	URL string
 	// RequiredApprovals is the repo's "Required approvals" setting: nil
 	// follows the forge (each pull request's ApprovalRequirement), a number
 	// (zero included) replaces it for every pull request of the repo.
@@ -118,6 +121,7 @@ func BuildDashboard(in DashboardInput) DashboardView {
 			generated:  NewGeneratedMatcher(repo.Generated),
 			caps:       repo.Capabilities,
 			required:   repo.RequiredApprovals,
+			repoURL:    repo.URL,
 		}
 		for _, item := range repo.Items {
 			if item.Stack == nil && len(item.PRs) > 0 && inStack[prKey(repo.Repo, item.PRs[0].Number)] {
@@ -166,12 +170,14 @@ func stackedPRs(repos []RepoInput) map[string]bool {
 	return out
 }
 
+// effectiveSort is s when it is one of mode's sorts, and the mode's default
+// otherwise: "Quick wins" for "Reviewing", "Needs my action" for "My PRs".
 func effectiveSort(mode domain.DashboardMode, s domain.Sort) domain.Sort {
+	if s.FitsMode(mode) {
+		return s
+	}
 	if mode == domain.ModeMyPRs {
 		return domain.SortNeedsMyAction
-	}
-	if s == domain.SortQuickWins || s == domain.SortWaitingLongest {
-		return s
 	}
 	return domain.SortQuickWins
 }
@@ -187,6 +193,7 @@ type itemBuilder struct {
 	generated  *GeneratedMatcher
 	caps       domain.Capabilities
 	required   *int
+	repoURL    string
 }
 
 // leftOut reports whether a changed file is left out of the counts: the
@@ -202,7 +209,7 @@ func (b itemBuilder) build(repo domain.RepoRef, item domain.ReviewItem) (ItemVie
 		return ItemView{}, false
 	}
 	iv := ItemView{
-		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath, Capabilities: b.caps},
+		Repo: RepoView{Key: repo.Key(), Provider: repo.Provider, Host: repo.Host, FullPath: repo.FullPath, URL: b.repoURL, Capabilities: b.caps},
 		PRs:  make([]PRView, 0, len(item.PRs)),
 	}
 	if item.Stack != nil {
@@ -295,6 +302,10 @@ func basePRView(pr domain.PullRequest) PRView {
 		BaseBranch:  pr.BaseBranch,
 		HeadBranch:  pr.HeadBranch,
 		CheckStatus: pr.CheckStatus,
+
+		AuthorURL:     pr.AuthorURL,
+		BaseBranchURL: pr.BaseBranchURL,
+		HeadBranchURL: pr.HeadBranchURL,
 	}
 }
 

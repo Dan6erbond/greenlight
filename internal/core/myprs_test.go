@@ -258,3 +258,70 @@ func TestMyPRsSortNeedsMyAction(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func updated(h int) prOpt { return func(p *domain.PullRequest) { p.UpdatedAt = at(h) } }
+
+func sorted(s domain.Sort, items ...domain.ReviewItem) DashboardView {
+	in := input(domain.ModeMyPRs, items...)
+	in.Sort = s
+	return BuildDashboard(in)
+}
+
+func TestMyPRsSortRecentlyUpdated(t *testing.T) {
+	v := sorted(domain.SortRecentlyUpdated,
+		single(newPR(1, mine(), updated(10))),
+		single(newPR(2, mine(), updated(30))),
+		stack("s", newPR(3, mine(), updated(5)), newPR(4, mine(), updated(40))),
+		// The other author's pull request is dimmed, so its update does not count.
+		stack("t", newPR(5, mine(), updated(1)), newPR(6, author("bob"), updated(100))),
+	)
+	if v.Sort != domain.SortRecentlyUpdated {
+		t.Errorf("sort = %q", v.Sort)
+	}
+	want := []string{"3+4", "2", "1", "5+6"}
+	if got := numbers(v); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestMyPRsSortNewest(t *testing.T) {
+	v := sorted(domain.SortNewest,
+		single(newPR(1, mine(), created(10))),
+		single(newPR(2, mine(), created(30))),
+		stack("s", newPR(3, mine(), created(5)), newPR(4, mine(), created(20))),
+	)
+	want := []string{"2", "3+4", "1"}
+	if got := numbers(v); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestMyPRsSortClosestToMerge(t *testing.T) {
+	v := sorted(domain.SortClosestToMerge,
+		single(newPR(1, mine(), approvals(0, 1), ci(domain.ChecksFailing))), // half ready
+		// Three quarters ready with two open checks: half the approvals, one of two threads resolved.
+		single(newPR(2, mine(), approvals(1, 2), thread(domain.Thread{Resolved: true}), thread(domain.Thread{}))),
+		single(newPR(3, mine(), approvals(1, 1))), // ready
+		// Three quarters ready with one open check: no approval yet.
+		single(newPR(4, mine(), approvals(0, 1))),
+	)
+	want := []string{"3", "4", "2", "1"}
+	if got := numbers(v); !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestMyPRsSortFallsBack(t *testing.T) {
+	for _, s := range []domain.Sort{"", domain.SortQuickWins, "nonsense"} {
+		if v := sorted(s, single(newPR(1, mine()))); v.Sort != domain.SortNeedsMyAction {
+			t.Errorf("sort %q became %q, want needs my action", s, v.Sort)
+		}
+	}
+	for _, s := range []domain.Sort{domain.SortRecentlyUpdated, domain.SortNewest, domain.SortClosestToMerge} {
+		in := input(domain.ModeReviewing, single(newPR(1)))
+		in.Sort = s
+		if v := BuildDashboard(in); v.Sort != domain.SortQuickWins {
+			t.Errorf("reviewing sort %q became %q, want quick wins", s, v.Sort)
+		}
+	}
+}

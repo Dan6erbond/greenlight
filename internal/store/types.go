@@ -209,6 +209,15 @@ type DashboardInput struct {
 	ExcludedAuthors []string     `json:"excludedAuthors"`
 }
 
+// DashboardView is the filter, sort and drafts setting a dashboard opens
+// with, as the dashboard page saves them on each change. Empty values keep
+// the stored ones.
+type DashboardView struct {
+	DefaultFilter domain.Filter `json:"defaultFilter"`
+	DefaultSort   domain.Sort   `json:"defaultSort"`
+	ShowDrafts    *bool         `json:"showDrafts"`
+}
+
 // RepoKey identifies a repo for its settings. Host and path compare
 // case-insensitively; the provider kind is stored lower-cased.
 type RepoKey struct {
@@ -246,16 +255,10 @@ func DefaultShowDraftsFor(mode domain.DashboardMode) bool {
 	return mode == domain.ModeMyPRs
 }
 
-// sortFitsMode reports whether a sort belongs to a mode: "Quick wins" and
-// "Waiting longest" to "Reviewing", "Needs my action" to "My PRs".
+// sortFitsMode reports whether a sort belongs to a mode (see
+// domain.Sort.FitsMode).
 func sortFitsMode(s domain.Sort, mode domain.DashboardMode) bool {
-	switch mode {
-	case domain.ModeReviewing:
-		return s == domain.SortQuickWins || s == domain.SortWaitingLongest
-	case domain.ModeMyPRs:
-		return s == domain.SortNeedsMyAction
-	}
-	return false
+	return s.FitsMode(mode)
 }
 
 // normalizeKind trims and lower-cases a provider kind.

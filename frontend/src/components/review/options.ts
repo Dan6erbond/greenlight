@@ -1,4 +1,7 @@
-import { domain, Sort } from "@/lib/api";
+import { domain } from "@/lib/api";
+
+const Sort = domain.Sort;
+type Sort = domain.Sort;
 
 /**
  * The filters of a "Reviewing" dashboard with their names, shared by the
@@ -32,8 +35,23 @@ export const sortsByMode: Record<string, readonly { value: Sort; label: string }
     { value: Sort.SortQuickWins, label: "Quick wins" },
     { value: Sort.SortWaitingLongest, label: "Waiting longest" },
   ],
-  [domain.DashboardMode.ModeMyPRs]: [{ value: Sort.SortNeedsMyAction, label: "Needs my action" }],
+  [domain.DashboardMode.ModeMyPRs]: [
+    { value: Sort.SortNeedsMyAction, label: "Needs my action" },
+    { value: Sort.SortRecentlyUpdated, label: "Recently updated" },
+    { value: Sort.SortNewest, label: "Newest" },
+    { value: Sort.SortClosestToMerge, label: "Closest to merge" },
+  ],
 };
+
+/**
+ * The sort a dashboard of a mode opens with: `stored` when it is one of the
+ * mode's sorts, otherwise the mode's default (the first), as Go's
+ * core.effectiveSort decides.
+ */
+export function defaultSortOf(mode: string, stored?: string): Sort {
+  const sorts = sortsByMode[mode] ?? [];
+  return sorts.find((s) => s.value === stored)?.value ?? sorts[0]?.value ?? Sort.SortQuickWins;
+}
 
 /**
  * Whether a new dashboard of a mode shows drafts, as Go's

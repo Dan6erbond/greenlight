@@ -273,6 +273,18 @@ func (s *SettingsService) UpdateDashboard(ctx context.Context, id int64, in stor
 	return out, err
 }
 
+// SaveDashboardView stores the filter, sort and drafts setting a dashboard
+// opens with, as the dashboard page changes them; empty values keep the
+// stored ones.
+func (s *SettingsService) SaveDashboardView(ctx context.Context, id int64, v store.DashboardView) (store.Dashboard, error) {
+	var out store.Dashboard
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.SaveDashboardView(ctx, id, v)
+		return err
+	})
+	return out, err
+}
+
 // DeleteDashboard removes a dashboard.
 func (s *SettingsService) DeleteDashboard(ctx context.Context, id int64) error {
 	return s.withStore(func(st *store.Store) error {

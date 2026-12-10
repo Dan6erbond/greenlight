@@ -67,6 +67,23 @@ export function BrowserLink({ url, children, className }: { url: string; childre
   );
 }
 
+/**
+ * Text that opens `url` in the browser when there is one, and plain
+ * (selectable) text otherwise.
+ */
+export function MaybeLink({ url, children, className }: { url?: string; children: ReactNode; className?: string }) {
+  return url ? (
+    <BrowserLink url={url} className={className}>
+      {children}
+    </BrowserLink>
+  ) : (
+    <span className={cn("select-text", className)}>{children}</span>
+  );
+}
+
+/** A repo to name beside a pull request, with its web page when known. */
+export type RepoLabel = { name: string; url?: string };
+
 /** A small icon-and-text fact in a row's meta line. */
 function Fact({ icon: Icon, children, className }: { icon: typeof Clock; children: ReactNode; className?: string }) {
   return (
@@ -149,17 +166,26 @@ function Title({ pr }: { pr: DashboardPR }) {
   );
 }
 
-/** Author and branches, shown under the title. */
-function Origin({ pr, repo }: { pr: DashboardPR; repo?: string }) {
+/**
+ * Repo, author and branches, shown under the title; each opens its page in
+ * the browser where the forge has one.
+ */
+function Origin({ pr, repo }: { pr: DashboardPR; repo?: RepoLabel }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      {repo ? <span className="select-text">{repo}</span> : null}
+      {repo ? <MaybeLink url={repo.url}>{repo.name}</MaybeLink> : null}
       {repo ? <span aria-hidden>·</span> : null}
-      <span className="select-text">{pr.author}</span>
+      <MaybeLink url={pr.authorUrl}>{pr.author}</MaybeLink>
       <span aria-hidden>·</span>
       <Fact icon={GitBranch} className="min-w-0">
-        <span className="truncate select-text">
-          {pr.headBranch} into {pr.baseBranch}
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
+          <MaybeLink url={pr.headBranchUrl} className="min-w-0 truncate">
+            {pr.headBranch}
+          </MaybeLink>
+          <span>into</span>
+          <MaybeLink url={pr.baseBranchUrl} className="min-w-0 truncate">
+            {pr.baseBranch}
+          </MaybeLink>
         </span>
       </Fact>
     </span>
@@ -202,7 +228,7 @@ const ringSlot = "flex w-11 shrink-0 justify-center pt-0.5";
  * approvals, your last review with the "changes since" link and the
  * re-review badge, and the threads you started that the author answered.
  */
-export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: string }) {
+export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: RepoLabel }) {
   const now = useNow();
   const r = pr.review;
   if (!r) return null;
@@ -307,11 +333,11 @@ const reviewerIcons: Record<string, { icon: typeof Check; className: string; lab
 
 /**
  * One of your pull requests on a "My PRs" dashboard: merge readiness as a
- * circle with the checks in its hover card, what it needs from you, the
+ * circle with the checks in its popover, what it needs from you, the
  * reviewers and their verdicts, threads, checks, conflicts, commits behind
  * where the forge reports them, and how long since a reviewer last acted.
  */
-export function MyPRRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: string }) {
+export function MyPRRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: RepoLabel }) {
   const now = useNow();
   const m = pr.mine;
   const noActivity = pr.waitingSince === pr.createdAt;

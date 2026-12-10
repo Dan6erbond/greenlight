@@ -1,8 +1,9 @@
-import { ExternalLink, Layers } from "lucide-react";
+import { ChevronRight, ExternalLink, Layers } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type DashboardItem, domain } from "@/lib/api";
 import { formatCount, plural } from "./format";
-import { MyPRRow, ReviewingRow, BrowserLink } from "./pr-row";
+import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
 import { ProgressRing, progressSegments } from "./progress";
 
 /**
@@ -23,7 +24,9 @@ export function ItemList({ items, mode, showRepo }: { items: DashboardItem[]; mo
 
 /**
  * One review item: a single pull request, or a stack with its
- * combined progress and its pull requests in order, bottom first.
+ * combined progress and its pull requests in order, bottom first. A stack
+ * starts expanded; its header collapses it to the header and the combined
+ * progress.
  */
 export function ItemCard({ item, mode, showRepo }: { item: DashboardItem; mode: string; showRepo: boolean }) {
   const Row = mode === domain.DashboardMode.ModeMyPRs ? MyPRRow : ReviewingRow;
@@ -33,43 +36,58 @@ export function ItemCard({ item, mode, showRepo }: { item: DashboardItem; mode: 
     if (!pr) return null;
     return (
       <Card className="gap-0 py-0">
-        <Row pr={pr} caps={caps} repo={showRepo ? item.repo.fullPath : undefined} />
+        <Row pr={pr} caps={caps} repo={showRepo ? { name: item.repo.fullPath, url: item.repo.url } : undefined} />
       </Card>
     );
   }
 
   const s = item.stack;
   return (
-    <Card className="@container gap-0 py-0" aria-label={`Stack of ${plural(item.prs.length, "pull request")}`}>
-      <div className="flex flex-col gap-2 border-b bg-muted/40 px-3 py-2.5 @md:flex-row @md:items-center @md:justify-between">
-        <div className="flex min-w-0 items-center gap-2">
-          <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <div className="flex min-w-0 flex-col">
-            <span className="text-sm font-medium">
-              {s.native && s.number > 0 ? `Stack #${s.number}` : "Stack"} of {plural(item.prs.length, "pull request")}
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {showRepo ? `${item.repo.fullPath}, ` : ""}onto {s.baseBranch}
-              {s.native ? "" : ", inferred from the branches"}
-            </span>
+    <Collapsible defaultOpen className="group/stack">
+      <Card className="@container gap-0 py-0" aria-label={`Stack of ${plural(item.prs.length, "pull request")}`}>
+        <div className="flex flex-col gap-2 bg-muted/40 px-3 py-2.5 group-data-[state=open]/stack:border-b @md:flex-row @md:items-center @md:justify-between">
+          <div className="flex min-w-0 items-center gap-2">
+            <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <ChevronRight
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/stack:rotate-90"
+                aria-hidden
+              />
+              <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm font-medium">
+                  {s.native && s.number > 0 ? `Stack #${s.number}` : "Stack"} of {plural(item.prs.length, "pull request")}
+                </span>
+                <span className="truncate text-xs text-muted-foreground">
+                  onto {s.baseBranch}
+                  {s.native ? "" : ", inferred from the branches"}
+                </span>
+              </span>
+            </CollapsibleTrigger>
+            {showRepo ? (
+              <MaybeLink url={item.repo.url} className="shrink-0 text-xs text-muted-foreground">
+                {item.repo.fullPath}
+              </MaybeLink>
+            ) : null}
+            {s.url ? (
+              <BrowserLink url={s.url} className="ml-1 shrink-0 text-xs">
+                Open stack
+                <ExternalLink className="size-3" aria-hidden />
+              </BrowserLink>
+            ) : null}
           </div>
-          {s.url ? (
-            <BrowserLink url={s.url} className="ml-1 shrink-0 text-xs">
-              Open stack
-              <ExternalLink className="size-3" aria-hidden />
-            </BrowserLink>
-          ) : null}
+          <StackProgress item={item} />
         </div>
-        <StackProgress item={item} />
-      </div>
-      <ol className="flex flex-col divide-y" aria-label="Pull requests, bottom first">
-        {item.prs.map((pr) => (
-          <li key={pr.id || pr.number}>
-            <Row pr={pr} caps={caps} />
-          </li>
-        ))}
-      </ol>
-    </Card>
+        <CollapsibleContent>
+          <ol className="flex flex-col divide-y" aria-label="Pull requests, bottom first">
+            {item.prs.map((pr) => (
+              <li key={pr.id || pr.number}>
+                <Row pr={pr} caps={caps} />
+              </li>
+            ))}
+          </ol>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
   );
 }
 

@@ -51,47 +51,55 @@ export function SyncLine({
   syncedAt,
   error,
   rateLimits,
+  onRateLimitsOpen,
 }: {
   syncing: boolean;
   syncedAt: string | null | undefined;
   error: string | null | undefined;
   rateLimits: RateLimitStatus[];
+  /** Called when the budgets popover opens, so the caller can re-read them. */
+  onRateLimitsOpen?: () => void;
 }) {
   const now = useNow();
   const holds = rateLimits.filter((l) => l.backoffUntil && new Date(l.backoffUntil).getTime() > now);
   return (
-    <div className="flex flex-col gap-1 text-sm" aria-live="polite">
+    <div className="flex flex-col gap-1 text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="text-muted-foreground">
+          {/* Only the start of a sync is announced; the relative time ticks
+              every minute and would be read aloud each time. */}
+          <span aria-live="polite">{syncing ? "Syncing with the forges…" : ""}</span>
           {syncing
-            ? "Syncing with the forges…"
+            ? null
             : syncedAt
               ? `Synced ${ago(syncedAt, now)}.`
               : "Not every repo has synced yet; showing what the cache holds."}
         </p>
-        {rateLimits.length > 0 ? <RateLimits limits={rateLimits} now={now} /> : null}
+        {rateLimits.length > 0 ? <RateLimits limits={rateLimits} now={now} onOpen={onRateLimitsOpen} /> : null}
       </div>
-      {holds.map((h) => (
-        <p key={h.host} className="flex items-start gap-1.5 text-warning">
-          <Hourglass className="mt-0.5 size-4 shrink-0" aria-hidden />
-          Holding back requests to {h.host} until {clockTime(h.backoffUntil as string)}
-          {h.backoffReason ? `: ${h.backoffReason}` : ""}.
-        </p>
-      ))}
-      {error && !syncing ? <p className="text-danger">{error}</p> : null}
+      <div aria-live="polite" className="flex flex-col gap-1 empty:hidden">
+        {holds.map((h) => (
+          <p key={h.host} className="flex items-start gap-1.5 text-warning">
+            <Hourglass className="mt-0.5 size-4 shrink-0" aria-hidden />
+            Holding back requests to {h.host} until {clockTime(h.backoffUntil as string)}
+            {h.backoffReason ? `: ${h.backoffReason}` : ""}.
+          </p>
+        ))}
+        {error && !syncing ? <p className="text-danger">{error}</p> : null}
+      </div>
     </div>
   );
 }
 
 /** The remaining API budgets, in a popover; the button shows the scarcest. */
-function RateLimits({ limits, now }: { limits: RateLimitStatus[]; now: number }) {
+function RateLimits({ limits, now, onOpen }: { limits: RateLimitStatus[]; now: number; onOpen?: () => void }) {
   const budgets = limits.flatMap((l) => l.budgets).filter((b) => b.limit > 0);
   const scarcest = budgets.reduce<(typeof budgets)[number] | undefined>(
     (min, b) => (!min || b.remaining / b.limit < min.remaining / min.limit ? b : min),
     undefined,
   );
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => (open ? onOpen?.() : undefined)}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="h-8 text-muted-foreground">
           <Gauge aria-hidden />

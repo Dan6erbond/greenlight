@@ -1,10 +1,10 @@
-import { FilePen, Inbox } from "lucide-react";
+import { Check, FilePen, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { domain, type Sort } from "@/lib/api";
+import { domain } from "@/lib/api";
 import { reviewFilters, sortsByMode } from "./options";
 
 /**
@@ -26,7 +26,7 @@ export function ViewControls({
   sort: string;
   showDrafts: boolean;
   onFilterChange: (filter: domain.Filter) => void;
-  onSortChange: (sort: Sort) => void;
+  onSortChange: (sort: domain.Sort) => void;
   onShowDraftsChange: (show: boolean) => void;
 }) {
   const reviewing = mode === domain.DashboardMode.ModeReviewing;
@@ -56,7 +56,7 @@ export function ViewControls({
       ) : null}
       <div className="flex flex-wrap items-center gap-2 @2xl:ml-auto">
         {sorts.length > 1 ? (
-          <Select value={sort} onValueChange={(s) => onSortChange(s as Sort)}>
+          <Select value={sort} onValueChange={(s) => onSortChange(s as domain.Sort)}>
             <SelectTrigger className="h-10 min-w-40" aria-label="Sort">
               <SelectValue />
             </SelectTrigger>
@@ -78,7 +78,8 @@ export function ViewControls({
           onPressedChange={onShowDraftsChange}
           aria-label="Show drafts"
         >
-          <FilePen aria-hidden />
+          {/* A check while drafts are shown, so the state reads without relying on colour. */}
+          {showDrafts ? <Check aria-hidden /> : <FilePen aria-hidden />}
           Drafts
         </Toggle>
       </div>
