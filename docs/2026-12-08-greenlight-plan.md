@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, repo pages in the sidebar, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass.
+**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, repo pages in the sidebar, file categories, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass. Paused on 2026-12-10 near the 5-hour usage limit.
 
-**Next**: the split view (several dashboards or repos open at once), then file categories, then the end-to-end check.
+**Next**: the split view (needs your choice between panes in one window and separate windows; my recommendation is panes with shadcn's Resizable, so one sidebar highlights every open dashboard), the small category follow-ups, then the end-to-end check against real repos.
 
-**Needs you**: nothing blocks. You confirmed on 2026-12-10 that the right-click "Edit" and "Duplicate" entries and mouse dragging work; a second launch only marks the window active in the taskbar instead of bringing it forward, which you accept for now.
+**Needs you**: decide panes or windows for the split view, and say which usage limit applies when you resume. Nothing else blocks.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -373,12 +373,21 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 **Not verified**: the toggles in light mode, the multi-segment progress with real data (nothing passes two segments yet), clicking through the new links, GitHub views.
 
 </details>
-### 🟡 File categories with their own color in the progress bar
-**Status**: open
-**Notes**: your request, 2026-12-10. It comes after the dashboard views batch, because it needs per-category line counts from the core, not only a new color in the bar.
-**Scope**: named file categories, each with globs and a color, set at three levels: app-wide in Settings, per dashboard in the dashboard sheet, and per repo next to the ignore globs (dashboard level added at your request, 2026-12-10). The levels add up: a dashboard or repo can add globs to an existing category or add its own category. A file matched by two categories counts in the most specific level's category (repo, then dashboard, then app), and within one level in the first listed. The shipped default is a "Tests" category in yellow matching `spec/**`, `**/*.spec.ts` and the usual test patterns. A file in a category stays visible and counted, unlike an ignored file, but its unreviewed lines show in the category's color in the pull request, stack and dashboard progress bars, with the split in the tooltip ("120 lines left, of which 80 in Tests"). The core reports remaining lines per category; the frontend draws the progress (bar or circle, whichever the views use) in segments. Hovering a category's segment shows a tooltip with the category's name and its remaining lines ("Tests: 80 lines left"), so the color never has to be remembered (your request, 2026-12-10).
-**Decision**: each category has a switch "Count in the estimate" that decides whether its lines count towards the time estimate and the "lines left" headline; it is off by default for Tests, because you don't review test files and the estimate should reflect what you actually read (agreed 2026-12-10). The category's lines stay visible in the progress either way.
+### ✅ ~~File categories with their own color in the progress bar~~
+**Status**: done
+**Reason**: built, reviewed (no bugs) and merged on 2026-12-10; checked live against an internal project in the browser pane.
 
+<details>
+<summary>What it does and decisions</summary>
+
+Categories (name, globs, one of eight theme colors, "Count in the estimate") at app level in Settings, per dashboard in the sheet and per repo in the repo settings, edited with one shared container-query editor. Levels add up by name (case-insensitive); for a file the repo level wins, then the dashboard, then the app, and within a level the first listed. For a category's color and switch the most specific level that names it wins. The shipped yellow "Tests" category (`spec/**`, `**/*.spec.ts`, `**/*.test.*`, `**/*_test.go`, `**/__tests__/**`, `**/test/**`, `**/tests/**`, not in the estimate) is seeded once and covered by "Restore shipped defaults"; categories are in the export and import. The core reports lines and files per category on every pull request, stack and dashboard total; the estimate, the "lines left" headline and the "Quick wins" sort use only counted lines. Rings and bars (lines and files) draw one segment per category with a native tooltip ("Tests: 80 lines left"), and the header and rows show the split.
+
+</details>
+
+### 🟡 Category follow-ups from the review
+**Status**: open
+**Notes**: two minor points from the file categories review, 2026-12-10, plus the unreviewed parts.
+**Scope**: the dashboard header merges a category across repos into one entry with the first item's color and switch, so when repos disagree (one repo counts "Tests" in the estimate, another doesn't) the header ring colors and labels all of it alike; merge by name plus switch and color instead (`addCategory` in `internal/core/categories.go`). The header's category order follows the item sort; sort merged categories by a stable rank (app order, then name). The reviewer didn't reach the swatch picker and switch wiring in `frontend/src/components/settings/category-editor.tsx`, the repo settings page diff and the new tests; review those. Consider shadcn Tooltip instead of the native `title` tooltips on segments.
 ### ✅ ~~Repo pages in the sidebar~~
 **Status**: done
 **Reason**: built, reviewed, fixed and merged on 2026-12-10; checked live against an internal GitLab in the browser pane against the server build.
@@ -420,3 +429,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-10: dashboard views built for both modes with Duplicate, the Edit split button, container-query sheet layout and taskbar badge; Wails server mode adopted for agent UI checks; GitHub kept out of agent test runs; review stopped early at the end of the week's usage.
 - 2026-12-10: dashboard views reviewed, fixed with your feedback and merged.
 - 2026-12-10: repo pages in the sidebar built, reviewed, fixed and merged.
+- 2026-12-10: file categories built, reviewed and merged; paused near the 5-hour limit.
