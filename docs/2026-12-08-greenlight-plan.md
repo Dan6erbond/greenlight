@@ -2,9 +2,9 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, the dashboard sheet with repo picker and reordering, the dashboard and repo settings, and `GREENLIGHT_ENABLED_PROVIDERS`. The dashboard views for both modes are built and checked live against an internal GitLab but not reviewed yet; they sit as one WIP commit on the branch `worktree-agent-ab89b0822005a99c4` (worktree `.claude/worktrees/agent-ab89b0822005a99c4`), and your `bin\greenlight.exe` was built from that branch on 2026-12-10. Paused at the end of the week's usage.
+**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass.
 
-**Next**: finish the review of the dashboard views (the reviewer was stopped early; its partial findings go into the views task), fix its findings together with your feedback listed in that task, merge, build and remove the worktree; then repo pages in the sidebar, then file categories, then the end-to-end check.
+**Next**: repo pages in the sidebar, then the split view, then file categories, then the end-to-end check.
 
 **Needs you**: nothing blocks. You confirmed on 2026-12-10 that the right-click "Edit" and "Duplicate" entries and mouse dragging work; a second launch only marks the window active in the taskbar instead of bringing it forward, which you accept for now.
 
@@ -357,14 +357,22 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 Frontend: dashboard views for both modes
-**Status**: in progress
-**Reason**: built on the branch `worktree-agent-ab89b0822005a99c4` (one WIP commit, tests and `wails3 build` pass); review, fixes and merge are left.
-**Your feedback for the fix round**: stack cards collapse with shadcn Collapsible, starting expanded; the page's filter, sort and drafts choices live in nuqs search params and are saved to the dashboard in the backend; the drafts toggle's active state looks clearly different from hover (a check icon or a filled style), and the same for the other toggles; "My PRs" gets the sorts "Recently updated", "Newest" and "Closest to merge" besides "Needs my action", because the default puts many stale merge requests on top ("Recently updated" puts stale ones last, which is enough: no separate "Stale" section, your decision 2026-12-10); the author, repo and branches of a pull request become links wherever the forge can give their URLs (the author's profile, the repo, the source and target branch), as plain text otherwise.
-**Partial review**: the reviewer stopped early at the soft stop. It found no bugs in what it read: the core additions (dashboard totals leave out dimmed pull requests, the "My PRs" average readiness, the drafts override), the Duplicate menu wiring, the softer sidebar entry and the new progress-track color. Still to review: the components under `frontend/src/components/review/`, the "waiting since" timer in `frontend/src/hooks/use-now.ts`, the dashboard page, the start screen headlines and the taskbar badge count, the dashboard sheet's container layout and duplicate save, cancel and reset logic, and the use of DiceUI's tags input and date-fns.
-**Testing**: agents never use `wails3 dev` or desktop tools; they run `go build -tags server` with `GREENLIGHT_ENABLED_PROVIDERS=gitlab` and a scratch `GREENLIGHT_DATA_DIR`, and check the page in the browser pane.
-**Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh; headline numbers on the start screen's dashboard cards; the default filter, drafts and excluded-authors fields in the dashboard sheet.
+### ✅ ~~Dashboard views for both modes~~
+**Status**: done
+**Reason**: built, reviewed twice, fixed and merged on 2026-12-10; checked live against an internal GitLab in the browser pane against the server build.
 
+<details>
+<summary>What it does, decisions and deviations</summary>
+
+**Views**: presentational components under `frontend/src/components/review/` (totals header with progress ring, pull request rows, collapsible stack cards, merge-readiness popover, view controls, sync status), reused later by repo pages. Progress takes a list of segments and draws each with its own tone and tooltip, ready for file categories. Start screen cards show headline numbers from the cache only; the taskbar badge counts each pull request that needs you once.
+
+**Your feedback, done**: Duplicate (right-click menu, palette, the Edit split button's menu); softer active sidebar entry; container-query layout in the sheet and view controls; toggles with a distinct active state and a check icon on Drafts; collapsible stacks; filter, sort and drafts in nuqs search params and saved as the dashboard's defaults on each change (the sheet gained "Default sort"); "My PRs" sorts "Recently updated", "Newest" and "Closest to merge" besides "Needs my action"; author, repo and branches link to the forge (links are built when the view is built, from patterns in each provider package, so cached pull requests get them too; a fork's source branch stays unlinked).
+
+**Deviations**: the API budget button only shows for hosts that send rate-limit headers (an internal GitLab sends none, so it stays hidden there); filter choices on the page become the dashboard's stored defaults rather than a separate per-session state.
+
+**Not verified**: the toggles in light mode, the multi-segment progress with real data (nothing passes two segments yet), clicking through the new links, GitHub views.
+
+</details>
 ### 🟡 File categories with their own color in the progress bar
 **Status**: open
 **Notes**: your request, 2026-12-10. It comes after the dashboard views batch, because it needs per-category line counts from the core, not only a new color in the bar.
@@ -399,3 +407,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-10: GitHub and GitLab clients built, reviewed and fixed; GitLab counts only review actions as "your last review"; line counts filtered to the pull request's own files; build paused at 63% weekly usage.
 - 2026-12-10: dashboard service, sheet, repo picker, reordering (DiceUI Sortable) and dashboard and repo settings built, reviewed and fixed; weekly limit suspended, batches pause at 60% of the 5-hour limit.
 - 2026-12-10: dashboard views built for both modes with Duplicate, the Edit split button, container-query sheet layout and taskbar badge; Wails server mode adopted for agent UI checks; GitHub kept out of agent test runs; review stopped early at the end of the week's usage.
+- 2026-12-10: dashboard views reviewed, fixed with your feedback and merged.
