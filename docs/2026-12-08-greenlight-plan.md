@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the backend, both forge clients, the native desktop shell and now the dashboard service with the create and edit sheet, repo picker, reordering and the dashboard and repo settings are reviewed, fixed and committed on `main`. Tests, the TypeScript check and `wails3 build` pass. The dashboard page is still a simple list until the views batch.
+**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, the dashboard sheet with repo picker and reordering, the dashboard and repo settings, and `GREENLIGHT_ENABLED_PROVIDERS`. The dashboard views for both modes are built and checked live against an internal GitLab but not reviewed yet; they sit as one WIP commit on the branch `worktree-agent-ab89b0822005a99c4` (worktree `.claude/worktrees/agent-ab89b0822005a99c4`), and your `bin\greenlight.exe` was built from that branch on 2026-12-10. Paused at the end of the week's usage.
 
-**Next**: the dashboard views for both modes, then the end-to-end check.
+**Next**: finish the review of the dashboard views (the reviewer was stopped early; its partial findings go into the views task), fix its findings together with your feedback listed in that task, merge, build and remove the worktree; then repo pages in the sidebar, then file categories, then the end-to-end check.
 
-**Needs you**: nothing blocking. When you next use the app, try the "Edit dashboard…" entry in a dashboard's right-click menu and dragging dashboards and pinned repos with the mouse; neither could be driven by the agents. Whether a second launch brings the window to the front is still unchecked; you will file it as a bug if it misbehaves.
+**Needs you**: when you resume, say which usage limit applies. Nothing else blocks. Still unchecked by anyone: the right-click "Edit dashboard…" and "Duplicate dashboard…" entries, dragging with the mouse, and whether a second launch brings the window to the front.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -358,7 +358,10 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 </details>
 
 ### 🟡 Frontend: dashboard views for both modes
-**Status**: open
+**Status**: in progress
+**Reason**: built on the branch `worktree-agent-ab89b0822005a99c4` (one WIP commit, tests and `wails3 build` pass); review, fixes and merge are left.
+**Your feedback for the fix round**: stack cards collapse with shadcn Collapsible, starting expanded; the page's filter, sort and drafts choices live in nuqs search params and are saved to the dashboard in the backend; the drafts toggle's active state looks clearly different from hover (a check icon or a filled style), and the same for the other toggles; "My PRs" gets the sorts "Recently updated", "Newest" and "Closest to merge" besides "Needs my action", because the default puts many stale merge requests on top (an optional collapsed "Stale" section was suggested and is your call).
+**Testing**: agents never use `wails3 dev` or desktop tools; they run `go build -tags server` with `GREENLIGHT_ENABLED_PROVIDERS=gitlab` and a scratch `GREENLIGHT_DATA_DIR`, and check the page in the browser pane.
 **Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh; headline numbers on the start screen's dashboard cards; the default filter, drafts and excluded-authors fields in the dashboard sheet.
 
 ### 🟡 File categories with their own color in the progress bar
@@ -389,3 +392,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
 - 2026-12-10: GitHub and GitLab clients built, reviewed and fixed; GitLab counts only review actions as "your last review"; line counts filtered to the pull request's own files; build paused at 63% weekly usage.
 - 2026-12-10: dashboard service, sheet, repo picker, reordering (DiceUI Sortable) and dashboard and repo settings built, reviewed and fixed; weekly limit suspended, batches pause at 60% of the 5-hour limit.
+- 2026-12-10: dashboard views built for both modes with Duplicate, the Edit split button, container-query sheet layout and taskbar badge; Wails server mode adopted for agent UI checks; GitHub kept out of agent test runs; review stopped early at the end of the week's usage.
