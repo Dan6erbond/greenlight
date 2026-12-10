@@ -15,8 +15,8 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { useSidebar } from "@/components/ui/sidebar";
-import { dashboardsQuery } from "@/lib/api";
-import { setNewDashboardOpen, setPaletteOpen, shellStore } from "@/stores/shell";
+import { dashboardsQuery, refreshActive } from "@/lib/api";
+import { openNewDashboard, setPaletteOpen, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { themes, useSetTheme } from "./theme";
 
@@ -79,11 +79,11 @@ export function CommandPalette() {
           </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading="Actions">
-            <CommandItem onSelect={run(() => setNewDashboardOpen(true))}>
+            <CommandItem onSelect={run(() => openNewDashboard())}>
               <Plus aria-hidden />
               New dashboard
             </CommandItem>
-            <CommandItem onSelect={run(() => void client.refetchQueries({ type: "active" }))}>
+            <CommandItem onSelect={run(() => void refreshActive(client))}>
               <RefreshCw aria-hidden />
               Refresh
               <CommandShortcut>{formatHotkey("Mod+R")}</CommandShortcut>

@@ -19,13 +19,14 @@ import (
 // backend is every bound service and the shared pieces they use, created
 // once at start.
 type backend struct {
-	clock    clockwork.Clock
-	registry *provider.Registry
-	fetch    *fetch.Client
-	settings *SettingsService
-	accounts *AccountService
-	sync     *SyncService
-	events   *SyncEvents
+	clock      clockwork.Clock
+	registry   *provider.Registry
+	fetch      *fetch.Client
+	settings   *SettingsService
+	accounts   *AccountService
+	sync       *SyncService
+	events     *SyncEvents
+	dashboards *DashboardService
 }
 
 // newBackend wires the app: one provider registry for discovery and the
@@ -45,6 +46,7 @@ func newBackend(registry *provider.Registry, openMainWindow func(store.Theme)) *
 	b.accounts = NewAccountService(registry)
 	b.sync = NewSyncService(tracker)
 	b.events = NewSyncEvents(b.clock.Now)
+	b.dashboards = NewDashboardService(b.settings, cache, registry, b.events, b.clock, appLogger())
 	return b
 }
 

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Download, Eraser, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { AccountsSection } from "@/components/settings/accounts-section";
+import { ReviewSection } from "@/components/settings/review-section";
 import { ThemeToggle } from "@/components/shell/theme";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,9 +22,9 @@ export const Route = createFileRoute("/settings")({
 });
 
 /**
- * The settings: the theme, the accounts Greenlight found, and where the
- * settings live with their backup and the cache. Ignore globs, reading pace
- * and the refresh interval join them with the dashboards batch.
+ * The settings: the theme, how dashboards count and refresh (reading pace,
+ * refresh interval, app-wide ignore globs), the accounts Greenlight found,
+ * and where the settings live with their backup and the cache.
  */
 function SettingsPage() {
   return (
@@ -38,6 +39,7 @@ function SettingsPage() {
           <ThemeToggle />
         </CardContent>
       </Card>
+      <ReviewSection />
       <AccountsSection />
       <DataCard />
     </div>

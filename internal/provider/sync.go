@@ -83,8 +83,14 @@ type tokenGuardKey struct{}
 
 // WithTokenGuard marks ctx as one sync, so that once the forge rejected the
 // account's token twice (see RejectToken), the sync's other requests fail
-// fast instead of each trying the rejected token again.
+// fast instead of each trying the rejected token again. A ctx that already
+// carries a guard is returned as it is, so a caller that groups several
+// client calls of one account into one sync (the dashboard service) shares a
+// single guard with them and can ask TokenRejected afterwards.
 func WithTokenGuard(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(tokenGuardKey{}).(*atomic.Bool); ok {
+		return ctx
+	}
 	return context.WithValue(ctx, tokenGuardKey{}, new(atomic.Bool))
 }
 

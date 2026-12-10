@@ -7,7 +7,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dashboardsQuery, errorMessage, nativeContextMenu } from "@/lib/api";
-import { setNewDashboardOpen } from "@/stores/shell";
+import { openNewDashboard } from "@/stores/shell";
 
 export const Route = createFileRoute("/")({
   component: StartPage,
@@ -51,7 +51,7 @@ function StartPage() {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button className="h-10" onClick={() => setNewDashboardOpen(true)}>
+          <Button className="h-10" onClick={() => openNewDashboard()}>
             <Plus aria-hidden />
             New dashboard
           </Button>
@@ -64,7 +64,7 @@ function StartPage() {
     <div className="mx-auto flex max-w-5xl flex-col gap-4 sm:gap-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Dashboards</h1>
-        <Button variant="outline" className="h-10 w-full sm:w-auto" onClick={() => setNewDashboardOpen(true)}>
+        <Button variant="outline" className="h-10 w-full sm:w-auto" onClick={() => openNewDashboard()}>
           <Plus aria-hidden />
           New dashboard
         </Button>

@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: the backend (providers, storage, core service, cache and sync) and both forge clients, GitHub and GitLab, are reviewed, fixed and committed on `main`, and so is the native desktop shell. Tests, the TypeScript check and `wails3 build` pass. The build is paused because weekly usage reached 63%, close to the 65% limit you set.
+**State**: the backend, both forge clients, the native desktop shell and now the dashboard service with the create and edit sheet, repo picker, reordering and the dashboard and repo settings are reviewed, fixed and committed on `main`. Tests, the TypeScript check and `wails3 build` pass. The dashboard page is still a simple list until the views batch.
 
-**Next**: the dashboard service that calls the core with both clients, then the dashboard sheet with repo picker and reordering, then the dashboard views, then the end-to-end check.
+**Next**: the dashboard views for both modes, then the end-to-end check.
 
-**Needs you**: nothing right now. You checked the shell on 2026-12-10. Nobody has checked yet whether a second launch brings the window to the front; you will file it as a bug if it misbehaves.
+**Needs you**: nothing blocking. When you next use the app, try the "Edit dashboard…" entry in a dashboard's right-click menu and dragging dashboards and pinned repos with the mouse; neither could be driven by the agents. Whether a second launch brings the window to the front is still unchecked; you will file it as a bug if it misbehaves.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -287,7 +287,7 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 **Scope**: frameless Mica window with a drawn title bar (snap layouts work), single instance, tray with close-to-tray, taskbar badge API, native dashboard context menu, shadcn Sidebar with dashboards only, profile menu with accounts, theme toggle and Settings, translucent menus, Ctrl+K palette, shortcuts, settings page with Appearance, Accounts and Data, tokens-only theming.
 
-**Deviations**: the window is always created with an explicit light or dark theme (System resolves to the current Windows setting) and Greenlight follows Windows theme changes itself, because Wails' own listener would fight the stored choice; the runtime theme switch uses Wails' `pkg/w32.SetTheme` on Windows; "New dashboard" is a small name-and-mode dialog until the full sheet; the dashboard page is interim; the sidebar open state lives in shadcn's cookie and window size is not remembered; minimum width is 480 pixels; no macOS menu bar. The profile menu keeps the toggle group look, built from menu radio items so the keyboard reaches it. Agents that need to drive the running app set WebView2's own `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>` before `wails3 dev`; Greenlight has no debug-port code of its own.
+**Deviations**: the window is always created with an explicit light or dark theme (System resolves to the current Windows setting) and Greenlight follows Windows theme changes itself, because Wails' own listener would fight the stored choice; the runtime theme switch uses Wails' `pkg/w32.SetTheme` on Windows; "New dashboard" is a small name-and-mode dialog until the full sheet; the dashboard page is interim; the sidebar open state lives in shadcn's cookie and window size is not remembered; minimum width is 480 pixels; no macOS menu bar. The profile menu keeps the toggle group look, built from menu radio items so the keyboard reaches it. Agents that need to drive the running app add `--remote-debugging-port=<port>` to Wails' `AdditionalBrowserArgs` in a temporary, uncommitted line, because the environment variable does not reach the app under `wails3 dev` on this machine; Greenlight has no debug-port code of its own.
 
 </details>
 
@@ -340,14 +340,26 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 
 </details>
 
-### 🟡 Frontend: dashboards, dashboard sheet, repo picker and settings
-**Status**: open
-**Notes**: for reordering dashboards and pinned repos, check DiceUI's Sortable and dnd-kit first and use whichever fits (your request, 2026-12-09).
-**Scope**: the start screen with dashboard cards for both modes, the create and edit sheet with mode, account selection and repo search, repo settings with ignore globs, and app settings (ignore defaults with "restore shipped defaults", reading pace, refresh interval).
+### ✅ ~~Dashboard service, dashboard sheet, repo picker and settings~~
+**Status**: done
+**Reason**: built, reviewed and fixed on `main` on 2026-12-10; created, synced and reordered dashboards in the running app against GitHub and an internal GitLab (read-only).
+
+<details>
+<summary>What it does, decisions and deviations</summary>
+
+**Backend**: `DashboardService` reads a dashboard from the cache (`DashboardFromCache`), syncs it (`SyncDashboard`, manual or automatic), refreshes "Viewed" states of a Reviewing dashboard on focus (`RefreshViewed`) and searches repos per account (`SearchRepos`). A failing repo carries its own problem (not found, token rejected, rate limited, account unavailable, failed) and keeps its cached pull requests. Only one sync round per dashboard runs at a time: a manual refresh during an automatic sync waits for it and then runs once, and the sync events cover the whole sequence.
+
+**Frontend**: a create and edit sheet (TanStack Form) with name, mode, account, a debounced repo search and reorderable pinned repos; closing it with unsaved edits asks "Discard changes?", and Escape in the search first clears the search. Dashboards in the sidebar reorder through a grip handle. Reordering uses DiceUI's Sortable (built on dnd-kit), which covers mouse, touch, keyboard and screen-reader announcements. A repo settings page edits ignore globs and required approvals; a "Dashboards" card in Settings holds reading pace, refresh interval and the app-wide ignore globs with "Restore shipped defaults". The sync runs on mount, on focus when older than a minute, and on the interval while the window is visible (focused or not).
+
+**Deviations**: the sheet has no default filter, drafts or excluded-authors fields yet (moved to the views batch); the start screen's dashboard cards show mode and repo count, not headline numbers (views batch); stacks read from the cache alone are grouped without the default branch until the next sync; the footer's Cancel closes the sheet without asking, because it is an explicit discard.
+
+**Not verified in the running app**: the native "Edit dashboard…" menu entry, dragging with the mouse, and a rejected token or rate-limit hold (covered by Go tests).
+
+</details>
 
 ### 🟡 Frontend: dashboard views for both modes
 **Status**: open
-**Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh.
+**Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh; headline numbers on the start screen's dashboard cards; the default filter, drafts and excluded-authors fields in the dashboard sheet.
 
 ### 🟡 End-to-end check against real repos
 **Status**: open
@@ -365,3 +377,4 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 - 2026-12-09: shell reviewed and fixed (window restore, theme sync, debug port, keyboard access, tests).
 - 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
 - 2026-12-10: GitHub and GitLab clients built, reviewed and fixed; GitLab counts only review actions as "your last review"; line counts filtered to the pull request's own files; build paused at 63% weekly usage.
+- 2026-12-10: dashboard service, sheet, repo picker, reordering (DiceUI Sortable) and dashboard and repo settings built, reviewed and fixed; weekly limit suspended, batches pause at 60% of the 5-hour limit.

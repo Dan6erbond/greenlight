@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
-import { ChevronsUpDown, CircleCheckBig, Keyboard, Plus, Search, Settings } from "lucide-react";
+import { ChevronsUpDown, CircleCheckBig, GripVertical, Keyboard, Plus, Search, Settings } from "lucide-react";
+import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -24,20 +25,25 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
 import {
   type Account,
+  type Dashboard,
   dashboardsQuery,
   errorMessage,
   nativeContextMenu,
   type Platform,
   providersQuery,
+  reorderDashboardsMutation,
+  settingsKeys,
 } from "@/lib/api";
-import { setNewDashboardOpen, setPaletteOpen } from "@/stores/shell";
+import { openNewDashboard, setPaletteOpen } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
@@ -90,19 +96,35 @@ export function AppSidebar({ platform }: { platform: Platform }) {
 
 /**
  * The dashboards from the settings database, in their stored order. Each has
- * the native "dashboard" context menu (open, delete) and Ctrl+1 to Ctrl+9 for
- * the first nine. The sidebar sheet at narrow widths closes on navigation
+ * the native "dashboard" context menu (open, edit, delete) and Ctrl+1 to
+ * Ctrl+9 for the first nine. They reorder by dragging the handle that shows
+ * on hover and focus (always at narrow widths), or from the keyboard: focus
+ * the handle, press Space, move with the arrow keys and press Space again. The sidebar sheet at narrow widths closes on navigation
  * (useCloseSidebarSheetOnNavigate), so the links need no handler for it.
  */
 function DashboardsGroup() {
   const dashboards = useQuery(dashboardsQuery);
   const { isMobile, setOpenMobile } = useSidebar();
   const formatHotkey = useFormatForDisplay();
+  const reorder = useMutation({
+    ...reorderDashboardsMutation,
+    // Show the new order at once; a refetch in flight would overwrite it, so
+    // it is cancelled. On failure the stored order is read back.
+    onMutate: async (ids, { client }) => {
+      await client.cancelQueries({ queryKey: settingsKeys.dashboards, exact: true });
+      const prev = client.getQueryData<Dashboard[]>(settingsKeys.dashboards);
+      if (prev) client.setQueryData(settingsKeys.dashboards, ids.map((id) => prev.find((d) => d.id === id)).filter((d) => d !== undefined));
+    },
+    onError: (error, _ids, _ctx, { client }) => {
+      void client.invalidateQueries({ queryKey: settingsKeys.dashboards, exact: true });
+      toast.error("The new order could not be saved", { description: errorMessage(error) });
+    },
+  });
 
   return (
     <SidebarGroup>
       <SidebarGroupLabel>Dashboards</SidebarGroupLabel>
-      <SidebarGroupAction title="New dashboard" onClick={() => setNewDashboardOpen(true)}>
+      <SidebarGroupAction title="New dashboard" onClick={() => openNewDashboard()}>
         <Plus aria-hidden />
         <span className="sr-only">New dashboard</span>
       </SidebarGroupAction>
@@ -128,24 +150,41 @@ function DashboardsGroup() {
               </p>
             </SidebarMenuItem>
           ) : (
-            dashboards.data.map((d, i) => {
-              const mode = modeInfo(d.mode);
-              const shortcut = i < 9 ? formatHotkey(`Mod+${i + 1}` as "Mod+1") : null;
-              return (
-                <SidebarMenuItem key={d.id} style={nativeContextMenu("dashboard", d.id)}>
-                  <SidebarMenuButton asChild tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}>
-                    <Link
-                      to="/dashboards/$dashboardId"
-                      params={{ dashboardId: String(d.id) }}
-                      activeProps={{ "data-active": true }}
-                    >
-                      <mode.icon role="img" aria-label={mode.label} />
-                      <span>{d.name}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              );
-            })
+            <Sortable
+              value={dashboards.data}
+              onValueChange={(ds) => reorder.mutate(ds.map((d) => d.id))}
+              getItemValue={(d) => d.id}
+              getItemLabel={(d) => d.name}
+              flatCursor
+            >
+              <SortableContent withoutSlot>
+                {dashboards.data.map((d, i) => {
+                  const mode = modeInfo(d.mode);
+                  const shortcut = i < 9 ? formatHotkey(`Mod+${i + 1}` as "Mod+1") : null;
+                  return (
+                    <SortableItem key={d.id} value={d.id} asChild style={nativeContextMenu("dashboard", d.id)}>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton asChild tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}>
+                          <Link
+                            to="/dashboards/$dashboardId"
+                            params={{ dashboardId: String(d.id) }}
+                            activeProps={{ "data-active": true }}
+                          >
+                            <mode.icon role="img" aria-label={mode.label} />
+                            <span>{d.name}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        <SortableItemHandle asChild>
+                          <SidebarMenuAction showOnHover aria-label={`Move ${d.name}`}>
+                            <GripVertical aria-hidden />
+                          </SidebarMenuAction>
+                        </SortableItemHandle>
+                      </SidebarMenuItem>
+                    </SortableItem>
+                  );
+                })}
+              </SortableContent>
+            </Sortable>
           )}
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -154,7 +193,7 @@ function DashboardsGroup() {
               onClick={() => {
                 // The dialog opens over the page, so the sheet goes first.
                 if (isMobile) setOpenMobile(false);
-                setNewDashboardOpen(true);
+                openNewDashboard();
               }}
             >
               <Plus aria-hidden />

@@ -31,6 +31,7 @@ func main() {
 			application.NewService(b.settings),
 			application.NewService(b.accounts),
 			application.NewService(b.sync),
+			application.NewService(b.dashboards),
 			application.NewService(shell),
 		},
 		Assets: application.AssetOptions{

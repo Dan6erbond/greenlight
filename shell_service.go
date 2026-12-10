@@ -44,6 +44,7 @@ func init() {
 // DashboardMenuEvent.
 const (
 	DashboardMenuOpen   = "open"
+	DashboardMenuEdit   = "edit"
 	DashboardMenuDelete = "delete"
 )
 
@@ -123,7 +124,7 @@ func (s *ShellService) BackdropSupported() bool {
 // native context menu.
 type DashboardMenuEvent struct {
 	DashboardID int64 `json:"dashboardId"`
-	// Action is "open" or "delete".
+	// Action is "open", "edit" or "delete".
 	Action string `json:"action"`
 }
 
@@ -161,13 +162,14 @@ func (s *ShellService) install(app *application.App) {
 
 	dashboard := app.ContextMenu.New()
 	dashboard.Add("Open").OnClick(dashboardAction(DashboardMenuOpen))
+	dashboard.Add("Edit dashboard…").OnClick(dashboardAction(DashboardMenuEdit))
 	dashboard.AddSeparator()
 	dashboard.Add("Delete dashboard…").OnClick(dashboardAction(DashboardMenuDelete))
 	app.ContextMenu.Add(dashboardMenu, dashboard)
 }
 
 // dashboardAction forwards a context menu click to the frontend, which owns
-// navigation and the delete confirmation.
+// navigation, the dashboard sheet and the delete confirmation.
 func dashboardAction(action string) func(*application.Context) {
 	return func(ctx *application.Context) {
 		id, err := dashboardMenuID(ctx.ContextMenuData())

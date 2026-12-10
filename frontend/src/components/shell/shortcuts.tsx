@@ -4,7 +4,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
-import { dashboardsQuery } from "@/lib/api";
+import { dashboardsQuery, refreshActive } from "@/lib/api";
 import { anyDialogOpen, setPaletteOpen, shellStore } from "@/stores/shell";
 
 /**
@@ -24,7 +24,7 @@ export function useShellShortcuts(): void {
   const client = useQueryClient();
   const dashboards = useQuery(dashboardsQuery);
   const dialogOpen = useSelector(shellStore, anyDialogOpen);
-  const otherDialogOpen = useSelector(shellStore, (s) => s.newDashboardOpen || s.deleteDashboardId !== null);
+  const otherDialogOpen = useSelector(shellStore, (s) => s.dashboardSheet !== null || s.deleteDashboardId !== null);
 
   const openDashboard = (index: number) => {
     const d = dashboards.data?.[index];
@@ -41,7 +41,7 @@ export function useShellShortcuts(): void {
     defineHotkey({ hotkey: "Mod+,", callback: () => void navigate({ to: "/settings" }), options: outsideDialogs }),
     defineHotkey({
       hotkey: "Mod+R",
-      callback: () => void client.refetchQueries({ type: "active" }),
+      callback: () => void refreshActive(client),
       options: outsideDialogs,
     }),
     defineHotkey({ hotkey: "Mod+1", callback: () => openDashboard(0), options: outsideDialogs }),

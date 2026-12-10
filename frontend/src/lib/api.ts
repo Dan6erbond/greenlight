@@ -1,20 +1,27 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
-import { Events, System, Window } from "@wailsio/runtime";
+import { Browser, Events, System, Window } from "@wailsio/runtime";
 import type { CSSProperties } from "react";
 import { GreenlightDashboardMenu, GreenlightRateLimit, GreenlightSyncStatus } from "../../bindings/events";
 import {
   AccountService,
+  DashboardService,
+  RepoProblemKind,
   SettingsService,
   ShellService,
   SyncService,
   SyncState,
 } from "../../bindings/github.com/Dan6erbond/greenlight";
 import type {
+  DashboardData as DashboardDataModel,
+  DashboardSync as DashboardSyncModel,
   DashboardMenuEvent,
+  DashboardViewOptions,
   FileResult,
+  RepoProblem,
   StorageInfo,
   SyncStatusEvent,
 } from "../../bindings/github.com/Dan6erbond/greenlight";
+import type * as core from "../../bindings/github.com/Dan6erbond/greenlight/internal/core";
 import * as domain from "../../bindings/github.com/Dan6erbond/greenlight/internal/domain";
 import type * as fetch from "../../bindings/github.com/Dan6erbond/greenlight/internal/fetch";
 import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal/store";
@@ -89,6 +96,31 @@ export type Dashboard = Omit<store.Dashboard, "repos" | "excludedAuthors"> & {
 export type DashboardInput = store.DashboardInput;
 export type ProviderSetting = store.Provider;
 export type RepoKey = store.RepoKey;
+
+/**
+ * The stable key of a repo, the same as Go's domain.RepoRef.Key, for example
+ * "github:github.com/owner/name". It is lower-cased, because both forges treat
+ * host and path case-insensitively, so it identifies a repo; the view's items
+ * carry it.
+ */
+export function repoKeyOf(r: RepoKey | PinnedRepo): string {
+  return repoParamOf(r).toLowerCase();
+}
+
+/**
+ * The repo settings page's URL parameter for a repo, like repoKeyOf but in
+ * the repo's own casing, so the page shows and saves the real path.
+ */
+export function repoParamOf(r: RepoKey | PinnedRepo): string {
+  return `${r.providerKind}:${r.serverHost}/${r.repoFullPath}`;
+}
+
+/** Reads a parameter made by repoParamOf back into its parts; null when it is not one. */
+export function parseRepoKey(key: string): RepoKey | null {
+  const m = /^([^:/]+):([^/]+)\/(.+)$/.exec(key);
+  if (!m?.[1] || !m[2] || !m[3]) return null;
+  return { providerKind: m[1], serverHost: m[2], repoFullPath: m[3] };
+}
 /** requiredApprovals: null means automatic (follow the forge), a number overrides it. */
 export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
 export type StoredServer = store.Server;
@@ -268,7 +300,11 @@ export const saveAppSettingsMutation = mutationOptions({
   mutationKey: ["settings", "app", "save"],
   mutationFn: async (settings: AppSettings): Promise<AppSettings> =>
     appSettings(await SettingsService.SaveAppSettings(settings)),
-  onSuccess: (saved, _vars, _result, { client }) => client.setQueryData(settingsKeys.app, saved),
+  onSuccess: (saved, _vars, _result, { client }) => {
+    client.setQueryData(settingsKeys.app, saved);
+    // The ignore globs and the reading pace feed every dashboard view.
+    return client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
+  },
 });
 
 export const restoreDefaultIgnoreGlobsMutation = mutationOptions({
@@ -277,7 +313,10 @@ export const restoreDefaultIgnoreGlobsMutation = mutationOptions({
     const res = await SettingsService.RestoreDefaultIgnoreGlobs();
     return { settings: appSettings(res.settings), added: res.added };
   },
-  onSuccess: (res, _vars, _result, { client }) => client.setQueryData(settingsKeys.app, res.settings),
+  onSuccess: (res, _vars, _result, { client }) => {
+    client.setQueryData(settingsKeys.app, res.settings);
+    return client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
+  },
 });
 
 export const createDashboardMutation = mutationOptions({
@@ -293,7 +332,9 @@ export const updateDashboardMutation = mutationOptions({
     dashboard(await SettingsService.UpdateDashboard(id, input)),
   onSuccess: (d, _vars, _result, { client }) => {
     client.setQueryData(settingsKeys.dashboard(d.id), d);
-    return invalidate(client, settingsKeys.dashboards);
+    // Its pinned repos or mode may have changed: rebuild its views from the
+    // cache and sync it.
+    return invalidate(client, settingsKeys.dashboards, dashboardDataKeys.dashboard(d.id));
   },
 });
 
@@ -307,6 +348,7 @@ export const deleteDashboardMutation = mutationOptions({
   mutationFn: (id: number): Promise<void> => SettingsService.DeleteDashboard(id),
   onSuccess: (_d, id, _result, { client }) => {
     client.removeQueries({ queryKey: settingsKeys.dashboard(id) });
+    client.removeQueries({ queryKey: dashboardDataKeys.dashboard(id) });
     return invalidate(client, settingsKeys.dashboards);
   },
 });
@@ -328,8 +370,9 @@ export const saveRepoSettingsMutation = mutationOptions({
   mutationKey: ["settings", "repos", "save"],
   mutationFn: async (settings: RepoSettings): Promise<RepoSettings> =>
     repoSettings(await SettingsService.SaveRepoSettings(settings)),
-  onSuccess: (saved, _vars, _result, { client }) => {
+  onSuccess: async (saved, _vars, _result, { client }) => {
     client.setQueryData(settingsKeys.repo(saved), saved);
+    await client.invalidateQueries({ queryKey: dashboardDataKeys.all, predicate: isViewQuery });
     return invalidate(client, settingsKeys.repos);
   },
 });
@@ -362,7 +405,7 @@ export const importSettingsMutation = mutationOptions({
   },
   onSuccess: (res, _vars, _result, { client }) => {
     if (res.cancelled) return;
-    return client.invalidateQueries({ queryKey: settingsKeys.all });
+    return invalidate(client, settingsKeys.all, dashboardDataKeys.all);
   },
 });
 
@@ -376,6 +419,165 @@ export const clearCacheMutation = mutationOptions({
   mutationFn: (): Promise<void> => SettingsService.ClearCache(),
   onSuccess: (_d, _vars, _result, { client }) => client.invalidateQueries(),
 });
+
+/**
+ * Dashboard data: each dashboard's view built in Go from the cached pull
+ * requests, and its sync with the forges.
+ *
+ * A dashboard page uses two queries. The view query reads the cache
+ * (DashboardFromCache), so the page renders at once, and is keyed by the
+ * page's filter and sort; it never asks a forge, so it stays fresh until a
+ * sync or a settings change invalidates it. The sync query (SyncDashboard)
+ * asks the forges for what changed; when it ends, it invalidates the
+ * dashboard's view queries, which rebuild from the updated cache. Its
+ * staleTime of a minute and the refetch on focus give "refresh on focus only
+ * if older than a minute", and its interval the background refresh while the
+ * window is visible. A "Reviewing" dashboard also has the light viewed-state
+ * query (RefreshViewed), which runs when the window regains focus.
+ */
+export type DashboardItem = Omit<core.ItemView, "prs"> & { prs: core.PRView[] };
+export type DashboardPR = core.PRView;
+export type DashboardView = Omit<core.DashboardView, "items"> & { items: DashboardItem[] };
+export type RepoStatus = NonNullable<DashboardDataModel["repos"]>[number];
+export type { RepoProblem };
+export { RepoProblemKind };
+/**
+ * A dashboard's view with the state of its pinned repos. Go never sends null
+ * for these lists, but the generated types allow null, so dashboardData
+ * normalizes them.
+ */
+export type DashboardData = Omit<DashboardDataModel, "view" | "repos"> & { view: DashboardView; repos: RepoStatus[] };
+/** A repo from the repo search, with the account that found it. */
+export type Repo = domain.Repo;
+/** The page's filter and sort; left out, they take the dashboard's defaults. */
+export type ViewOptions = { filter?: domain.Filter; sort?: domain.Sort };
+
+function dashboardData(d: DashboardDataModel): DashboardData {
+  return {
+    ...d,
+    repos: d.repos ?? [],
+    view: { ...d.view, items: (d.view.items ?? []).map((it) => ({ ...it, prs: it.prs ?? [] })) },
+  };
+}
+
+function viewOptions(o: ViewOptions): DashboardViewOptions {
+  return { filter: o.filter ?? domain.Filter.$zero, sort: o.sort ?? domain.Sort.$zero };
+}
+
+export const dashboardDataKeys = {
+  all: ["dashboard-data"] as const,
+  dashboard: (id: number) => ["dashboard-data", id] as const,
+  view: (id: number, o: ViewOptions) => ["dashboard-data", id, "view", o.filter ?? "", o.sort ?? ""] as const,
+  sync: (id: number) => ["dashboard-data", id, "sync"] as const,
+  viewed: (id: number) => ["dashboard-data", id, "viewed"] as const,
+};
+
+function isViewQuery(q: { queryKey: readonly unknown[] }): boolean {
+  return q.queryKey[0] === dashboardDataKeys.all[0] && q.queryKey[2] === "view";
+}
+
+/** A dashboard's view from the cache, without asking any forge. */
+export const dashboardViewQuery = (id: number, o: ViewOptions) =>
+  queryOptions({
+    queryKey: dashboardDataKeys.view(id, o),
+    queryFn: async ({ signal }): Promise<DashboardData> =>
+      dashboardData(await DashboardService.DashboardFromCache(id, viewOptions(o)).cancelOn(signal)),
+    // Only a sync or a settings change makes it stale, and both invalidate it.
+    staleTime: Infinity,
+  });
+
+/**
+ * Syncs a dashboard with the forges, then rebuilds its views from the cache.
+ * refreshMinutes is the background interval from the app settings; offsetMs
+ * spreads the dashboards' refreshes so they do not run in lockstep. The
+ * interval runs while the window is visible (`visible`, from
+ * useDocumentVisible), focused or not, so a dashboard next to a browser
+ * stays current; TanStack's own background check would stop it on every
+ * blur, because the window's focus listener reports blur as unfocused.
+ */
+export const dashboardSyncQuery = (id: number, refreshMinutes: number, offsetMs: number, visible: boolean) =>
+  queryOptions({
+    queryKey: dashboardDataKeys.sync(id),
+    queryFn: ({ signal, client }) => syncDashboard(client, id, false, signal),
+    staleTime: 60_000,
+    refetchInterval: visible ? refreshMinutes * 60_000 + offsetMs : false,
+    refetchIntervalInBackground: true,
+  });
+
+/** The state of a dashboard's pinned repos after a sync; the view comes from dashboardViewQuery. */
+export type DashboardSync = Omit<DashboardSyncModel, "repos"> & { repos: RepoStatus[] };
+
+async function syncDashboard(client: QueryClient, id: number, manual: boolean, signal?: AbortSignal): Promise<DashboardSync> {
+  const call = DashboardService.SyncDashboard(id, manual);
+  const res = await (signal ? call.cancelOn(signal) : call);
+  await client.invalidateQueries({ queryKey: dashboardDataKeys.dashboard(id), predicate: isViewQuery });
+  return { ...res, repos: res.repos ?? [] };
+}
+
+/**
+ * A refresh the user asked for (the refresh button, Ctrl+R): Go revalidates
+ * what the forges marked fresh and, on a "Reviewing" dashboard, refetches the
+ * files' "Viewed" states. When an automatic sync of the dashboard is running,
+ * Go runs this one right after it, so the two never overlap.
+ */
+export async function refreshDashboard(client: QueryClient, id: number): Promise<DashboardSync> {
+  const data = await syncDashboard(client, id, true);
+  client.setQueryData(dashboardDataKeys.sync(id), data);
+  return data;
+}
+
+/**
+ * Fetches the files' "Viewed" states of a "Reviewing" dashboard's pull
+ * requests, which a sync's change detection cannot see, when the window
+ * regains focus (and its last fetch is older than a minute), so ticks made in
+ * the browser show up on return. It does not run when the page mounts or on
+ * the interval; a manual refresh fetches them as part of its sync.
+ */
+export const dashboardViewedQuery = (id: number) =>
+  queryOptions({
+    queryKey: dashboardDataKeys.viewed(id),
+    queryFn: async ({ signal, client }): Promise<null> => {
+      await DashboardService.RefreshViewed(id).cancelOn(signal);
+      await client.invalidateQueries({ queryKey: dashboardDataKeys.dashboard(id), predicate: isViewQuery });
+      return null;
+    },
+    initialData: null,
+    initialDataUpdatedAt: 0,
+    refetchOnMount: false,
+    refetchOnWindowFocus: true,
+  });
+
+/**
+ * Refreshes everything the open page shows: a manual sync of every dashboard
+ * on it, and a refetch of the other active queries.
+ */
+export async function refreshActive(client: QueryClient): Promise<void> {
+  const syncs = client
+    .getQueryCache()
+    .findAll({ queryKey: dashboardDataKeys.all, type: "active" })
+    .filter((q) => q.queryKey[2] === "sync");
+  await Promise.allSettled([
+    ...syncs.map((q) => refreshDashboard(client, q.queryKey[1] as number)),
+    client.refetchQueries({ type: "active", predicate: (q) => q.queryKey[0] !== dashboardDataKeys.all[0] }),
+  ]);
+}
+
+/**
+ * Searches the repos an account can read, for the repo picker. An empty query
+ * lists the account's own repos, most recently active first.
+ */
+export const repoSearchQuery = (account: Account, query: string) =>
+  queryOptions({
+    queryKey: ["repo-search", account.provider, account.host, account.login, query],
+    queryFn: async ({ signal }): Promise<Repo[]> =>
+      (await DashboardService.SearchRepos(account as domain.Account, query).cancelOn(signal)) ?? [],
+    staleTime: 5 * 60_000,
+  });
+
+/** Opens a link in the system's browser. */
+export function openInBrowser(url: string): Promise<void> {
+  return Browser.OpenURL(url);
+}
 
 /**
  * The sync layer's events. Go publishes them as they happen; these functions

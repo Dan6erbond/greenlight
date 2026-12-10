@@ -3,7 +3,33 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as core$0 from "./internal/core/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as domain$0 from "./internal/domain/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "./internal/store/models.js";
+
+/**
+ * DashboardData is a dashboard's view with the state of its pinned repos.
+ */
+export interface DashboardData {
+    "dashboardId": number;
+    "view": core$0.DashboardView;
+
+    /**
+     * Repos are the pinned repos in the dashboard's order.
+     */
+    "repos": RepoStatus[] | null;
+
+    /**
+     * SyncedAt is the oldest last successful sync of the pinned repos, so the
+     * dashboard is at least this fresh; nil when a repo never synced or none
+     * is pinned.
+     */
+    "syncedAt": string | null;
+}
 
 /**
  * DashboardMenuEvent is sent when the user picks an entry of a dashboard's
@@ -13,9 +39,38 @@ export interface DashboardMenuEvent {
     "dashboardId": number;
 
     /**
-     * Action is "open" or "delete".
+     * Action is "open", "edit" or "delete".
      */
     "action": string;
+}
+
+/**
+ * DashboardSync is the outcome of a dashboard's sync: the state of its
+ * pinned repos. The view itself is read with DashboardFromCache.
+ */
+export interface DashboardSync {
+    "dashboardId": number;
+
+    /**
+     * Repos are the pinned repos in the dashboard's order.
+     */
+    "repos": RepoStatus[] | null;
+
+    /**
+     * SyncedAt is the oldest last successful sync of the pinned repos, as in
+     * DashboardData.
+     */
+    "syncedAt": string | null;
+}
+
+/**
+ * DashboardViewOptions override a dashboard's stored defaults for one view,
+ * for example from the page's filter and sort. Empty values take the
+ * dashboard's defaults.
+ */
+export interface DashboardViewOptions {
+    "filter": domain$0.Filter;
+    "sort": domain$0.Sort;
 }
 
 /**
@@ -54,6 +109,84 @@ export interface ImportResult {
      * cancelled.
      */
     "settings": store$0.Snapshot;
+}
+
+/**
+ * RepoProblem is why a pinned repo's last sync failed.
+ */
+export interface RepoProblem {
+    "kind": RepoProblemKind;
+
+    /**
+     * Message is a plain sentence for the user, without tokens.
+     */
+    "message": string;
+
+    /**
+     * At is when the sync failed.
+     */
+    "at": string;
+}
+
+/**
+ * RepoProblemKind says why a pinned repo could not be synced.
+ */
+export enum RepoProblemKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * RepoNotFound: the repo does not exist, moved, or the account lost
+     * access to it.
+     */
+    RepoNotFound = "not_found",
+
+    /**
+     * RepoTokenRejected: the forge rejected the account's token.
+     */
+    RepoTokenRejected = "token_rejected",
+
+    /**
+     * RepoRateLimited: Greenlight is holding back requests to the host.
+     */
+    RepoRateLimited = "rate_limited",
+
+    /**
+     * RepoAccountUnavailable: the account, its server or its provider is not
+     * available (logged out, the CLI is gone, the provider is turned off).
+     */
+    RepoAccountUnavailable = "account_unavailable",
+
+    /**
+     * RepoSyncFailed: any other failure, for example the forge could not be
+     * reached.
+     */
+    RepoSyncFailed = "failed",
+};
+
+/**
+ * RepoStatus is one pinned repo's state on the dashboard.
+ */
+export interface RepoStatus {
+    "repo": domain$0.RepoRef;
+
+    /**
+     * Key is the repo key the view's items carry (domain.RepoRef.Key).
+     */
+    "key": string;
+
+    /**
+     * SyncedAt is the repo's last successful sync; nil when it never synced.
+     */
+    "syncedAt": string | null;
+
+    /**
+     * Problem is why the last sync of the repo failed; nil when it did not
+     * fail. The view then shows the repo's cached pull requests.
+     */
+    "problem": RepoProblem | null;
 }
 
 /**

@@ -29,6 +29,62 @@ export interface Account {
 }
 
 /**
+ * ApprovalRequirement is what a forge reports about the approvals a pull
+ * request needs. The zero value (an empty Kind) means the provider did not
+ * say, and counts as no approval required.
+ */
+export interface ApprovalRequirement {
+    "kind": ApprovalRequirementKind;
+
+    /**
+     * Required is the number of approvals needed, for ApprovalsCount only.
+     */
+    "required": number;
+
+    /**
+     * Met is the forge's own verdict on whether the requirement is met, for
+     * ApprovalsVerdict and ApprovalsCount. With a count, it decides whenever
+     * the repo follows the forge, because the forge knows rules the count does
+     * not show: GitLab's
+     * approvals_left == 0 also covers approval rules such as code owners, so
+     * two approvals of two required can still be not met.
+     */
+    "met": boolean;
+}
+
+/**
+ * ApprovalRequirementKind says what a forge reports about the approvals a
+ * pull request needs before it may be merged.
+ */
+export enum ApprovalRequirementKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ApprovalsNotRequired: the forge requires no approval.
+     */
+    ApprovalsNotRequired = "none",
+
+    /**
+     * ApprovalsCount: the forge requires a known number of approvals
+     * (ApprovalRequirement.Required) and says whether the requirement is met
+     * (ApprovalRequirement.Met), which can take more than the count, for
+     * example GitLab's code owner rules.
+     */
+    ApprovalsCount = "count",
+
+    /**
+     * ApprovalsVerdict: the forge requires approvals but only says whether
+     * the requirement is met (ApprovalRequirement.Met), not how many it
+     * needs. GitHub's reviewDecision is such a verdict; the required count
+     * itself needs admin rights to read.
+     */
+    ApprovalsVerdict = "verdict",
+};
+
+/**
  * Capabilities declare what a forge can report. Every provider declares its
  * default set, and each server carries its own copy, which a source (or later
  * an API client, after probing the server) may narrow: GitHub Enterprise
@@ -73,6 +129,41 @@ export interface Capabilities {
      * request's head is behind its base branch.
      */
     "commitsBehind": boolean;
+}
+
+/**
+ * CheckState summarises the checks of a pull request's head commit: GitHub's
+ * status checks, a GitLab pipeline, or whatever a forge runs on a commit.
+ */
+export enum CheckState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ChecksPassing = "passing",
+    ChecksFailing = "failing",
+    ChecksPending = "pending",
+    ChecksNone = "none",
+};
+
+/**
+ * CheckStatus summarises the checks of the head commit (status checks, a
+ * pipeline).
+ */
+export interface CheckStatus {
+    "state": CheckState;
+
+    /**
+     * URL links to the checks page or pipeline.
+     */
+    "url": string;
+
+    /**
+     * FailingURL links to the first failing check or job when State is
+     * failing.
+     */
+    "failingUrl": string;
 }
 
 /**
@@ -123,6 +214,44 @@ export enum Filter {
      */
     FilterNotMine = "not_mine",
     FilterAllOpen = "all_open",
+};
+
+/**
+ * LastReview describes the account's most recent review of a pull request.
+ */
+export interface LastReview {
+    "at": string;
+
+    /**
+     * CommitSHA is the head commit the review was left on.
+     */
+    "commitSha": string;
+
+    /**
+     * ChangesSinceURL opens the diff between the reviewed commit and the head.
+     */
+    "changesSinceUrl": string;
+
+    /**
+     * LinesChangedSince counts added plus deleted lines since the review.
+     * It is nil when the count is unknown: the forge could not compare the
+     * reviewed commit with the head (yet), or no commit is known.
+     */
+    "linesChangedSince": number | null;
+}
+
+/**
+ * MergeState says whether a pull request merges cleanly into its base.
+ */
+export enum MergeState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    MergeClean = "clean",
+    MergeConflicts = "conflicts",
+    MergeUnknown = "unknown",
 };
 
 /**
@@ -220,6 +349,74 @@ export interface ProviderStatus {
     "servers": Server[] | null;
     "problems": Problem[] | null;
 }
+
+/**
+ * Repo is a search result for the repo picker.
+ */
+export interface Repo {
+    "ref": RepoRef;
+    "name": string;
+    "description": string;
+    "url": string;
+    "defaultBranch": string;
+    "private": boolean;
+    "archived": boolean;
+}
+
+/**
+ * RepoRef points at a repo through the account used to read it. It is what a
+ * dashboard stores for each pinned repo, so it also carries config tags. It
+ * names the account by provider, host and login only, never by the source
+ * the login came from, so it survives switching how you log in.
+ */
+export interface RepoRef {
+    "provider": ProviderKind;
+    "host": string;
+
+    /**
+     * Account is the login of the account used to read the repo.
+     */
+    "account": string;
+
+    /**
+     * FullPath is the repo's path on its server, with every namespace level:
+     * "owner/name", or "group/subgroup/name" on forges with nested groups.
+     */
+    "fullPath": string;
+}
+
+/**
+ * Reviewer is a requested or participating reviewer and their verdict.
+ */
+export interface Reviewer {
+    /**
+     * Login is the reviewer's username, compared against Author and thread
+     * comment authors; Name is the display name, for showing only.
+     */
+    "login": string;
+    "name": string;
+    "state": ReviewerState;
+
+    /**
+     * LastActivityAt is the reviewer's last review or comment; nil if none.
+     */
+    "lastActivityAt": string | null;
+}
+
+/**
+ * ReviewerState is a reviewer's current verdict on a pull request.
+ */
+export enum ReviewerState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ReviewerPending = "pending",
+    ReviewerApproved = "approved",
+    ReviewerChangesRequested = "changes_requested",
+    ReviewerCommented = "commented",
+};
 
 /**
  * Server is one forge instance a provider can reach (github.com, a GitHub

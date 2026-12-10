@@ -2,7 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import { CommandPalette } from "@/components/shell/command-palette";
-import { DeleteDashboardDialog, NewDashboardDialog, useDashboardMenu } from "@/components/shell/dashboard-dialogs";
+import { DashboardSheet } from "@/components/dashboards/dashboard-sheet";
+import { DeleteDashboardDialog, useDashboardMenu } from "@/components/shell/dashboard-dialogs";
 import { useCloseSidebarSheetOnNavigate, useShellShortcuts } from "@/components/shell/shortcuts";
 import { useStoredTheme } from "@/components/shell/theme";
 import { TitleBar } from "@/components/shell/title-bar";
@@ -53,7 +54,7 @@ function AppShell() {
           </div>
         </SidebarInset>
         <CommandPalette />
-        <NewDashboardDialog />
+        <DashboardSheet />
         <DeleteDashboardDialog />
       </SidebarProvider>
       <Toaster />

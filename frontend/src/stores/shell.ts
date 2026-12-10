@@ -7,14 +7,18 @@ import { Store } from "@tanstack/react-store";
  */
 export interface ShellState {
   paletteOpen: boolean;
-  newDashboardOpen: boolean;
+  /**
+   * The dashboard sheet: "new" while creating a dashboard, the id of the
+   * dashboard being edited, or null when the sheet is closed.
+   */
+  dashboardSheet: "new" | number | null;
   /** The dashboard whose delete confirmation is open, or null. */
   deleteDashboardId: number | null;
 }
 
 export const shellStore = new Store<ShellState>({
   paletteOpen: false,
-  newDashboardOpen: false,
+  dashboardSheet: null,
   deleteDashboardId: null,
 });
 
@@ -22,8 +26,18 @@ export function setPaletteOpen(open: boolean): void {
   shellStore.setState((s) => ({ ...s, paletteOpen: open }));
 }
 
-export function setNewDashboardOpen(open: boolean): void {
-  shellStore.setState((s) => ({ ...s, newDashboardOpen: open, paletteOpen: false }));
+/** Opens the dashboard sheet to create a dashboard. */
+export function openNewDashboard(): void {
+  shellStore.setState((s) => ({ ...s, dashboardSheet: "new", paletteOpen: false }));
+}
+
+/** Opens the dashboard sheet to edit a dashboard. */
+export function openEditDashboard(id: number): void {
+  shellStore.setState((s) => ({ ...s, dashboardSheet: id, paletteOpen: false }));
+}
+
+export function closeDashboardSheet(): void {
+  shellStore.setState((s) => ({ ...s, dashboardSheet: null }));
 }
 
 export function setDeleteDashboardId(id: number | null): void {
@@ -32,5 +46,5 @@ export function setDeleteDashboardId(id: number | null): void {
 
 /** Whether any of the shell's dialogs is open; the global shortcuts pause then. */
 export function anyDialogOpen(s: ShellState): boolean {
-  return s.paletteOpen || s.newDashboardOpen || s.deleteDashboardId !== null;
+  return s.paletteOpen || s.dashboardSheet !== null || s.deleteDashboardId !== null;
 }
