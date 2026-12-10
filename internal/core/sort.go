@@ -30,7 +30,7 @@ func sortItems(items []ItemView, s domain.Sort) {
 		case domain.SortQuickWins:
 			c = cmp.Or(
 				boolFirst(attention(a), attention(b)),
-				cmp.Compare(a.Review.RemainingLines, b.Review.RemainingLines),
+				cmp.Compare(a.Review.CountedRemainingLines, b.Review.CountedRemainingLines),
 			)
 		case domain.SortNeedsMyAction:
 			c = cmp.Or(

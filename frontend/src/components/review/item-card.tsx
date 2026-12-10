@@ -4,6 +4,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { type DashboardItem, domain } from "@/lib/api";
 import { formatCount, plural } from "./format";
 import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
+import { linesLeftSplit, reviewSegments } from "./lines-progress";
 import { ProgressRing, progressSegments } from "./progress";
 
 /**
@@ -97,8 +98,8 @@ function StackProgress({ item }: { item: DashboardItem }) {
     const t = item.review;
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <ProgressRing segments={progressSegments(t.linesProgress, "Lines reviewed in the stack")} label="Lines reviewed in the stack" size={32} thickness={3} />
-        <span>
+        <ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed in the stack")} label="Lines reviewed in the stack" size={32} thickness={3} />
+        <span title={t.remainingLines === 0 ? undefined : linesLeftSplit(t)}>
           {t.remainingLines === 0
             ? "Nothing left to review"
             : `${formatCount(t.remainingLines)} of ${formatCount(t.lines)} lines left in the stack`}

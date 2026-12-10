@@ -6,6 +6,12 @@ import { GripVertical, Settings2, TriangleAlert, X } from "lucide-react";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import {
+  CategoryEditor,
+  categoriesFromDrafts,
+  categoryDrafts,
+  categoryDraftsSchema,
+} from "@/components/settings/category-editor";
 import { dashboardModes, modeInfo } from "@/components/shell/dashboard-mode";
 import {
   AlertDialog,
@@ -57,6 +63,7 @@ const sheetSchema = z.object({
   defaultSort: z.enum(enumValues(domain.Sort)),
   showDrafts: z.boolean(),
   excludedAuthors: z.array(z.string()),
+  categories: categoryDraftsSchema,
   repos: z.array(
     z.object({
       providerKind: z.string(),
@@ -207,6 +214,7 @@ function DashboardForm({
     defaultSort: defaultSortOf(mode, source?.defaultSort),
     showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
     excludedAuthors: source?.excludedAuthors ?? [],
+    categories: categoryDrafts(source?.categories ?? []),
     repos: source?.repos ?? [],
   };
   const form = useForm({
@@ -221,6 +229,7 @@ function DashboardForm({
         showDrafts: value.showDrafts,
         repos: value.repos,
         excludedAuthors: value.excludedAuthors,
+        categories: categoriesFromDrafts(value.categories),
       };
       try {
         if (existing) {
@@ -448,6 +457,18 @@ function DashboardForm({
                 </p>
               </div>
             </div>
+          )}
+        </form.Field>
+        <form.Field name="categories">
+          {(field) => (
+            <CategoryEditor
+              label="File categories"
+              description="Added to the app-wide categories on every repo this dashboard pins. Use an existing category's name to add globs to it, or a new name for a category of this dashboard's own."
+              value={field.state.value}
+              onChange={field.handleChange}
+              onBlur={field.handleBlur}
+              error={field.state.meta.errors.map((e) => e?.message).join(" ") || undefined}
+            />
           )}
         </form.Field>
         <form.Subscribe selector={(s) => s.isDirty}>

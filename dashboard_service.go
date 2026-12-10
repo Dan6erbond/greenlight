@@ -297,6 +297,9 @@ type viewSettings struct {
 	sort            domain.Sort
 	showDrafts      bool
 	excludedAuthors []string
+	// categories are the dashboard's own file categories; a repo page has
+	// none.
+	categories []store.Category
 }
 
 // repoData is one pinned repo's pull requests and state, before the view is
@@ -324,7 +327,7 @@ func (s *DashboardService) DashboardFromCache(ctx context.Context, id int64, opt
 	}
 	vs := viewSettings{
 		mode: d.Mode, filter: cmp.Or(opts.Filter, d.DefaultFilter), sort: cmp.Or(opts.Sort, d.DefaultSort),
-		showDrafts: d.ShowDrafts, excludedAuthors: d.ExcludedAuthors,
+		showDrafts: d.ShowDrafts, excludedAuthors: d.ExcludedAuthors, categories: d.Categories,
 	}
 	if opts.ShowDrafts != nil {
 		vs.showDrafts = *opts.ShowDrafts
@@ -947,8 +950,9 @@ func (s *DashboardService) links(ctx context.Context, ref domain.RepoRef) provid
 }
 
 // build computes the view of a dashboard or repo page from its repos' data
-// through core.BuildDashboard, with each repo's settings and the app-wide
-// ignore globs and reading pace.
+// through core.BuildDashboard, with each repo's settings, the app-wide
+// ignore globs and reading pace, and the file categories of the app, the
+// dashboard and each repo.
 func (s *DashboardService) build(ctx context.Context, vs viewSettings, repos []repoData) (core.DashboardView, error) {
 	app, err := s.settings.GetAppSettings(ctx)
 	if err != nil {
@@ -962,7 +966,10 @@ func (s *DashboardService) build(ctx context.Context, vs viewSettings, repos []r
 		ExcludedAuthors: vs.excludedAuthors,
 		ReadingPace:     app.ReadingPaceLinesPerHour,
 		Now:             s.clock.Now(),
-		Repos:           make([]core.RepoInput, 0, len(repos)),
+
+		Categories:          store.CoreCategories(app.Categories),
+		DashboardCategories: store.CoreCategories(vs.categories),
+		Repos:               make([]core.RepoInput, 0, len(repos)),
 	}
 	for _, r := range repos {
 		rs, err := s.settings.GetRepoSettings(ctx, store.RepoKey{
@@ -984,6 +991,7 @@ func (s *DashboardService) build(ctx context.Context, vs viewSettings, repos []r
 			Generated:         r.generated,
 			Capabilities:      r.caps,
 			RequiredApprovals: rs.RequiredApprovals,
+			Categories:        store.CoreCategories(rs.Categories),
 		})
 	}
 	return core.BuildDashboard(in), nil

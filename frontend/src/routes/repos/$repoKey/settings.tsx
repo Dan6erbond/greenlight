@@ -4,6 +4,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
+import {
+  CategoryEditor,
+  categoriesFromDrafts,
+  categoryDrafts,
+  categoryDraftsSchema,
+} from "@/components/settings/category-editor";
 import { GlobField, globsFromText } from "@/components/settings/glob-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,6 +67,7 @@ function RepoSettingsPage() {
 const repoSettingsSchema = z
   .object({
     globs: z.string(),
+    categories: categoryDraftsSchema,
     followForge: z.boolean(),
     required: z.number(),
   })
@@ -74,6 +81,7 @@ function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSetti
   const form = useForm({
     defaultValues: {
       globs: initial.ignoreGlobs.join("\n"),
+      categories: categoryDrafts(initial.categories),
       followForge: initial.requiredApprovals === null,
       required: initial.requiredApprovals ?? 1,
     },
@@ -84,9 +92,11 @@ function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSetti
           ...repo,
           ignoreGlobs: globsFromText(value.globs),
           requiredApprovals: value.followForge ? null : value.required,
+          categories: categoriesFromDrafts(value.categories),
         });
         formApi.reset({
           globs: saved.ignoreGlobs.join("\n"),
+          categories: categoryDrafts(saved.categories),
           followForge: saved.requiredApprovals === null,
           required: saved.requiredApprovals ?? value.required,
         });
@@ -122,6 +132,29 @@ function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSetti
                 value={field.state.value}
                 onChange={field.handleChange}
                 onBlur={field.handleBlur}
+              />
+            )}
+          </form.Field>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>File categories</CardTitle>
+          <CardDescription>
+            Added to the app-wide categories and to those of each dashboard that pins this repo. A file that several
+            categories match counts in this repo's.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form.Field name="categories">
+            {(field) => (
+              <CategoryEditor
+                label="File categories of this repo"
+                description="Use the name of an existing category to add globs to it, or a new name for a category of its own."
+                value={field.state.value}
+                onChange={field.handleChange}
+                onBlur={field.handleBlur}
+                error={field.state.meta.errors.map((e) => e?.message).join(" ") || undefined}
               />
             )}
           </form.Field>

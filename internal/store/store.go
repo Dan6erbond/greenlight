@@ -149,13 +149,29 @@ func (s *Store) seed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if row.IgnoreDefaultsSeeded != 0 {
-			return nil
+		if row.IgnoreDefaultsSeeded == 0 {
+			if err := writeAppIgnoreGlobs(ctx, q, defaults.IgnoreGlobs); err != nil {
+				return err
+			}
+			if err := q.MarkIgnoreDefaultsSeeded(ctx); err != nil {
+				return err
+			}
 		}
-		if err := writeAppIgnoreGlobs(ctx, q, defaults.IgnoreGlobs); err != nil {
+		// The shipped file categories are seeded the same way, once, on the
+		// first open of a version that has them.
+		seeded, err := q.CategoryDefaultsSeeded(ctx)
+		if err != nil || seeded != 0 {
 			return err
 		}
-		return q.MarkIgnoreDefaultsSeeded(ctx)
+		cur, err := readAppCategories(ctx, q)
+		if err != nil {
+			return err
+		}
+		cats, _ := mergeShippedCategories(cur)
+		if err := writeAppCategories(ctx, q, cats); err != nil {
+			return err
+		}
+		return q.MarkCategoryDefaultsSeeded(ctx)
 	})
 }
 

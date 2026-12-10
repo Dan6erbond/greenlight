@@ -67,6 +67,7 @@ type dashboardFile struct {
 	ShowDrafts      *bool                `yaml:"showDrafts"`
 	Repos           []PinnedRepo         `yaml:"repos"`
 	ExcludedAuthors []string             `yaml:"excludedAuthors"`
+	Categories      []Category           `yaml:"categories"`
 }
 
 // Export reads every setting in one consistent read transaction. Dashboards
@@ -129,6 +130,7 @@ func ParseSnapshot(r io.Reader) (Snapshot, error) {
 		RefreshIntervalMinutes:  DefaultRefreshIntervalMinutes,
 		Theme:                   ThemeSystem,
 		IgnoreGlobs:             slices.Clone(defaults.IgnoreGlobs),
+		Categories:              shippedCategories(),
 	}}
 	dec := yaml.NewDecoder(r)
 	dec.KnownFields(true)
@@ -151,6 +153,7 @@ func ParseSnapshot(r io.Reader) (Snapshot, error) {
 		snap.Dashboards[i] = Dashboard{
 			ID: d.ID, Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
 			ShowDrafts: showDrafts, Position: i, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+			Categories: d.Categories,
 		}
 	}
 	return snap, nil
@@ -203,6 +206,9 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 		if err := q.MarkIgnoreDefaultsSeeded(ctx); err != nil {
 			return err
 		}
+		if err := q.MarkCategoryDefaultsSeeded(ctx); err != nil {
+			return err
+		}
 		for _, p := range snap.Providers {
 			if err := q.UpsertProvider(ctx, db.UpsertProviderParams{Kind: p.Kind, Enabled: boolInt(p.Enabled)}); err != nil {
 				return fmt.Errorf("saving the provider %q: %w", p.Kind, err)
@@ -224,6 +230,7 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 				in := DashboardInput{
 					Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
 					ShowDrafts: &d.ShowDrafts, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+					Categories: d.Categories,
 				}
 				id := d.ID
 				params := db.InsertDashboardParams{
@@ -330,11 +337,13 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 		in, err := normalizeDashboard(DashboardInput{
 			Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
 			ShowDrafts: &d.ShowDrafts, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+			Categories: d.Categories,
 		})
 		p.addErr(err)
 		dashboards[i] = Dashboard{
 			ID: d.ID, Name: in.Name, Mode: in.Mode, DefaultFilter: in.DefaultFilter, DefaultSort: in.DefaultSort,
 			ShowDrafts: d.ShowDrafts, Position: i, Repos: in.Repos, ExcludedAuthors: in.ExcludedAuthors,
+			Categories: in.Categories,
 		}
 	}
 	snap.Dashboards = dashboards

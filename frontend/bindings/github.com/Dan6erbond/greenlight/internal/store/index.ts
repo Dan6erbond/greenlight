@@ -7,6 +7,7 @@ export {
 
 export type {
     AppSettings,
+    Category,
     Dashboard,
     DashboardInput,
     DashboardRef,

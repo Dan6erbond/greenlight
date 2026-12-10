@@ -31,7 +31,12 @@ func readAppSettings(ctx context.Context, q *db.Queries) (AppSettings, error) {
 	if err != nil {
 		return AppSettings{}, fmt.Errorf("reading the app-wide ignore globs: %w", err)
 	}
+	cats, err := readAppCategories(ctx, q)
+	if err != nil {
+		return AppSettings{}, err
+	}
 	return AppSettings{
+		Categories:              cats,
 		ReadingPaceLinesPerHour: int(row.ReadingPaceLinesPerHour),
 		RefreshIntervalMinutes:  int(row.RefreshIntervalMinutes),
 		Theme:                   Theme(row.Theme),
@@ -65,6 +70,9 @@ func writeAppSettings(ctx context.Context, q *db.Queries, in AppSettings) error 
 	}); err != nil {
 		return fmt.Errorf("saving the app settings: %w", err)
 	}
+	if err := writeAppCategories(ctx, q, in.Categories); err != nil {
+		return err
+	}
 	return writeAppIgnoreGlobs(ctx, q, in.IgnoreGlobs)
 }
 
@@ -81,8 +89,10 @@ func writeAppIgnoreGlobs(ctx context.Context, q *db.Queries, globs []string) err
 }
 
 // RestoreDefaultIgnoreGlobs appends every shipped default ignore glob missing
-// from the app-wide globs, keeping the user's order and additions. It returns
-// the settings as stored and how many globs were added.
+// from the app-wide globs, and every shipped file category (or shipped glob
+// of a category) missing from the app-wide categories, keeping the user's
+// order, additions, colours and switches. It returns the settings as stored
+// and how many globs and categories were added.
 func (s *Store) RestoreDefaultIgnoreGlobs(ctx context.Context) (AppSettings, int, error) {
 	var (
 		out   AppSettings
@@ -109,6 +119,13 @@ func (s *Store) RestoreDefaultIgnoreGlobs(ctx context.Context) (AppSettings, int
 			if err := writeAppIgnoreGlobs(ctx, q, globs); err != nil {
 				return err
 			}
+		}
+		cats, addedCats := mergeShippedCategories(cur.Categories)
+		if addedCats > 0 {
+			if err := writeAppCategories(ctx, q, cats); err != nil {
+				return err
+			}
+			added += addedCats
 		}
 		out, err = readAppSettings(ctx, q)
 		return err
@@ -222,7 +239,7 @@ func readRepoSettings(ctx context.Context, q *db.Queries, key RepoKey) (RepoSett
 		ProviderKind: key.ProviderKind, ServerHost: key.ServerHost, RepoFullPath: key.RepoFullPath,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return RepoSettings{RepoKey: key, IgnoreGlobs: []string{}}, nil
+		return RepoSettings{RepoKey: key, IgnoreGlobs: []string{}, Categories: []Category{}}, nil
 	}
 	if err != nil {
 		return RepoSettings{}, fmt.Errorf("reading the settings of %s: %w", key.RepoFullPath, err)
@@ -231,13 +248,25 @@ func readRepoSettings(ctx context.Context, q *db.Queries, key RepoKey) (RepoSett
 	if err != nil {
 		return RepoSettings{}, fmt.Errorf("reading the ignore globs of %s: %w", key.RepoFullPath, err)
 	}
-	return repoSettingsFromRow(row, globs), nil
+	catRows, err := q.ListRepoCategories(ctx, row.ID)
+	if err != nil {
+		return RepoSettings{}, fmt.Errorf("reading the file categories of %s: %w", key.RepoFullPath, err)
+	}
+	cats, err := repoCategories(catRows)
+	if err != nil {
+		return RepoSettings{}, err
+	}
+	return repoSettingsFromRow(row, globs, cats[row.ID]), nil
 }
 
-func repoSettingsFromRow(row db.RepoSetting, globs []string) RepoSettings {
+func repoSettingsFromRow(row db.RepoSetting, globs []string, cats []Category) RepoSettings {
+	if cats == nil {
+		cats = []Category{}
+	}
 	out := RepoSettings{
 		RepoKey:     RepoKey{ProviderKind: row.ProviderKind, ServerHost: row.ServerHost, RepoFullPath: row.RepoFullPath},
 		IgnoreGlobs: globs,
+		Categories:  cats,
 	}
 	if row.RequiredApprovals.Valid {
 		n := int(row.RequiredApprovals.Int64)
@@ -266,6 +295,14 @@ func readAllRepoSettings(ctx context.Context, q *db.Queries) ([]RepoSettings, er
 	if err != nil {
 		return nil, fmt.Errorf("reading the repo ignore globs: %w", err)
 	}
+	catRows, err := q.ListAllRepoCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the repo file categories: %w", err)
+	}
+	cats, err := repoCategories(catRows)
+	if err != nil {
+		return nil, err
+	}
 	globs := map[int64][]string{}
 	for _, g := range globRows {
 		globs[g.RepoSettingsID] = append(globs[g.RepoSettingsID], g.Glob)
@@ -276,7 +313,7 @@ func readAllRepoSettings(ctx context.Context, q *db.Queries) ([]RepoSettings, er
 		if gs == nil {
 			gs = []string{}
 		}
-		out[i] = repoSettingsFromRow(r, gs)
+		out[i] = repoSettingsFromRow(r, gs, cats[r.ID])
 	}
 	return out, nil
 }
@@ -334,5 +371,5 @@ func writeRepoSettings(ctx context.Context, q *db.Queries, in RepoSettings) erro
 			return fmt.Errorf("saving the ignore glob %q of %s: %w", g, in.RepoFullPath, err)
 		}
 	}
-	return nil
+	return writeRepoCategories(ctx, q, id, in.Categories)
 }

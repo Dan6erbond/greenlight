@@ -85,13 +85,25 @@ export type ProviderStatus = Omit<domain.ProviderStatus, "kind" | "servers" | "p
  * empty lists), but the generated types allow null for every Go slice, so the
  * query functions below normalize defensively and these types drop the null.
  */
-export type AppSettings = Omit<store.AppSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
+/**
+ * A file category: a name, a colour from the palette in
+ * `@/lib/category-colors`, globs and whether its lines count in the time
+ * estimate. Categories are set app-wide, per dashboard and per repo.
+ */
+export type Category = Omit<store.Category, "globs"> & { globs: string[] };
+/** One category's counts in a pull request, stack or dashboard. */
+export type CategoryTotals = core.CategoryTotals;
+export type AppSettings = Omit<store.AppSettings, "ignoreGlobs" | "categories"> & {
+  ignoreGlobs: string[];
+  categories: Category[];
+};
 /** The colour theme: system (the default), light or dark. */
 export type Theme = store.Theme;
 export type PinnedRepo = store.PinnedRepo;
-export type Dashboard = Omit<store.Dashboard, "repos" | "excludedAuthors"> & {
+export type Dashboard = Omit<store.Dashboard, "repos" | "excludedAuthors" | "categories"> & {
   repos: PinnedRepo[];
   excludedAuthors: string[];
+  categories: Category[];
 };
 /**
  * What creating or updating a dashboard takes. An empty defaultFilter or
@@ -126,7 +138,10 @@ export function parseRepoKey(key: string): RepoKey | null {
   return { providerKind: m[1], serverHost: m[2], repoFullPath: m[3] };
 }
 /** requiredApprovals: null means automatic (follow the forge), a number overrides it. */
-export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs"> & { ignoreGlobs: string[] };
+export type RepoSettings = Omit<store.RepoSettings, "ignoreGlobs" | "categories"> & {
+  ignoreGlobs: string[];
+  categories: Category[];
+};
 export type StoredServer = store.Server;
 /**
  * One entry of the sidebar's "Repositories" group: a repo that dashboards
@@ -184,16 +199,20 @@ export function enumValues<T extends string>(e: Record<string, T>): [T, ...T[]] 
   return values as [T, ...T[]];
 }
 
+function categories(cs: store.Category[] | null | undefined): Category[] {
+  return (cs ?? []).map((c) => ({ ...c, globs: c.globs ?? [] }));
+}
+
 function appSettings(s: store.AppSettings): AppSettings {
-  return { ...s, ignoreGlobs: s.ignoreGlobs ?? [] };
+  return { ...s, ignoreGlobs: s.ignoreGlobs ?? [], categories: categories(s.categories) };
 }
 
 function dashboard(d: store.Dashboard): Dashboard {
-  return { ...d, repos: d.repos ?? [], excludedAuthors: d.excludedAuthors ?? [] };
+  return { ...d, repos: d.repos ?? [], excludedAuthors: d.excludedAuthors ?? [], categories: categories(d.categories) };
 }
 
 function repoSettings(r: store.RepoSettings): RepoSettings {
-  return { ...r, ignoreGlobs: r.ignoreGlobs ?? [] };
+  return { ...r, ignoreGlobs: r.ignoreGlobs ?? [], categories: categories(r.categories) };
 }
 
 function snapshot(s: store.Snapshot): SettingsSnapshot {

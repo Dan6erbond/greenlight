@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import type { MyPRsHeader, ReviewingHeader } from "@/lib/api";
 import { formatCount, formatMinutes, percent, plural } from "./format";
+import { linesLeftSplit, reviewSegments } from "./lines-progress";
 import { ProgressRing, progressSegments } from "./progress";
 
 /**
@@ -15,9 +16,9 @@ export function TotalsHeader({ reviewing, myPrs }: { reviewing?: ReviewingHeader
   return null;
 }
 
-function Stat({ value, label, tone }: { value: ReactNode; label: string; tone?: string }) {
+function Stat({ value, label, tone, title }: { value: ReactNode; label: string; tone?: string; title?: string }) {
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="flex min-w-0 flex-col" title={title}>
       <span className={`text-xl font-semibold tabular-nums ${tone ?? ""}`}>{value}</span>
       <span className="text-xs text-muted-foreground">{label}</span>
     </div>
@@ -46,12 +47,21 @@ function ReviewingTotals({ h }: { h: ReviewingHeader }) {
   const headline =
     h.prCount === 0
       ? "Nothing to review in this view."
-      : h.remainingLines === 0
+      : t.remainingLines === 0
         ? `All ${plural(t.lines, "line")} reviewed.`
-        : `${percent(t.linesProgress)}% of ${plural(t.lines, "line")} reviewed, about ${formatMinutes(h.estimateMinutes)} left at ${formatCount(h.readingPace)} lines an hour.`;
+        : h.remainingLines === 0
+          ? `Everything in the estimate is reviewed; ${linesLeftSplit(t)}.`
+          : `${percent(t.linesProgress)}% of ${plural(t.lines, "line")} reviewed, about ${formatMinutes(h.estimateMinutes)} left at ${formatCount(h.readingPace)} lines an hour.`;
+  // The headline counts only the lines in the estimate; the tooltip has
+  // every line left with the split by file category.
+  const leftOut = t.remainingLines - h.remainingLines;
   return (
-    <Frame ring={<ProgressRing segments={progressSegments(t.linesProgress, "Lines reviewed in this view")} label="Lines reviewed in this view" size={72} thickness={6} />} headline={headline}>
-      <Stat value={formatCount(h.remainingLines)} label={`lines left, ${formatCount(h.remainingFiles)} files`} />
+    <Frame ring={<ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed in this view")} label="Lines reviewed in this view" size={72} thickness={6} />} headline={headline}>
+      <Stat
+        value={formatCount(h.remainingLines)}
+        label={`lines left${leftOut > 0 ? ` (plus ${formatCount(leftOut)} not in the estimate)` : ""}, ${formatCount(h.remainingFiles)} files`}
+        title={t.remainingLines > 0 ? linesLeftSplit(t) : undefined}
+      />
       <Stat value={formatCount(h.prCount)} label={h.prCount === 1 ? "pull request" : "pull requests"} />
       <Stat
         value={formatCount(h.authorRepliedCount)}

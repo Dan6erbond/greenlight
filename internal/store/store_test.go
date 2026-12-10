@@ -112,7 +112,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err := again.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal_mode = %q, %v", mode, err)
 	}
-	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 3 {
+	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 4 {
 		t.Fatalf("goose version = %d, %v", version, err)
 	}
 }
@@ -198,8 +198,13 @@ func TestRestoreDefaultIgnoreGlobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != len(defaults.IgnoreGlobs)-1 {
-		t.Fatalf("added = %d, want %d", added, len(defaults.IgnoreGlobs)-1)
+	// The save above cleared the app-wide categories, so the shipped "Tests"
+	// category comes back too.
+	if added != len(defaults.IgnoreGlobs)-1+1 {
+		t.Fatalf("added = %d, want %d", added, len(defaults.IgnoreGlobs))
+	}
+	if len(got.Categories) != 1 || got.Categories[0].Name != "Tests" {
+		t.Fatalf("categories = %+v", got.Categories)
 	}
 	if got.IgnoreGlobs[0] != "mine.txt" || got.IgnoreGlobs[1] != "go.sum" || len(got.IgnoreGlobs) != len(defaults.IgnoreGlobs)+1 {
 		t.Fatalf("globs = %v", got.IgnoreGlobs)

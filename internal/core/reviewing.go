@@ -19,6 +19,7 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		MyOpenThreads:   []ThreadView{},
 	}
 	t := &r.Totals
+	var cats map[string]*CategoryTotals
 	for _, f := range pr.Files {
 		lines := f.Additions + f.Deletions
 		if b.leftOut(f.Path) {
@@ -32,6 +33,30 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		if f.Viewed {
 			t.ViewedFiles++
 			t.ViewedLines += lines
+		}
+		if key := b.categories.Match(f.Path); key != "" {
+			if cats == nil {
+				cats = map[string]*CategoryTotals{}
+			}
+			c := cats[key]
+			if c == nil {
+				ct := b.categories.newTotals(key)
+				c = &ct
+				cats[key] = c
+			}
+			c.Files++
+			c.Lines += lines
+			if f.Viewed {
+				c.ViewedFiles++
+				c.ViewedLines += lines
+			}
+		}
+	}
+	if cats != nil {
+		for _, key := range b.categories.order {
+			if c := cats[key]; c != nil {
+				t.Categories = append(t.Categories, *c)
+			}
 		}
 	}
 	t.Lines = t.Additions + t.Deletions
@@ -76,10 +101,23 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 	return r, waiting
 }
 
-// finishTotals derives the remaining counts and the progress ratios.
+// finishTotals derives the remaining counts, per category too, and the
+// progress ratios.
 func finishTotals(t *ReviewTotals) {
 	t.RemainingFiles = t.Files - t.ViewedFiles
 	t.RemainingLines = t.Lines - t.ViewedLines
+	t.CountedRemainingLines = t.RemainingLines
+	if t.Categories == nil {
+		t.Categories = []CategoryTotals{}
+	}
+	for i := range t.Categories {
+		c := &t.Categories[i]
+		c.RemainingFiles = c.Files - c.ViewedFiles
+		c.RemainingLines = c.Lines - c.ViewedLines
+		if !c.CountInEstimate {
+			t.CountedRemainingLines -= c.RemainingLines
+		}
+	}
 	t.LinesProgress = ratio(t.ViewedLines, t.Lines)
 	t.FilesProgress = ratio(t.ViewedFiles, t.Files)
 }
@@ -94,6 +132,9 @@ func addTotals(dst *ReviewTotals, src ReviewTotals) {
 	dst.ViewedLines += src.ViewedLines
 	dst.ExcludedFiles += src.ExcludedFiles
 	dst.ExcludedLines += src.ExcludedLines
+	for _, c := range src.Categories {
+		dst.Categories = addCategory(dst.Categories, c)
+	}
 	dst.AuthorReplied = dst.AuthorReplied || src.AuthorReplied
 	dst.ReReview = dst.ReReview || src.ReReview
 }
@@ -117,7 +158,7 @@ func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
 	}
 	h := &ReviewingHeader{ReadingPace: pace}
 	for _, iv := range items {
-		h.RemainingLines += iv.Review.RemainingLines
+		h.RemainingLines += iv.Review.CountedRemainingLines
 		h.RemainingFiles += iv.Review.RemainingFiles
 		addTotals(&h.Totals, *iv.Review)
 		for _, pv := range iv.PRs {

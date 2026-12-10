@@ -8,6 +8,7 @@ export {
 
 export type {
     ApprovalStatus,
+    CategoryTotals,
     DashboardView,
     InvalidGlob,
     ItemReadiness,

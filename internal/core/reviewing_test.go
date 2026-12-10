@@ -1,6 +1,7 @@
 package core
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -24,8 +25,9 @@ func TestReviewingExclusionCounts(t *testing.T) {
 		Additions: 30, Deletions: 5, Lines: 35, ViewedLines: 15, RemainingLines: 20,
 		LinesProgress: 15.0 / 35, FilesProgress: 0.5,
 		ExcludedFiles: 2, ExcludedLines: 900,
+		Categories: []CategoryTotals{}, CountedRemainingLines: 20,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("totals\n got %+v\nwant %+v", got, want)
 	}
 	if v.Reviewing.RemainingLines != 20 || v.Reviewing.RemainingFiles != 1 {
@@ -270,8 +272,9 @@ func TestReviewingHeaderEstimate(t *testing.T) {
 		// The dashboard totals sum both pull requests: 550 lines of which the
 		// viewed file's 100 are done, 1 of 3 files viewed.
 		Totals: ReviewTotals{Files: 3, ViewedFiles: 1, RemainingFiles: 2, Additions: 550, Lines: 550, ViewedLines: 100,
-			RemainingLines: 450, LinesProgress: 100.0 / 550, FilesProgress: 1.0 / 3, AuthorReplied: true, ReReview: true}}
-	if *h != want {
+			RemainingLines: 450, LinesProgress: 100.0 / 550, FilesProgress: 1.0 / 3, AuthorReplied: true, ReReview: true,
+			Categories: []CategoryTotals{}, CountedRemainingLines: 450}}
+	if !reflect.DeepEqual(*h, want) {
 		t.Errorf("header\n got %+v\nwant %+v", *h, want)
 	}
 }

@@ -57,6 +57,27 @@ export interface ApprovalStatus {
 }
 
 /**
+ * CategoryTotals are the line and file counts of one category within a pull
+ * request, a stack or a dashboard.
+ */
+export interface CategoryTotals {
+    /**
+     * Key identifies the category across repos and levels (its name in lower
+     * case); Name is how it is shown.
+     */
+    "key": string;
+    "name": string;
+    "color": string;
+    "countInEstimate": boolean;
+    "files": number;
+    "viewedFiles": number;
+    "remainingFiles": number;
+    "lines": number;
+    "viewedLines": number;
+    "remainingLines": number;
+}
+
+/**
  * DashboardView is the whole dashboard for one mode.
  */
 export interface DashboardView {
@@ -92,6 +113,12 @@ export interface DashboardView {
      * them. Repos without one are absent.
      */
     "invalidIgnoreGlobs": { [_ in string]?: InvalidGlob[] | null } | null;
+
+    /**
+     * InvalidCategoryGlobs lists the skipped category globs per repo key,
+     * like InvalidIgnoreGlobs.
+     */
+    "invalidCategoryGlobs": { [_ in string]?: InvalidGlob[] | null } | null;
 }
 
 /**
@@ -433,6 +460,20 @@ export interface ReviewTotals {
     "excludedLines": number;
 
     /**
+     * Categories are the counts per file category, for the categories that
+     * have files here, in display order. Their files and lines are part of
+     * the totals above; the uncategorized rest is the difference.
+     */
+    "categories": CategoryTotals[] | null;
+
+    /**
+     * CountedRemainingLines is RemainingLines without the remaining lines of
+     * categories whose "Count in the estimate" is off. It feeds the time
+     * estimate, the "lines left" headline and the "Quick wins" sort.
+     */
+    "countedRemainingLines": number;
+
+    /**
      * AuthorReplied is true when at least one counted pull request has a
      * thread awaiting your answer; ReReview when at least one changed since
      * your last review. Together they put the item first in "Quick wins".
@@ -446,6 +487,11 @@ export interface ReviewTotals {
  * pull requests that pass the filter (dimmed ones are not counted).
  */
 export interface ReviewingHeader {
+    /**
+     * RemainingLines are the lines left that count in the estimate: the
+     * remaining lines of categories with "Count in the estimate" off are
+     * left out. Totals.RemainingLines has every remaining line.
+     */
     "remainingLines": number;
     "remainingFiles": number;
 

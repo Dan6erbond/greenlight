@@ -97,8 +97,8 @@ func TestJSONRoundTrip(t *testing.T) {
 func TestReviewingPRWithoutFiles(t *testing.T) {
 	v := BuildDashboard(input(domain.ModeReviewing, single(newPR(1))))
 	got := v.Items[0].PRs[0].Review.Totals
-	want := ReviewTotals{LinesProgress: 1, FilesProgress: 1}
-	if got != want {
+	want := ReviewTotals{LinesProgress: 1, FilesProgress: 1, Categories: []CategoryTotals{}}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("totals\n got %+v\nwant %+v", got, want)
 	}
 	if h := v.Reviewing; h.RemainingLines != 0 || h.EstimateMinutes != 0 || h.PRCount != 1 {

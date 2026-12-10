@@ -154,6 +154,8 @@ type AppSettings struct {
 	Theme Theme `json:"theme" yaml:"theme"`
 	// IgnoreGlobs are the app-wide ignore globs, in order.
 	IgnoreGlobs []string `json:"ignoreGlobs" yaml:"ignoreGlobs"`
+	// Categories are the app-wide file categories, in order.
+	Categories []Category `json:"categories" yaml:"categories"`
 }
 
 // Provider is a provider kind and whether it is enabled. The kind is an open
@@ -192,6 +194,9 @@ type Dashboard struct {
 	Position        int          `json:"position" yaml:"-"`
 	Repos           []PinnedRepo `json:"repos" yaml:"repos"`
 	ExcludedAuthors []string     `json:"excludedAuthors" yaml:"excludedAuthors"`
+	// Categories are the dashboard's own file categories, added to the
+	// app-wide ones.
+	Categories []Category `json:"categories" yaml:"categories"`
 }
 
 // DashboardInput is what creating or updating a dashboard takes.
@@ -207,6 +212,7 @@ type DashboardInput struct {
 	ShowDrafts      *bool        `json:"showDrafts"`
 	Repos           []PinnedRepo `json:"repos"`
 	ExcludedAuthors []string     `json:"excludedAuthors"`
+	Categories      []Category   `json:"categories"`
 }
 
 // DashboardView is the filter, sort and drafts setting a dashboard opens
@@ -234,11 +240,14 @@ type RepoSettings struct {
 	// RequiredApprovals is "Required approvals": nil means automatic (follow
 	// the forge), a number (zero included) overrides it.
 	RequiredApprovals *int `json:"requiredApprovals" yaml:"requiredApprovals"`
+	// Categories are the repo's own file categories, added to the app-wide
+	// and dashboard ones; the repo's win when a file matches several.
+	Categories []Category `json:"categories" yaml:"categories"`
 }
 
 // isDefault reports whether the settings equal those of a repo without a row.
 func (r RepoSettings) isDefault() bool {
-	return len(r.IgnoreGlobs) == 0 && r.RequiredApprovals == nil
+	return len(r.IgnoreGlobs) == 0 && r.RequiredApprovals == nil && len(r.Categories) == 0
 }
 
 // DefaultSortFor is the default sort of a mode.
@@ -315,6 +324,7 @@ func normalizeAppSettings(in AppSettings) (AppSettings, error) {
 		p.add("the theme must be %q, %q or %q, not %q", ThemeSystem, ThemeLight, ThemeDark, in.Theme)
 	}
 	in.IgnoreGlobs = normalizeGlobs(&p, in.IgnoreGlobs, "the app-wide ignore globs")
+	in.Categories = normalizeCategories(&p, in.Categories, "the app settings")
 	return in, p.err()
 }
 
@@ -353,6 +363,7 @@ func normalizeDashboard(in DashboardInput) (DashboardInput, error) {
 	}
 	in.Repos = normalizePinnedRepos(&p, in.Repos, label)
 	in.ExcludedAuthors = normalizeAuthors(&p, in.ExcludedAuthors, label)
+	in.Categories = normalizeCategories(&p, in.Categories, label)
 	return in, p.err()
 }
 
@@ -447,6 +458,7 @@ func normalizeRepoSettings(in RepoSettings) (RepoSettings, error) {
 	var p problems
 	in.RepoKey = normalizeRepoKey(&p, in.RepoKey)
 	in.IgnoreGlobs = normalizeGlobs(&p, in.IgnoreGlobs, fmt.Sprintf("the ignore globs of %s", in.RepoFullPath))
+	in.Categories = normalizeCategories(&p, in.Categories, in.RepoFullPath)
 	if in.RequiredApprovals != nil && *in.RequiredApprovals < 0 {
 		p.add("the required approvals of %s cannot be negative", in.RepoFullPath)
 	}

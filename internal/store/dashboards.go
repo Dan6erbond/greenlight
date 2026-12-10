@@ -45,9 +45,17 @@ func readDashboards(ctx context.Context, q *db.Queries) ([]Dashboard, error) {
 	for _, a := range authorRows {
 		authors[a.DashboardID] = append(authors[a.DashboardID], a.Login)
 	}
+	catRows, err := q.ListAllDashboardCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading the dashboards' file categories: %w", err)
+	}
+	cats, err := dashboardCategories(catRows)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Dashboard, len(rows))
 	for i, r := range rows {
-		out[i] = dashboardFromRow(r, repos[r.ID], authors[r.ID])
+		out[i] = dashboardFromRow(r, repos[r.ID], authors[r.ID], cats[r.ID])
 	}
 	return out, nil
 }
@@ -79,11 +87,19 @@ func readDashboard(ctx context.Context, q *db.Queries, id int64) (Dashboard, err
 	if err != nil {
 		return Dashboard{}, fmt.Errorf("reading the excluded authors of dashboard %d: %w", id, err)
 	}
+	catRows, err := q.ListDashboardCategories(ctx, id)
+	if err != nil {
+		return Dashboard{}, fmt.Errorf("reading the file categories of dashboard %d: %w", id, err)
+	}
+	cats, err := dashboardCategories(catRows)
+	if err != nil {
+		return Dashboard{}, err
+	}
 	repos := make([]PinnedRepo, len(repoRows))
 	for i, r := range repoRows {
 		repos[i] = pinnedRepoFromRow(r)
 	}
-	return dashboardFromRow(row, repos, authors), nil
+	return dashboardFromRow(row, repos, authors, cats[id]), nil
 }
 
 func pinnedRepoFromRow(r db.DashboardRepo) PinnedRepo {
@@ -93,7 +109,10 @@ func pinnedRepoFromRow(r db.DashboardRepo) PinnedRepo {
 	}
 }
 
-func dashboardFromRow(r db.Dashboard, repos []PinnedRepo, authors []string) Dashboard {
+func dashboardFromRow(r db.Dashboard, repos []PinnedRepo, authors []string, cats []Category) Dashboard {
+	if cats == nil {
+		cats = []Category{}
+	}
 	if repos == nil {
 		repos = []PinnedRepo{}
 	}
@@ -110,6 +129,7 @@ func dashboardFromRow(r db.Dashboard, repos []PinnedRepo, authors []string) Dash
 		Position:        int(r.Position),
 		Repos:           repos,
 		ExcludedAuthors: authors,
+		Categories:      cats,
 	}
 }
 
@@ -192,7 +212,7 @@ func (s *Store) SaveDashboardView(ctx context.Context, id int64, v DashboardView
 		in := DashboardInput{
 			Name: d.Name, Mode: d.Mode, DefaultFilter: cmp.Or(v.DefaultFilter, d.DefaultFilter),
 			DefaultSort: cmp.Or(v.DefaultSort, d.DefaultSort), ShowDrafts: cmp.Or(v.ShowDrafts, &d.ShowDrafts),
-			Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+			Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors, Categories: d.Categories,
 		}
 		if in, err = normalizeDashboard(in); err != nil {
 			return err
@@ -228,7 +248,7 @@ func writeDashboardChildren(ctx context.Context, q *db.Queries, id int64, in Das
 			return fmt.Errorf("excluding %q on the dashboard %q: %w", a, in.Name, err)
 		}
 	}
-	return nil
+	return writeDashboardCategories(ctx, q, id, in.Categories)
 }
 
 // DeleteDashboard removes a dashboard with its pinned repos and excluded

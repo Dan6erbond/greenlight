@@ -7,22 +7,31 @@ import {
   CircularProgressTrack,
   CircularProgressValueText,
 } from "@/components/ui/circular-progress";
+import { type CategoryColor, categoryBg, categoryText } from "@/lib/category-colors";
 import { percent } from "./format";
 
-/** The colour of a progress segment, from the theme's tokens. */
-export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info";
+/**
+ * The colour of a progress segment, from the theme's tokens: a status
+ * colour, a file category's palette tone, or "track", which leaves the
+ * unfilled track showing (for a part that only needs its tooltip).
+ */
+export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info" | "track" | `category-${CategoryColor}`;
 
 /**
- * One filled part of a progress display. `value` is its share of the whole,
- * from 0 to 1; `label` names it (for a tooltip and screen readers). A display
- * is a list of segments so that parts can have their own colours, for
- * example remaining lines by file category; each segment is drawn after the
- * ones before it, with its label as a tooltip.
+ * One part of a progress display. `value` is its share of the whole, from 0
+ * to 1; `label` names it for screen readers and `tooltip` (default: the label
+ * with its share) is shown on hover. A display is a list of segments so that
+ * parts can have their own colours, for example the lines left per file
+ * category; each segment is drawn after the ones before it. A `pending`
+ * segment shows what is still left: it is drawn but does not count towards
+ * the share done in the centre of a ring.
  */
 export interface ProgressSegment {
   value: number;
   tone: SegmentTone;
   label: string;
+  tooltip?: string;
+  pending?: boolean;
 }
 
 /** A display with one segment: `ratio` done, in the progress colour (success once complete). */
@@ -30,24 +39,33 @@ export function progressSegments(ratio: number, label: string): ProgressSegment[
   return [{ value: ratio, tone: ratio >= 1 ? "success" : "progress", label }];
 }
 
-const ringTones: Record<SegmentTone, string> = {
+const ringTones: Record<string, string> = {
   progress: "text-brand",
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
   info: "text-info",
+  track: "text-transparent",
+  ...Object.fromEntries(Object.entries(categoryText).map(([c, cls]) => [`category-${c}`, cls])),
 };
 
-const barTones: Record<SegmentTone, string> = {
+const barTones: Record<string, string> = {
   progress: "bg-brand",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-danger",
   info: "bg-info",
+  track: "bg-transparent",
+  ...Object.fromEntries(Object.entries(categoryBg).map(([c, cls]) => [`category-${c}`, cls])),
 };
 
+/** The share done: the segments that are not pending. */
 function total(segments: ProgressSegment[]): number {
-  return Math.min(1, segments.reduce((sum, s) => sum + s.value, 0));
+  return Math.min(1, segments.reduce((sum, s) => sum + (s.pending ? 0 : s.value), 0));
+}
+
+function tooltipOf(s: ProgressSegment): string {
+  return s.tooltip ?? `${s.label}: ${percent(s.value)}%`;
 }
 
 /**
@@ -118,7 +136,7 @@ export function ProgressRing({
             strokeLinecap={parts.length > 1 ? "butt" : "round"}
             style={{ transform: `rotate(${s.start * 360}deg)` }}
           >
-            <title>{`${s.label}: ${percent(s.value)}%`}</title>
+            <title>{tooltipOf(s)}</title>
           </CircularProgressRange>
         ))}
       </CircularProgressIndicator>
@@ -155,7 +173,7 @@ export function ProgressBar({
         <ProgressPrimitive.Indicator
           key={`${s.label}-${s.start}`}
           data-slot="progress-indicator"
-          title={`${s.label}: ${percent(s.value)}%`}
+          title={tooltipOf(s)}
           className={cn("absolute inset-y-0 transition-all", barTones[s.tone])}
           style={{ left: `${s.start * 100}%`, width: `${s.value * 100}%` }}
         />

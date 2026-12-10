@@ -26,7 +26,8 @@ import {
   type ThreadView,
 } from "@/lib/api";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
-import { ProgressBar, ProgressRing, progressSegments } from "./progress";
+import { linesLeftSplit, reviewSegments } from "./lines-progress";
+import { ProgressBar, ProgressRing } from "./progress";
 import { actionLabel, ReadinessRing } from "./readiness";
 
 /** The colour of a status badge, from the theme's status tokens. */
@@ -241,7 +242,7 @@ export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabi
   return (
     <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
       <div className={ringSlot}>
-        <ProgressRing segments={progressSegments(t.linesProgress, "Lines reviewed")} label="Lines reviewed" />
+        <ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed")} label="Lines reviewed" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
@@ -282,14 +283,14 @@ export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabi
         </div>
         {viewedKnown && t.files > 0 ? (
           <div className="flex max-w-md items-center gap-2 text-xs text-muted-foreground">
-            <ProgressBar segments={progressSegments(t.filesProgress, "Files viewed")} label="Files viewed" className="w-28 shrink-0" />
+            <ProgressBar segments={reviewSegments(t, "files", "Files viewed")} label="Files viewed" className="w-28 shrink-0" />
             <span title={caps.viewedFiles === domain.ViewedFilesSupport.ViewedFilesInferred ? "Inferred from the files unchanged since your last review" : undefined}>
               {formatCount(t.viewedFiles)} of {plural(t.files, "file")} viewed
             </span>
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>
+          <span title={t.remainingLines === 0 ? undefined : linesLeftSplit(t)}>
             {t.remainingLines === 0 ? "Nothing left to review" : `${formatCount(t.remainingLines)} of ${formatCount(t.lines)} lines left`}
           </span>
           <span className="tabular-nums">

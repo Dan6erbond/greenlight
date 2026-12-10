@@ -31,6 +31,37 @@ export interface AppSettings {
      * IgnoreGlobs are the app-wide ignore globs, in order.
      */
     "ignoreGlobs": string[] | null;
+
+    /**
+     * Categories are the app-wide file categories, in order.
+     */
+    "categories": Category[] | null;
+}
+
+/**
+ * Category is a named group of changed files, such as "Tests", with globs, a
+ * colour and whether its lines count in the time estimate. Categories are set
+ * app-wide, per dashboard and per repo; see core.NewCategoryMatcher for how
+ * the levels add up.
+ */
+export interface Category {
+    "name": string;
+
+    /**
+     * Color is one of CategoryColors.
+     */
+    "color": string;
+
+    /**
+     * Globs follow the ignore globs' .gitignore rules.
+     */
+    "globs": string[] | null;
+
+    /**
+     * CountInEstimate decides whether the category's lines count towards the
+     * time estimate and the "lines left" headline.
+     */
+    "countInEstimate": boolean;
 }
 
 /**
@@ -50,6 +81,12 @@ export interface Dashboard {
     "position": number;
     "repos": PinnedRepo[] | null;
     "excludedAuthors": string[] | null;
+
+    /**
+     * Categories are the dashboard's own file categories, added to the
+     * app-wide ones.
+     */
+    "categories": Category[] | null;
 }
 
 /**
@@ -76,6 +113,7 @@ export interface DashboardInput {
     "showDrafts": boolean | null;
     "repos": PinnedRepo[] | null;
     "excludedAuthors": string[] | null;
+    "categories": Category[] | null;
 }
 
 /**
@@ -148,6 +186,12 @@ export interface RepoSettings {
      * the forge), a number (zero included) overrides it.
      */
     "requiredApprovals": number | null;
+
+    /**
+     * Categories are the repo's own file categories, added to the app-wide
+     * and dashboard ones; the repo's win when a file matches several.
+     */
+    "categories": Category[] | null;
 }
 
 /**

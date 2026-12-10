@@ -17,6 +17,7 @@ import {
   saveAppSettingsMutation,
   settingsKeys,
 } from "@/lib/api";
+import { CategoryEditor, categoriesFromDrafts, categoryDrafts, categoryDraftsSchema } from "./category-editor";
 import { GlobField, globsFromText } from "./glob-field";
 
 // The limits the Go store enforces (internal/store/types.go).
@@ -36,6 +37,7 @@ const reviewSchema = z.object({
     .min(minRefreshMinutes, `Refresh at most every ${minRefreshMinutes} minutes, to stay within the forges' rate limits.`)
     .max(maxRefreshMinutes, "Refresh at least once a day."),
   globs: z.string(),
+  categories: categoryDraftsSchema,
 });
 
 /**
@@ -68,7 +70,12 @@ export function ReviewSection() {
 }
 
 function valuesOf(s: AppSettings) {
-  return { readingPace: s.readingPaceLinesPerHour, refreshMinutes: s.refreshIntervalMinutes, globs: s.ignoreGlobs.join("\n") };
+  return {
+    readingPace: s.readingPaceLinesPerHour,
+    refreshMinutes: s.refreshIntervalMinutes,
+    globs: s.ignoreGlobs.join("\n"),
+    categories: categoryDrafts(s.categories),
+  };
 }
 
 function ReviewForm({ initial }: { initial: AppSettings }) {
@@ -88,6 +95,7 @@ function ReviewForm({ initial }: { initial: AppSettings }) {
           readingPaceLinesPerHour: value.readingPace,
           refreshIntervalMinutes: value.refreshMinutes,
           ignoreGlobs: globsFromText(value.globs),
+          categories: categoriesFromDrafts(value.categories),
         });
         formApi.reset(valuesOf(saved));
         toast.success("Settings saved");
@@ -144,6 +152,19 @@ function ReviewForm({ initial }: { initial: AppSettings }) {
             value={field.state.value}
             onChange={field.handleChange}
             onBlur={field.handleBlur}
+          />
+        )}
+      </form.Field>
+      <Separator />
+      <form.Field name="categories">
+        {(field) => (
+          <CategoryEditor
+            label="File categories on every repo"
+            description="Dashboards and repos can add globs to these categories, by using the same name, or add their own."
+            value={field.state.value}
+            onChange={field.handleChange}
+            onBlur={field.handleBlur}
+            error={field.state.meta.errors.map((e) => e?.message).join(" ") || undefined}
           />
         )}
       </form.Field>

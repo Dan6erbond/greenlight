@@ -5,6 +5,7 @@ import { modeInfo } from "@/components/shell/dashboard-mode";
 import { Button } from "@/components/ui/button";
 import { formatCount, formatMinutes, plural } from "@/components/review/format";
 import { useCachedViews } from "@/components/dashboards/headlines";
+import { reviewSegments } from "@/components/review/lines-progress";
 import { ProgressRing, progressSegments } from "@/components/review/progress";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -122,7 +123,7 @@ function Headline({ data }: { data: DashboardData | undefined }) {
   if (r) {
     return (
       <div className="flex items-center gap-3">
-        <ProgressRing segments={progressSegments(r.totals.linesProgress, "Lines reviewed")} label="Lines reviewed" />
+        <ProgressRing segments={reviewSegments(r.totals, "lines", "Lines reviewed")} label="Lines reviewed" />
         <p className="text-sm">
           {r.prCount === 0 ? (
             "Nothing to review."

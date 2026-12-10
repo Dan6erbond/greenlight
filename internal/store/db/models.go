@@ -8,6 +8,14 @@ import (
 	"database/sql"
 )
 
+type AppCategory struct {
+	Position        int64
+	Name            string
+	Color           string
+	CountInEstimate int64
+	Globs           string
+}
+
 type AppIgnoreGlob struct {
 	Position int64
 	Glob     string
@@ -19,6 +27,7 @@ type AppSetting struct {
 	RefreshIntervalMinutes  int64
 	Theme                   string
 	IgnoreDefaultsSeeded    int64
+	CategoryDefaultsSeeded  int64
 }
 
 type Dashboard struct {
@@ -29,6 +38,15 @@ type Dashboard struct {
 	DefaultSort   string
 	ShowDrafts    int64
 	Position      int64
+}
+
+type DashboardCategory struct {
+	DashboardID     int64
+	Position        int64
+	Name            string
+	Color           string
+	CountInEstimate int64
+	Globs           string
 }
 
 type DashboardExcludedAuthor struct {
@@ -70,6 +88,15 @@ type PullRequestSnapshot struct {
 	HeadSha      string
 	Data         []byte
 	FetchedAt    int64
+}
+
+type RepoCategory struct {
+	RepoSettingsID  int64
+	Position        int64
+	Name            string
+	Color           string
+	CountInEstimate int64
+	Globs           string
 }
 
 type RepoGitattribute struct {

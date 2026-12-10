@@ -43,6 +43,11 @@ type DashboardInput struct {
 	// Repos holds the review items of each pinned repo with the account that
 	// fetched them and the repo's effective ignore globs.
 	Repos []RepoInput
+	// Categories are the app-wide file categories and DashboardCategories the
+	// dashboard's own; RepoInput.Categories adds the repo's. See
+	// NewCategoryMatcher for how the levels add up.
+	Categories          []Category
+	DashboardCategories []Category
 	// ReadingPace is in lines per hour; see DefaultReadingPace.
 	ReadingPace int
 	// Now is the time the view is computed for.
@@ -72,6 +77,8 @@ type RepoInput struct {
 	Capabilities domain.Capabilities
 	// URL is the repo's web page; empty when it is not known.
 	URL string
+	// Categories are the repo's own file categories, the most specific level.
+	Categories []Category
 	// RequiredApprovals is the repo's "Required approvals" setting: nil
 	// follows the forge (each pull request's ApprovalRequirement), a number
 	// (zero included) replaces it for every pull request of the repo.
@@ -91,6 +98,8 @@ func BuildDashboard(in DashboardInput) DashboardView {
 		GeneratedAt:        in.Now,
 		Items:              []ItemView{},
 		InvalidIgnoreGlobs: map[string][]InvalidGlob{},
+
+		InvalidCategoryGlobs: map[string][]InvalidGlob{},
 	}
 	if mode == domain.ModeReviewing {
 		view.Filter = in.Filter
@@ -111,7 +120,12 @@ func BuildDashboard(in DashboardInput) DashboardView {
 		if bad := matcher.Invalid(); len(bad) > 0 {
 			view.InvalidIgnoreGlobs[repo.Repo.Key()] = bad
 		}
+		categories := NewCategoryMatcher(in.Categories, in.DashboardCategories, repo.Categories)
+		if bad := categories.Invalid(); len(bad) > 0 {
+			view.InvalidCategoryGlobs[repo.Repo.Key()] = bad
+		}
 		b := itemBuilder{
+			categories: categories,
 			mode:       mode,
 			filter:     view.Filter,
 			showDrafts: in.ShowDrafts,
@@ -191,6 +205,7 @@ type itemBuilder struct {
 	viewer     string
 	ignore     *IgnoreMatcher
 	generated  *GeneratedMatcher
+	categories *CategoryMatcher
 	caps       domain.Capabilities
 	required   *int
 	repoURL    string
