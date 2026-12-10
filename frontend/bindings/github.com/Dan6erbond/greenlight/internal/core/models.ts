@@ -182,6 +182,12 @@ export interface MyPRsHeader {
      */
     "readyCount": number;
     "prCount": number;
+
+    /**
+     * Readiness is the mean merge readiness of the counted pull requests,
+     * from 0 to 1, for the dashboard-level progress; 0 when there are none.
+     */
+    "readiness": number;
 }
 
 /**
@@ -452,6 +458,12 @@ export interface ReviewingHeader {
      * since.
      */
     "reReviewCount": number;
+
+    /**
+     * Totals are the line and file counts summed over the dashboard's items
+     * (dimmed pull requests left out), for the dashboard-level progress.
+     */
+    "totals": ReviewTotals;
 }
 
 /**

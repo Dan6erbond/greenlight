@@ -10,8 +10,10 @@ import { TitleBar } from "@/components/shell/title-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { onPlatformKnown, platform } from "@/lib/api";
+import { useNeedsYouBadge } from "@/components/dashboards/headlines";
+import { dashboardsQuery, onPlatformKnown, platform } from "@/lib/api";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -64,11 +66,13 @@ function AppShell() {
 
 /**
  * The shortcuts, the native menu listeners and closing the sidebar sheet on
- * navigation, which need the router and the sidebar.
+ * navigation, which need the router and the sidebar, and the taskbar badge.
  */
 function ShellHooks() {
   useShellShortcuts();
   useCloseSidebarSheetOnNavigate();
   useDashboardMenu();
+  const dashboards = useQuery(dashboardsQuery);
+  useNeedsYouBadge(dashboards.data ?? []);
   return null;
 }

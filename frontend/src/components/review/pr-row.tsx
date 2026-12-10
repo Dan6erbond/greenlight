@@ -1,0 +1,394 @@
+import { cn } from "cn";
+import {
+  Check,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  Clock,
+  ExternalLink,
+  GitBranch,
+  GitMerge,
+  LoaderCircle,
+  MessageSquare,
+  MessageSquareReply,
+  RotateCcw,
+  X,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { useNow } from "@/hooks/use-now";
+import {
+  type ApprovalStatus,
+  type Capabilities,
+  type DashboardPR,
+  domain,
+  openInBrowser,
+  type ThreadView,
+} from "@/lib/api";
+import { ago, formatCount, isKnownTime, plural, since } from "./format";
+import { ProgressBar, ProgressRing, progressSegments } from "./progress";
+import { actionLabel, ReadinessRing } from "./readiness";
+
+/** The colour of a status badge, from the theme's status tokens. */
+export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
+
+const toneClasses: Record<Tone, string> = {
+  success: "border-transparent bg-success/15 text-success",
+  warning: "border-transparent bg-warning/15 text-warning",
+  danger: "border-transparent bg-danger/15 text-danger",
+  info: "border-transparent bg-info/15 text-info",
+  neutral: "",
+};
+
+export function StatusBadge({ tone, children, title }: { tone: Tone; children: ReactNode; title?: string }) {
+  return (
+    <Badge variant="outline" className={toneClasses[tone]} title={title}>
+      {children}
+    </Badge>
+  );
+}
+
+/**
+ * A link that opens in the system's browser. It is a button, not an anchor,
+ * so the window shows no web-page affordances such as a URL preview.
+ */
+export function BrowserLink({ url, children, className }: { url: string; children: ReactNode; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "inline-flex min-h-6 items-center gap-1 rounded-sm text-left underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+        className,
+      )}
+      onClick={() => void openInBrowser(url)}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** A small icon-and-text fact in a row's meta line. */
+function Fact({ icon: Icon, children, className }: { icon: typeof Clock; children: ReactNode; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+/** The CI state of a pull request, with a link to the failing job or the checks. */
+export function ChecksFact({ status }: { status: DashboardPR["checkStatus"] }) {
+  switch (status.state) {
+    case domain.CheckState.ChecksPassing:
+      return (
+        <Fact icon={CircleCheck} className="text-success">
+          {status.url ? <BrowserLink url={status.url}>Checks pass</BrowserLink> : "Checks pass"}
+        </Fact>
+      );
+    case domain.CheckState.ChecksFailing: {
+      const url = status.failingUrl || status.url;
+      return (
+        <Fact icon={CircleAlert} className="text-danger">
+          {url ? <BrowserLink url={url}>Checks fail</BrowserLink> : "Checks fail"}
+        </Fact>
+      );
+    }
+    case domain.CheckState.ChecksPending:
+      return (
+        <Fact icon={LoaderCircle} className="text-warning">
+          {status.url ? <BrowserLink url={status.url}>Checks running</BrowserLink> : "Checks running"}
+        </Fact>
+      );
+    default:
+      return null;
+  }
+}
+
+/** Approvals against the requirement that applies, in words. */
+export function approvalText(a: ApprovalStatus): { text: string; tone: Tone } {
+  if (a.changesRequested) return { text: "Changes requested", tone: "danger" };
+  switch (a.requirement.kind) {
+    case domain.ApprovalRequirementKind.ApprovalsCount:
+      return {
+        text: `${a.given} of ${plural(a.requirement.required, "approval")}`,
+        tone: a.met ? "success" : "neutral",
+      };
+    case domain.ApprovalRequirementKind.ApprovalsVerdict:
+      return a.met
+        ? { text: `Approved (${plural(a.given, "approval")})`, tone: "success" }
+        : { text: a.given > 0 ? `${plural(a.given, "approval")}, more required` : "Approval required", tone: "neutral" };
+    default:
+      return { text: a.given > 0 ? plural(a.given, "approval") : "No approval required", tone: a.given > 0 ? "success" : "neutral" };
+  }
+}
+
+function ApprovalFact({ approval }: { approval: ApprovalStatus }) {
+  const { text, tone } = approvalText(approval);
+  return (
+    <Fact
+      icon={approval.changesRequested ? X : Check}
+      className={tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : undefined}
+    >
+      {text}
+    </Fact>
+  );
+}
+
+/** "#12 Title", opening the pull request in the browser. */
+function Title({ pr }: { pr: DashboardPR }) {
+  return (
+    <button
+      type="button"
+      className="min-w-0 text-left text-sm font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      onClick={() => void openInBrowser(pr.url)}
+      title="Open in the browser"
+    >
+      <span className="font-normal text-muted-foreground tabular-nums">#{pr.number}</span> {pr.title}
+    </button>
+  );
+}
+
+/** Author and branches, shown under the title. */
+function Origin({ pr, repo }: { pr: DashboardPR; repo?: string }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+      {repo ? <span className="select-text">{repo}</span> : null}
+      {repo ? <span aria-hidden>·</span> : null}
+      <span className="select-text">{pr.author}</span>
+      <span aria-hidden>·</span>
+      <Fact icon={GitBranch} className="min-w-0">
+        <span className="truncate select-text">
+          {pr.headBranch} into {pr.baseBranch}
+        </span>
+      </Fact>
+    </span>
+  );
+}
+
+/** How long the pull request has waited, prominently on the row's right. */
+function Waiting({ label, title }: { label: string; title: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-foreground/80" title={title}>
+      <Clock className="size-3.5" aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+/** Threads where someone waits for your answer, each linking to the thread. */
+function AwaitingThreads({ threads, verb }: { threads: ThreadView[]; verb: string }) {
+  const now = useNow();
+  if (threads.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-0.5 text-xs" aria-label="Threads waiting for your answer">
+      {threads.map((t) => (
+        <li key={t.id} className="flex items-center gap-1.5 text-info">
+          <MessageSquareReply className="size-3.5 shrink-0" aria-hidden />
+          <BrowserLink url={t.url}>
+            {t.lastCommentAuthor} {verb} {isKnownTime(t.lastCommentAt) ? ago(t.lastCommentAt, now) : ""}
+          </BrowserLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const ringSlot = "flex w-11 shrink-0 justify-center pt-0.5";
+
+/**
+ * One pull request on a "Reviewing" dashboard: lines reviewed as a circle,
+ * files viewed as a bar, its size, how long it has waited for you, checks,
+ * approvals, your last review with the "changes since" link and the
+ * re-review badge, and the threads you started that the author answered.
+ */
+export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: string }) {
+  const now = useNow();
+  const r = pr.review;
+  if (!r) return null;
+  const t = r.totals;
+  const sinceOpened = pr.waitingSince === pr.createdAt;
+  const replied = (r.myOpenThreads ?? []).filter((th) => th.authorReplied);
+  const otherOpen = (r.myOpenThreads?.length ?? 0) - replied.length;
+  const viewedKnown = caps.viewedFiles !== domain.ViewedFilesSupport.ViewedFilesUnsupported;
+
+  return (
+    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+      <div className={ringSlot}>
+        <ProgressRing segments={progressSegments(t.linesProgress, "Lines reviewed")} label="Lines reviewed" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <Title pr={pr} />
+            <Origin pr={pr} repo={repo} />
+          </div>
+          {isKnownTime(pr.waitingSince) && !pr.dimmed ? (
+            <Waiting
+              label={`Waiting ${since(pr.waitingSince, now)}`}
+              title={sinceOpened ? "Since the pull request was opened" : "Since your review was requested"}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pr.draft ? <StatusBadge tone="neutral">Draft</StatusBadge> : null}
+          {pr.dimmed ? (
+            <StatusBadge tone="neutral" title="Shown so the stack stays whole; not counted in any total">
+              Outside this view
+            </StatusBadge>
+          ) : null}
+          {t.reReview ? (
+            <StatusBadge tone="warning">
+              <RotateCcw aria-hidden />
+              {r.linesSinceReview != null
+                ? `+${formatCount(r.linesSinceReview)} lines since your review`
+                : "Changed since your review"}
+            </StatusBadge>
+          ) : null}
+          {r.authorRepliedThreads > 0 ? (
+            <StatusBadge tone="info">
+              <MessageSquareReply aria-hidden />
+              {plural(r.authorRepliedThreads, "author reply", "author replies")}
+            </StatusBadge>
+          ) : null}
+          {r.reviewRequested ? <StatusBadge tone="neutral">Review requested</StatusBadge> : null}
+          {r.assigned ? <StatusBadge tone="neutral">Assigned</StatusBadge> : null}
+        </div>
+        {viewedKnown && t.files > 0 ? (
+          <div className="flex max-w-md items-center gap-2 text-xs text-muted-foreground">
+            <ProgressBar segments={progressSegments(t.filesProgress, "Files viewed")} label="Files viewed" className="w-28 shrink-0" />
+            <span title={caps.viewedFiles === domain.ViewedFilesSupport.ViewedFilesInferred ? "Inferred from the files unchanged since your last review" : undefined}>
+              {formatCount(t.viewedFiles)} of {plural(t.files, "file")} viewed
+            </span>
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            {t.remainingLines === 0 ? "Nothing left to review" : `${formatCount(t.remainingLines)} of ${formatCount(t.lines)} lines left`}
+          </span>
+          <span className="tabular-nums">
+            <span className="text-success">+{formatCount(t.additions)}</span>{" "}
+            <span className="text-danger">−{formatCount(t.deletions)}</span> in {plural(t.files, "file")}
+          </span>
+          {t.excludedFiles > 0 ? (
+            <span title="Left out by the ignore globs or marked generated in .gitattributes">
+              {plural(t.excludedFiles, "file")} ignored ({formatCount(t.excludedLines)} lines)
+            </span>
+          ) : null}
+          <ChecksFact status={pr.checkStatus} />
+          <ApprovalFact approval={r.approval} />
+          {r.lastReview && isKnownTime(r.lastReview.at) ? (
+            <span className="inline-flex flex-wrap items-center gap-x-1.5">
+              <span>Your last review {ago(r.lastReview.at, now)}</span>
+              {r.lastReview.changesSinceUrl && t.reReview ? (
+                <BrowserLink url={r.lastReview.changesSinceUrl} className="text-foreground">
+                  Changes since your review
+                  <ExternalLink className="size-3" aria-hidden />
+                </BrowserLink>
+              ) : null}
+            </span>
+          ) : null}
+          {otherOpen > 0 ? (
+            <Fact icon={MessageSquare}>{plural(otherOpen, "open thread")} you started</Fact>
+          ) : null}
+        </div>
+        <AwaitingThreads threads={replied} verb="replied" />
+      </div>
+    </div>
+  );
+}
+
+const reviewerIcons: Record<string, { icon: typeof Check; className: string; label: string }> = {
+  [domain.ReviewerState.ReviewerApproved]: { icon: Check, className: "text-success", label: "approved" },
+  [domain.ReviewerState.ReviewerChangesRequested]: { icon: X, className: "text-danger", label: "requested changes" },
+  [domain.ReviewerState.ReviewerCommented]: { icon: MessageSquare, className: "text-muted-foreground", label: "commented" },
+  [domain.ReviewerState.ReviewerPending]: { icon: CircleDot, className: "text-muted-foreground", label: "has not reviewed yet" },
+};
+
+/**
+ * One of your pull requests on a "My PRs" dashboard: merge readiness as a
+ * circle with the checks in its hover card, what it needs from you, the
+ * reviewers and their verdicts, threads, checks, conflicts, commits behind
+ * where the forge reports them, and how long since a reviewer last acted.
+ */
+export function MyPRRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: string }) {
+  const now = useNow();
+  const m = pr.mine;
+  const noActivity = pr.waitingSince === pr.createdAt;
+
+  return (
+    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+      <div className={ringSlot}>{m ? <ReadinessRing pr={pr} mine={m} /> : null}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <Title pr={pr} />
+            <Origin pr={pr} repo={repo} />
+          </div>
+          {m && isKnownTime(pr.waitingSince) ? (
+            <Waiting
+              label={noActivity ? `No reviewer activity in ${since(pr.waitingSince, now)}` : `Reviewers quiet for ${since(pr.waitingSince, now)}`}
+              title={noActivity ? "Since the pull request was opened" : "Since the last review or comment by a reviewer"}
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pr.draft ? <StatusBadge tone="neutral">Draft</StatusBadge> : null}
+          {pr.dimmed ? (
+            <StatusBadge tone="neutral" title="Shown so the stack stays whole; not counted in any total">
+              Outside this view
+            </StatusBadge>
+          ) : null}
+          {m?.readyToMerge ? (
+            <StatusBadge tone="success">
+              <GitMerge aria-hidden />
+              Ready to merge
+            </StatusBadge>
+          ) : null}
+          {m?.blockedByBelow ? <StatusBadge tone="info">Waits for the pull request below</StatusBadge> : null}
+          {m?.needsMyAction
+            ? (m.actionReasons ?? []).map((reason) => (
+                <StatusBadge key={reason} tone="danger">
+                  {actionLabel(reason, m)}
+                </StatusBadge>
+              ))
+            : null}
+          {m?.waitingOnReviewers ? <StatusBadge tone="info">Waiting on reviewers</StatusBadge> : null}
+        </div>
+        {m ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {(m.reviewers ?? []).length > 0 ? (
+              <span className="inline-flex flex-wrap items-center gap-x-2" aria-label="Reviewers">
+                {(m.reviewers ?? []).map((rv) => {
+                  const s = reviewerIcons[rv.state] ?? reviewerIcons[domain.ReviewerState.ReviewerPending];
+                  if (!s) return null;
+                  return (
+                    <span key={rv.login} className="inline-flex items-center gap-1" title={`${rv.name || rv.login} ${s.label}`}>
+                      <s.icon className={cn("size-3.5", s.className)} aria-label={s.label} />
+                      <span className="select-text">{rv.login}</span>
+                    </span>
+                  );
+                })}
+              </span>
+            ) : (
+              <span>No reviewers yet</span>
+            )}
+            <ApprovalFact approval={m.approval} />
+            {caps.threadResolution && m.openThreads + m.resolvedThreads > 0 ? (
+              <Fact icon={MessageSquare}>
+                {formatCount(m.openThreads)} open, {formatCount(m.resolvedThreads)} resolved
+              </Fact>
+            ) : null}
+            <ChecksFact status={pr.checkStatus} />
+            {caps.commitsBehind && m.commitsBehind > 0 ? (
+              <span>
+                {plural(m.commitsBehind, "commit")} behind {pr.baseBranch}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {m ? <AwaitingThreads threads={m.threadsAwaitingMe ?? []} verb="wrote" /> : null}
+      </div>
+    </div>
+  );
+}

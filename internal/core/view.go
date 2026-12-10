@@ -57,6 +57,9 @@ type ReviewingHeader struct {
 	// ReReviewCount counts pull requests you reviewed before that changed
 	// since.
 	ReReviewCount int `json:"reReviewCount"`
+	// Totals are the line and file counts summed over the dashboard's items
+	// (dimmed pull requests left out), for the dashboard-level progress.
+	Totals ReviewTotals `json:"totals"`
 }
 
 // MyPRsHeader is the headline of a "My PRs" dashboard, counted per pull
@@ -71,6 +74,9 @@ type MyPRsHeader struct {
 	// those still blocked by an open pull request below them in a stack.
 	ReadyCount int `json:"readyCount"`
 	PRCount    int `json:"prCount"`
+	// Readiness is the mean merge readiness of the counted pull requests,
+	// from 0 to 1, for the dashboard-level progress; 0 when there are none.
+	Readiness float64 `json:"readiness"`
 }
 
 // RepoView names the repo an item belongs to.

@@ -155,6 +155,8 @@ type DashboardSync struct {
 type DashboardViewOptions struct {
 	Filter domain.Filter `json:"filter"`
 	Sort   domain.Sort   `json:"sort"`
+	// ShowDrafts overrides the dashboard's drafts setting when not nil.
+	ShowDrafts *bool `json:"showDrafts"`
 }
 
 // repoData is one pinned repo's pull requests and state, before the view is
@@ -644,6 +646,9 @@ func (s *DashboardService) build(ctx context.Context, d store.Dashboard, opts Da
 	}
 	if opts.Sort != "" {
 		in.Sort = opts.Sort
+	}
+	if opts.ShowDrafts != nil {
+		in.ShowDrafts = *opts.ShowDrafts
 	}
 	out := DashboardData{DashboardID: d.ID}
 	for _, r := range repos {

@@ -388,6 +388,18 @@ func TestDashboardFromCacheAppliesTheSettings(t *testing.T) {
 	if got.View.Filter != domain.FilterNotMine || got.View.Sort != domain.SortWaitingLongest {
 		t.Fatalf("view filter %q sort %q", got.View.Filter, got.View.Sort)
 	}
+	if got.View.ShowDrafts {
+		t.Fatal("a Reviewing dashboard hides drafts unless the page asks for them")
+	}
+	// The page's drafts toggle overrides the stored setting.
+	show := true
+	got, err = f.b.dashboards.DashboardFromCache(f.ctx, d.ID, DashboardViewOptions{ShowDrafts: &show})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.View.ShowDrafts {
+		t.Fatal("the drafts override was not applied")
+	}
 }
 
 func TestManualSyncRevalidatesAndRefreshesViewedFiles(t *testing.T) {

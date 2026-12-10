@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
+import { Switch } from "@/components/ui/switch";
+import { TagsInput, TagsInputInput, TagsInputItem, TagsInputList } from "@/components/ui/tags-input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   type Account,
@@ -51,10 +53,14 @@ import {
   updateDashboardMutation,
 } from "@/lib/api";
 import { closeDashboardSheet, shellStore } from "@/stores/shell";
+import { defaultShowDrafts, filterInfo, reviewFilters } from "@/components/review/options";
 
 const sheetSchema = z.object({
   name: z.string().trim().min(1, "Give the dashboard a name."),
   mode: z.enum([domain.DashboardMode.ModeReviewing, domain.DashboardMode.ModeMyPRs]),
+  defaultFilter: z.enum([domain.Filter.FilterNeedsMyReview, domain.Filter.FilterNotMine, domain.Filter.FilterAllOpen]),
+  showDrafts: z.boolean(),
+  excludedAuthors: z.array(z.string()),
   repos: z.array(
     z.object({
       providerKind: z.string(),
@@ -66,6 +72,21 @@ const sheetSchema = z.object({
 });
 
 type SheetValues = z.infer<typeof sheetSchema>;
+
+/**
+ * The layout of a field against the sheet's width (the form body is a
+ * container): label above the control in a narrow sheet, label column beside
+ * it once the sheet is wide enough.
+ */
+const fieldRow = "grid gap-2 @lg:grid-cols-[8rem_minmax(0,1fr)] @lg:gap-x-4";
+const fieldLabel = "self-start @lg:pt-2.5";
+const fieldBody = "flex min-w-0 flex-col gap-2";
+/**
+ * Segmented choices whose options keep their full text: they share the row
+ * while they fit and wrap onto a second row when they do not.
+ */
+const wrappingGroup = "w-full flex-wrap";
+const wrappingItem = "h-10 flex-1 basis-auto";
 
 /** An account with the name of its provider, for the account picker. */
 type PickableAccount = Account & { providerName: string };
@@ -88,16 +109,19 @@ function accountsOf(providers: ProviderStatus[] | undefined): PickableAccount[] 
 type FormHandle = { isDirty: () => boolean };
 
 /**
- * The dashboard sheet, for creating a dashboard and for editing one: its
- * name, its mode, and the repos it pins, found through a search by account
+ * The dashboard sheet, for creating a dashboard, for editing one and for
+ * creating a copy of one: its name, its mode, the default filter, drafts and
+ * excluded authors, and the repos it pins, found through a search by account
  * and ordered by drag or keyboard. Opened through the shell store
- * (openNewDashboard, openEditDashboard). Escape, a click outside and the close
- * button ask before they discard changes.
+ * (openNewDashboard, openEditDashboard, openDuplicateDashboard). Escape, a
+ * click outside and the close button ask before they discard changes.
  */
 export function DashboardSheet() {
   const sheet = useSelector(shellStore, (s) => s.dashboardSheet);
   const editId = typeof sheet === "number" ? sheet : null;
-  const existing = useQuery({ ...dashboardQuery(editId ?? 0), enabled: editId !== null });
+  const duplicateOf = typeof sheet === "object" && sheet !== null ? sheet.duplicateOf : null;
+  const sourceId = editId ?? duplicateOf;
+  const existing = useQuery({ ...dashboardQuery(sourceId ?? 0), enabled: sourceId !== null });
   const formRef = useRef<FormHandle>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
@@ -111,7 +135,7 @@ export function DashboardSheet() {
       }}
     >
       <SheetContent
-        className="w-full gap-0 sm:max-w-lg"
+        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         onEscapeKeyDown={(e) => {
           // Escape in the repo search clears the search first (RepoPicker
           // does that); only an empty search lets it close the sheet.
@@ -120,12 +144,16 @@ export function DashboardSheet() {
         }}
       >
         <SheetHeader className="border-b">
-          <SheetTitle>{editId === null ? "New dashboard" : "Edit dashboard"}</SheetTitle>
+          <SheetTitle>
+            {editId !== null ? "Edit dashboard" : duplicateOf !== null ? "Duplicate dashboard" : "New dashboard"}
+          </SheetTitle>
           <SheetDescription>
-            Pin the repos whose pull requests the dashboard gathers. You can change everything here later.
+            {duplicateOf !== null
+              ? "A new dashboard with the same repos and settings. The original stays as it is."
+              : "Pin the repos whose pull requests the dashboard gathers. You can change everything here later."}
           </SheetDescription>
         </SheetHeader>
-        {editId === null ? (
+        {sourceId === null ? (
           // A new key per opening, so the form always starts empty.
           <DashboardForm key="new" ref={formRef} />
         ) : existing.isPending ? (
@@ -140,7 +168,12 @@ export function DashboardSheet() {
             The dashboard could not be loaded: {errorMessage(existing.error)}
           </p>
         ) : (
-          <DashboardForm key={`edit-${editId}`} existing={existing.data} ref={formRef} />
+          <DashboardForm
+            key={editId !== null ? `edit-${editId}` : `duplicate-${duplicateOf}`}
+            source={existing.data}
+            duplicate={duplicateOf !== null}
+            ref={formRef}
+          />
         )}
       </SheetContent>
       <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
@@ -161,29 +194,47 @@ export function DashboardSheet() {
   );
 }
 
-function DashboardForm({ existing, ref }: { existing?: Dashboard; ref: Ref<FormHandle> }) {
+/**
+ * The sheet's form. Without a source it creates a dashboard; with one it
+ * edits it or, when `duplicate` is set, creates a new dashboard prefilled
+ * from it and named "<name> copy".
+ */
+function DashboardForm({
+  source,
+  duplicate = false,
+  ref,
+}: {
+  source?: Dashboard;
+  duplicate?: boolean;
+  ref: Ref<FormHandle>;
+}) {
   const navigate = useNavigate();
   const create = useMutation(createDashboardMutation);
   const update = useMutation(updateDashboardMutation);
+  const existing = duplicate ? undefined : source;
+  const mode = (source?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing;
   const defaultValues: SheetValues = {
-    name: existing?.name ?? "",
-    mode: (existing?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing,
-    repos: existing?.repos ?? [],
+    name: source ? (duplicate ? `${source.name} copy` : source.name) : "",
+    mode,
+    defaultFilter: filterInfo(source?.defaultFilter ?? "").value,
+    showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
+    excludedAuthors: source?.excludedAuthors ?? [],
+    repos: source?.repos ?? [],
   };
   const form = useForm({
     defaultValues,
     validators: { onSubmit: sheetSchema },
     onSubmit: async ({ value }) => {
-      const modeChanged = existing !== undefined && existing.mode !== value.mode;
+      const modeChanged = source !== undefined && source.mode !== value.mode;
       const input = {
         name: value.name.trim(),
         mode: value.mode,
-        defaultFilter: existing?.defaultFilter ?? domain.Filter.$zero,
-        // A sort or drafts default belongs to its mode; a new mode takes its own.
-        defaultSort: existing && !modeChanged ? existing.defaultSort : domain.Sort.$zero,
-        showDrafts: existing && !modeChanged ? existing.showDrafts : null,
+        defaultFilter: value.defaultFilter,
+        // A sort belongs to its mode; a new mode takes its own default.
+        defaultSort: source && !modeChanged ? source.defaultSort : domain.Sort.$zero,
+        showDrafts: value.showDrafts,
         repos: value.repos,
-        excludedAuthors: existing?.excludedAuthors ?? [],
+        excludedAuthors: value.excludedAuthors,
       };
       try {
         if (existing) {
@@ -211,52 +262,169 @@ function DashboardForm({ existing, ref }: { existing?: Dashboard; ref: Ref<FormH
         void form.handleSubmit();
       }}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
+      {/* The form lays its fields out against the sheet's own width (a
+          container), not the window's: labels above the controls in a
+          narrow sheet, beside them in a wide one. */}
+      <div className="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
         <form.Field name="name">
           {(field) => (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="dashboard-name">Name</Label>
-              <Input
-                id="dashboard-name"
-                autoFocus={!existing}
-                autoComplete="off"
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                aria-invalid={field.state.meta.errors.length > 0}
-                aria-describedby={field.state.meta.errors.length > 0 ? "dashboard-name-error" : undefined}
-              />
-              {field.state.meta.errors.length > 0 ? (
-                <p id="dashboard-name-error" className="text-sm text-danger">
-                  {field.state.meta.errors.map((e) => e?.message).join(" ")}
-                </p>
-              ) : null}
+            <div className={fieldRow}>
+              <Label htmlFor="dashboard-name" className={fieldLabel}>
+                Name
+              </Label>
+              <div className={fieldBody}>
+                <Input
+                  id="dashboard-name"
+                  autoFocus={!existing}
+                  // A copy's name is meant to be changed, so it starts selected.
+                  onFocus={duplicate ? (e) => e.currentTarget.select() : undefined}
+                  autoComplete="off"
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={field.state.meta.errors.length > 0 ? "dashboard-name-error" : undefined}
+                />
+                {field.state.meta.errors.length > 0 ? (
+                  <p id="dashboard-name-error" className="text-sm text-danger">
+                    {field.state.meta.errors.map((e) => e?.message).join(" ")}
+                  </p>
+                ) : null}
+              </div>
             </div>
           )}
         </form.Field>
         <form.Field name="mode">
           {(field) => (
-            <div className="flex flex-col gap-2">
-              <Label id="dashboard-mode">Mode</Label>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                spacing={0}
-                value={field.state.value}
-                onValueChange={(v) => {
-                  if (v) field.handleChange(v as SheetValues["mode"]);
-                }}
-                aria-labelledby="dashboard-mode"
-                className="w-full"
-              >
-                {dashboardModes.map(({ value, label, icon: Icon }) => (
-                  <ToggleGroupItem key={value} value={value} className="h-10 flex-1">
-                    <Icon aria-hidden />
-                    {label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <p className="text-sm text-muted-foreground">{modeInfo(field.state.value).description}</p>
+            <div className={fieldRow}>
+              <Label id="dashboard-mode" className={fieldLabel}>
+                Mode
+              </Label>
+              <div className={fieldBody}>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  spacing={1}
+                  value={field.state.value}
+                  onValueChange={(v) => {
+                    if (!v || v === field.state.value) return;
+                    field.handleChange(v as SheetValues["mode"]);
+                    // Drafts follow the new mode's default, as for a new dashboard.
+                    form.setFieldValue("showDrafts", defaultShowDrafts(v));
+                  }}
+                  aria-labelledby="dashboard-mode"
+                  className={wrappingGroup}
+                >
+                  {dashboardModes.map(({ value, label, icon: Icon }) => (
+                    <ToggleGroupItem key={value} value={value} className={wrappingItem}>
+                      <Icon aria-hidden />
+                      {label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <p className="text-sm text-muted-foreground">{modeInfo(field.state.value).description}</p>
+              </div>
+            </div>
+          )}
+        </form.Field>
+        <form.Subscribe selector={(s) => s.values.mode}>
+          {(currentMode) =>
+            currentMode === domain.DashboardMode.ModeReviewing ? (
+              <form.Field name="defaultFilter">
+                {(field) => (
+                  <div className={fieldRow}>
+                    <Label id="dashboard-filter" className={fieldLabel}>
+                      Default filter
+                    </Label>
+                    <div className={fieldBody}>
+                      <ToggleGroup
+                        type="single"
+                        variant="outline"
+                        spacing={1}
+                        value={field.state.value}
+                        onValueChange={(v) => {
+                          if (v) field.handleChange(v as SheetValues["defaultFilter"]);
+                        }}
+                        aria-labelledby="dashboard-filter"
+                        className={wrappingGroup}
+                      >
+                        {reviewFilters.map(({ value, label }) => (
+                          <ToggleGroupItem key={value} value={value} className={wrappingItem}>
+                            {label}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+                      <p className="text-sm text-muted-foreground">
+                        {filterInfo(field.state.value).description} The dashboard opens with this filter; its page
+                        can switch to another for a while.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </form.Field>
+            ) : null
+          }
+        </form.Subscribe>
+        <form.Field name="showDrafts">
+          {(field) => (
+            <div className={fieldRow}>
+              <Label htmlFor="dashboard-drafts" className={fieldLabel}>
+                Show drafts
+              </Label>
+              <div className="flex min-w-0 items-start gap-3 @lg:pt-2.5">
+                <Switch
+                  id="dashboard-drafts"
+                  className="mt-0.5"
+                  checked={field.state.value}
+                  onCheckedChange={field.handleChange}
+                  aria-describedby="dashboard-drafts-description"
+                />
+                <p id="dashboard-drafts-description" className="text-sm text-muted-foreground">
+                  New "Reviewing" dashboards hide draft pull requests; new "My PRs" dashboards show them, because
+                  your drafts are your work in progress.
+                </p>
+              </div>
+            </div>
+          )}
+        </form.Field>
+        <form.Field name="excludedAuthors">
+          {(field) => (
+            <div className={fieldRow}>
+              <Label htmlFor="dashboard-authors" className={fieldLabel}>
+                Excluded authors
+              </Label>
+              <div className={fieldBody}>
+                <TagsInput
+                  className="w-full"
+                  value={field.state.value}
+                  onValueChange={field.handleChange}
+                  editable
+                  addOnPaste
+                  addOnTab
+                  blurBehavior="add"
+                  onValidate={(v) =>
+                    v.trim() !== "" && !field.state.value.some((a) => a.toLowerCase() === v.trim().toLowerCase())
+                  }
+                >
+                  <TagsInputList>
+                    {field.state.value.map((a) => (
+                      <TagsInputItem key={a} value={a}>
+                        {a}
+                      </TagsInputItem>
+                    ))}
+                    <TagsInputInput
+                      id="dashboard-authors"
+                      autoComplete="off"
+                      className="min-w-24"
+                      aria-describedby="dashboard-authors-description"
+                    />
+                  </TagsInputList>
+                </TagsInput>
+                <p id="dashboard-authors-description" className="text-sm text-muted-foreground">
+                  Pull requests by these logins are left out, for example bots such as dependabot or renovate. Case
+                  and a trailing "[bot]" are ignored. Press Enter after each login.
+                </p>
+              </div>
             </div>
           )}
         </form.Field>
@@ -441,8 +609,8 @@ function RepoPicker({ repos, onChange }: { repos: PinnedRepo[]; onChange: (repos
         </p>
       ) : (
         <>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="repo-account" className="text-muted-foreground">
+          <div className={fieldRow}>
+            <Label htmlFor="repo-account" className={`${fieldLabel} text-muted-foreground`}>
               Account
             </Label>
             <Select

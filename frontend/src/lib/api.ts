@@ -21,7 +21,7 @@ import type {
   StorageInfo,
   SyncStatusEvent,
 } from "../../bindings/github.com/Dan6erbond/greenlight";
-import type * as core from "../../bindings/github.com/Dan6erbond/greenlight/internal/core";
+import * as core from "../../bindings/github.com/Dan6erbond/greenlight/internal/core";
 import * as domain from "../../bindings/github.com/Dan6erbond/greenlight/internal/domain";
 import type * as fetch from "../../bindings/github.com/Dan6erbond/greenlight/internal/fetch";
 import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal/store";
@@ -39,7 +39,7 @@ import * as store from "../../bindings/github.com/Dan6erbond/greenlight/internal
 // generates them from the Go constants, so their members carry the Go constant
 // names (domain.ProviderKind.ProviderGitHub), and each enum has an extra
 // `$zero` member for the Go zero value ("").
-export { domain, store };
+export { core, domain, store };
 
 /**
  * Provider and source kinds are open identifiers in Go: a provider added
@@ -449,8 +449,18 @@ export { RepoProblemKind };
 export type DashboardData = Omit<DashboardDataModel, "view" | "repos"> & { view: DashboardView; repos: RepoStatus[] };
 /** A repo from the repo search, with the account that found it. */
 export type Repo = domain.Repo;
-/** The page's filter and sort; left out, they take the dashboard's defaults. */
-export type ViewOptions = { filter?: domain.Filter; sort?: domain.Sort };
+/**
+ * The page's filter, sort and drafts toggle; left out, they take the
+ * dashboard's defaults.
+ */
+export type ViewOptions = { filter?: domain.Filter; sort?: domain.Sort; drafts?: boolean };
+/** The figures of the view model, re-exported for the dashboard components. */
+export type ReviewTotals = core.ReviewTotals;
+export type ReadinessCheck = core.ReadinessCheck;
+export type ApprovalStatus = core.ApprovalStatus;
+export type ThreadView = core.ThreadView;
+export type ReviewingHeader = core.ReviewingHeader;
+export type MyPRsHeader = core.MyPRsHeader;
 
 function dashboardData(d: DashboardDataModel): DashboardData {
   return {
@@ -461,13 +471,14 @@ function dashboardData(d: DashboardDataModel): DashboardData {
 }
 
 function viewOptions(o: ViewOptions): DashboardViewOptions {
-  return { filter: o.filter ?? domain.Filter.$zero, sort: o.sort ?? domain.Sort.$zero };
+  return { filter: o.filter ?? domain.Filter.$zero, sort: o.sort ?? domain.Sort.$zero, showDrafts: o.drafts ?? null };
 }
 
 export const dashboardDataKeys = {
   all: ["dashboard-data"] as const,
   dashboard: (id: number) => ["dashboard-data", id] as const,
-  view: (id: number, o: ViewOptions) => ["dashboard-data", id, "view", o.filter ?? "", o.sort ?? ""] as const,
+  view: (id: number, o: ViewOptions) =>
+    ["dashboard-data", id, "view", o.filter ?? "", o.sort ?? "", o.drafts ?? null] as const,
   sync: (id: number) => ["dashboard-data", id, "sync"] as const,
   viewed: (id: number) => ["dashboard-data", id, "viewed"] as const,
 };

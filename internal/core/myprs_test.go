@@ -215,7 +215,7 @@ func TestMyPRsStackReadinessAndBlockedByBelow(t *testing.T) {
 	if *r != want {
 		t.Errorf("stack readiness\n got %+v\nwant %+v", *r, want)
 	}
-	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 1, ReadyCount: 1, PRCount: 3}) {
+	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 1, ReadyCount: 1, PRCount: 3, Readiness: 2.5 / 3}) {
 		t.Errorf("header = %+v", h)
 	}
 

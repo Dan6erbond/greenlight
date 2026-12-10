@@ -39,7 +39,7 @@ export interface DashboardMenuEvent {
     "dashboardId": number;
 
     /**
-     * Action is "open", "edit" or "delete".
+     * Action is "open", "edit", "duplicate" or "delete".
      */
     "action": string;
 }
@@ -71,6 +71,11 @@ export interface DashboardSync {
 export interface DashboardViewOptions {
     "filter": domain$0.Filter;
     "sort": domain$0.Sort;
+
+    /**
+     * ShowDrafts overrides the dashboard's drafts setting when not nil.
+     */
+    "showDrafts": boolean | null;
 }
 
 /**

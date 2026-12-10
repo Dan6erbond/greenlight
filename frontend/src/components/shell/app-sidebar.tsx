@@ -96,7 +96,7 @@ export function AppSidebar({ platform }: { platform: Platform }) {
 
 /**
  * The dashboards from the settings database, in their stored order. Each has
- * the native "dashboard" context menu (open, edit, delete) and Ctrl+1 to
+ * the native "dashboard" context menu (open, edit, duplicate, delete) and Ctrl+1 to
  * Ctrl+9 for the first nine. They reorder by dragging the handle that shows
  * on hover and focus (always at narrow widths), or from the keyboard: focus
  * the handle, press Space, move with the arrow keys and press Space again. The sidebar sheet at narrow widths closes on navigation
@@ -164,7 +164,14 @@ function DashboardsGroup() {
                   return (
                     <SortableItem key={d.id} value={d.id} asChild style={nativeContextMenu("dashboard", d.id)}>
                       <SidebarMenuItem>
-                        <SidebarMenuButton asChild tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}>
+                        <SidebarMenuButton
+                          asChild
+                          tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}
+                          // The open dashboard is marked with a softer
+                          // accent than shadcn's full one; hover stays
+                          // lighter still, so the open one stands out.
+                          className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                        >
                           <Link
                             to="/dashboards/$dashboardId"
                             params={{ dashboardId: String(d.id) }}
