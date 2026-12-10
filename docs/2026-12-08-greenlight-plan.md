@@ -361,6 +361,12 @@ I (the main session) coordinate and do not write feature code myself. Each batch
 **Status**: open
 **Scope**: the header totals, stack cards and pull request rows with all indicators and links for "Reviewing" and "My PRs", the merge-readiness tooltip, filters, sorting, last sync time, rate-limit status and manual refresh; headline numbers on the start screen's dashboard cards; the default filter, drafts and excluded-authors fields in the dashboard sheet.
 
+### 🟡 File categories with their own color in the progress bar
+**Status**: open
+**Notes**: your request, 2026-12-10. It comes after the dashboard views batch, because it needs per-category line counts from the core, not only a new color in the bar.
+**Scope**: named file categories, each with globs and a color, set app-wide with optional per-repo additions in the same place as the ignore globs. The shipped default is a "Tests" category in yellow matching `spec/**`, `**/*.spec.ts` and the usual test patterns. A file in a category stays visible and counted, unlike an ignored file, but its unreviewed lines show in the category's color in the pull request, stack and dashboard progress bars, with the split in the tooltip ("120 lines left, of which 80 in Tests"). The core reports remaining lines per category; the frontend draws a segmented bar.
+**Decision to take**: whether a category's lines count towards the time estimate and the "lines left" headline. My recommendation is a per-category switch "Count in the estimate", off by default for Tests, because you don't review test files and the estimate should reflect what you actually read.
+
 ### 🟡 End-to-end check against real repos
 **Status**: open
 **Scope**: run the app against a personal GitHub repo with a native stack and a GitLab project on an internal GitLab, compare the counts with the web UIs, and check the rate-limit cost of a refresh.
