@@ -33,3 +33,6 @@ Thumbs.db
 
 # Downloaded by the Windows installer task
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+# Agent test data
+devdata/
+screenshots/

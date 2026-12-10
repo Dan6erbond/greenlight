@@ -224,7 +224,11 @@ func myPRsHeader(items []ItemView) *MyPRsHeader {
 			if pv.Mine.Ready {
 				h.ReadyCount++
 			}
+			h.Readiness += pv.Mine.Readiness
 		}
+	}
+	if h.PRCount > 0 {
+		h.Readiness /= float64(h.PRCount)
 	}
 	return h
 }

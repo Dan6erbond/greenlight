@@ -14,7 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { dashboardsQuery, deleteDashboardMutation, errorMessage, onDashboardMenu } from "@/lib/api";
-import { openEditDashboard, setDeleteDashboardId, shellStore } from "@/stores/shell";
+import { openDuplicateDashboard, openEditDashboard, setDeleteDashboardId, shellStore } from "@/stores/shell";
 
 /**
  * Confirms deleting a dashboard; opened from its native context menu. When
@@ -76,6 +76,8 @@ export function useDashboardMenu(): void {
           void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(event.dashboardId) } });
         } else if (event.action === "edit") {
           openEditDashboard(event.dashboardId);
+        } else if (event.action === "duplicate") {
+          openDuplicateDashboard(event.dashboardId);
         } else if (event.action === "delete") {
           setDeleteDashboardId(event.dashboardId);
         }

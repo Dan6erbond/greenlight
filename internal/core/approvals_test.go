@@ -170,7 +170,7 @@ func TestRepoWithoutRequiredReviewsIsReadyToMerge(t *testing.T) {
 	if got := numbers(v); !slices.Equal(got, []string{"3", "1", "2"}) {
 		t.Errorf("order = %v; want needs me, ready to merge, waiting on reviewers", got)
 	}
-	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 1, ReadyCount: 1, PRCount: 3}) {
+	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 1, ReadyCount: 1, PRCount: 3, Readiness: 2.5 / 3}) {
 		t.Errorf("header = %+v", h)
 	}
 }

@@ -125,7 +125,7 @@ export function ThemeToggle({ className }: { className?: string }) {
           value={value}
           aria-label={label}
           title={label}
-          className="flex-1 text-muted-foreground data-[state=on]:bg-foreground/15 data-[state=on]:text-foreground"
+          className="flex-1 text-muted-foreground data-[state=on]:border-input data-[state=on]:bg-foreground/15 data-[state=on]:text-foreground data-[state=on]:hover:bg-foreground/15"
         >
           <Icon aria-hidden />
         </ToggleGroupItem>

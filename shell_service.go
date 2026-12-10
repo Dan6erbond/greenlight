@@ -43,9 +43,12 @@ func init() {
 // The actions of the dashboard context menu, sent to the frontend in a
 // DashboardMenuEvent.
 const (
-	DashboardMenuOpen   = "open"
-	DashboardMenuEdit   = "edit"
-	DashboardMenuDelete = "delete"
+	DashboardMenuOpen = "open"
+	DashboardMenuEdit = "edit"
+	// DashboardMenuDuplicate opens the dashboard sheet prefilled from the
+	// dashboard, to create a copy.
+	DashboardMenuDuplicate = "duplicate"
+	DashboardMenuDelete    = "delete"
 )
 
 // ShellService is the desktop shell around the main window: the system tray,
@@ -124,7 +127,7 @@ func (s *ShellService) BackdropSupported() bool {
 // native context menu.
 type DashboardMenuEvent struct {
 	DashboardID int64 `json:"dashboardId"`
-	// Action is "open", "edit" or "delete".
+	// Action is "open", "edit", "duplicate" or "delete".
 	Action string `json:"action"`
 }
 
@@ -163,6 +166,7 @@ func (s *ShellService) install(app *application.App) {
 	dashboard := app.ContextMenu.New()
 	dashboard.Add("Open").OnClick(dashboardAction(DashboardMenuOpen))
 	dashboard.Add("Edit dashboard…").OnClick(dashboardAction(DashboardMenuEdit))
+	dashboard.Add("Duplicate dashboard…").OnClick(dashboardAction(DashboardMenuDuplicate))
 	dashboard.AddSeparator()
 	dashboard.Add("Delete dashboard…").OnClick(dashboardAction(DashboardMenuDelete))
 	app.ContextMenu.Add(dashboardMenu, dashboard)

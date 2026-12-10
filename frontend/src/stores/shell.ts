@@ -9,9 +9,10 @@ export interface ShellState {
   paletteOpen: boolean;
   /**
    * The dashboard sheet: "new" while creating a dashboard, the id of the
-   * dashboard being edited, or null when the sheet is closed.
+   * dashboard being edited, `{ duplicateOf }` while creating a copy of a
+   * dashboard, or null when the sheet is closed.
    */
-  dashboardSheet: "new" | number | null;
+  dashboardSheet: "new" | number | { duplicateOf: number } | null;
   /** The dashboard whose delete confirmation is open, or null. */
   deleteDashboardId: number | null;
 }
@@ -34,6 +35,14 @@ export function openNewDashboard(): void {
 /** Opens the dashboard sheet to edit a dashboard. */
 export function openEditDashboard(id: number): void {
   shellStore.setState((s) => ({ ...s, dashboardSheet: id, paletteOpen: false }));
+}
+
+/**
+ * Opens the dashboard sheet to create a copy of a dashboard: prefilled from
+ * it, named "<name> copy". Saving creates a new dashboard; the source stays.
+ */
+export function openDuplicateDashboard(id: number): void {
+  shellStore.setState((s) => ({ ...s, dashboardSheet: { duplicateOf: id }, paletteOpen: false }));
 }
 
 export function closeDashboardSheet(): void {

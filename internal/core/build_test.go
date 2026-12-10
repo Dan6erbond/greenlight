@@ -149,8 +149,9 @@ func TestDraftAndExcludedAuthorInStackAreDimmed(t *testing.T) {
 	if iv.PRs[1].Review.Totals.Lines != 20 || iv.PRs[2].Review.Totals.Lines != 30 {
 		t.Error("dimmed pull requests must keep their own Reviewing totals")
 	}
-	if iv.Review.Lines != 10 || v.Reviewing.PRCount != 1 {
-		t.Errorf("stack lines = %d, header count = %d", iv.Review.Lines, v.Reviewing.PRCount)
+	if iv.Review.Lines != 10 || v.Reviewing.PRCount != 1 || v.Reviewing.Totals.Lines != 10 {
+		t.Errorf("stack lines = %d, header count = %d, header lines = %d",
+			iv.Review.Lines, v.Reviewing.PRCount, v.Reviewing.Totals.Lines)
 	}
 
 	// In "My PRs" mode a draft of yours is dimmed when drafts are hidden and
@@ -160,7 +161,8 @@ func TestDraftAndExcludedAuthorInStackAreDimmed(t *testing.T) {
 	if !pv.Dimmed || pv.Mine != nil {
 		t.Errorf("draft in My PRs: dimmed = %v, mine = %+v", pv.Dimmed, pv.Mine)
 	}
-	if my.MyPRs.PRCount != 1 || my.Items[0].Readiness.PRCount != 1 {
+	if my.MyPRs.PRCount != 1 || my.Items[0].Readiness.PRCount != 1 ||
+		my.MyPRs.Readiness != my.Items[0].PRs[0].Mine.Readiness {
 		t.Errorf("header = %+v, readiness = %+v", *my.MyPRs, *my.Items[0].Readiness)
 	}
 }
@@ -294,7 +296,7 @@ func TestMyPRsSortReadyToMerge(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 	// Ready counts all four checks passing, the blocked one included.
-	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 3, ReadyCount: 4, PRCount: 8}) {
+	if h := *v.MyPRs; h != (MyPRsHeader{NeedYouCount: 1, WaitingOnReviewersCount: 3, ReadyCount: 4, PRCount: 8, Readiness: 0.875}) {
 		t.Errorf("header = %+v", h)
 	}
 }

@@ -492,6 +492,22 @@ export enum Sort {
      * My PRs default
      */
     SortNeedsMyAction = "needs_my_action",
+
+    /**
+     * My PRs alternatives.
+     * latest activity first, so stale ones come last
+     */
+    SortRecentlyUpdated = "recently_updated",
+
+    /**
+     * created, newest first
+     */
+    SortNewest = "newest",
+
+    /**
+     * highest readiness first, then fewest open checks
+     */
+    SortClosestToMerge = "closest_to_merge",
 };
 
 /**

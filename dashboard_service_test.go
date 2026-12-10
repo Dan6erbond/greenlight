@@ -57,6 +57,18 @@ func (p forgeProvider) Client(_ domain.Server, acc domain.Account, _ provider.To
 	return c, nil
 }
 
+// Links makes the fake providers link their pages as <root>/<path>, so the
+// tests see that the service fills in the links of cached pull requests.
+func (forgeProvider) Links(server domain.Server) provider.Links {
+	return fakeLinks{root: provider.WebRoot(server)}
+}
+
+type fakeLinks struct{ root string }
+
+func (l fakeLinks) User(login string) string     { return l.root + "/" + login }
+func (l fakeLinks) Repo(path string) string      { return l.root + "/" + path }
+func (l fakeLinks) Branch(path, b string) string { return l.root + "/" + path + "/tree/" + b }
+
 // fakeClient returns canned review items, stores them in the snapshot cache
 // as the real clients do, and records what it was asked.
 type fakeClient struct {
@@ -379,6 +391,12 @@ func TestDashboardFromCacheAppliesTheSettings(t *testing.T) {
 	if got.SyncedAt != nil || got.Repos[0].SyncedAt != nil {
 		t.Fatalf("synced at = %v; want nil before the first sync", got.SyncedAt)
 	}
+	// Cached snapshots carry no links; the view gets them from the provider.
+	it := got.View.Items[0]
+	if it.Repo.URL != "https://github.com/acme/app" || it.PRs[0].AuthorURL != "https://github.com/"+it.PRs[0].Author ||
+		it.PRs[0].BaseBranchURL != "https://github.com/acme/app/tree/"+it.PRs[0].BaseBranch {
+		t.Fatalf("links: repo %q, author %q, base %q", it.Repo.URL, it.PRs[0].AuthorURL, it.PRs[0].BaseBranchURL)
+	}
 	// The page's filter overrides the stored one.
 	f.clock.Advance(time.Minute)
 	got, err = f.b.dashboards.DashboardFromCache(f.ctx, d.ID, DashboardViewOptions{Filter: domain.FilterNotMine, Sort: domain.SortWaitingLongest})
@@ -387,6 +405,18 @@ func TestDashboardFromCacheAppliesTheSettings(t *testing.T) {
 	}
 	if got.View.Filter != domain.FilterNotMine || got.View.Sort != domain.SortWaitingLongest {
 		t.Fatalf("view filter %q sort %q", got.View.Filter, got.View.Sort)
+	}
+	if got.View.ShowDrafts {
+		t.Fatal("a Reviewing dashboard hides drafts unless the page asks for them")
+	}
+	// The page's drafts toggle overrides the stored setting.
+	show := true
+	got, err = f.b.dashboards.DashboardFromCache(f.ctx, d.ID, DashboardViewOptions{ShowDrafts: &show})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.View.ShowDrafts {
+		t.Fatal("the drafts override was not applied")
 	}
 }
 

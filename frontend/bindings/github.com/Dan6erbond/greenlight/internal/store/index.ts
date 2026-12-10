@@ -9,6 +9,7 @@ export type {
     AppSettings,
     Dashboard,
     DashboardInput,
+    DashboardView,
     PinnedRepo,
     Provider,
     RepoKey,

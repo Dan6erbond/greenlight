@@ -305,6 +305,7 @@ func TestDashboardValidation(t *testing.T) {
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultFilter: "nope"}, "unknown default filter"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultSort: "nope"}, "unknown default sort"},
 		{DashboardInput{Name: "x", Mode: domain.ModeMyPRs, DefaultSort: domain.SortQuickWins}, "cannot sort by"},
+		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultSort: domain.SortNewest}, "cannot sort by"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, Repos: []PinnedRepo{{ProviderKind: "github", ServerHost: "github.com"}}}, "without provider"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, Repos: []PinnedRepo{repo, {ProviderKind: "GitHub", ServerHost: "GitHub.com", AccountLogin: "b", RepoFullPath: "O/R"}}}, "twice"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, ExcludedAuthors: []string{"Bot", "bot"}}, "twice"},
@@ -323,6 +324,12 @@ func TestDashboardValidation(t *testing.T) {
 	}
 	_, err = s.UpdateDashboard(ctx, d.ID, DashboardInput{Name: "", Mode: domain.ModeReviewing})
 	mustValidation(t, err, "needs a name")
+	for _, sort := range []domain.Sort{domain.SortRecentlyUpdated, domain.SortNewest, domain.SortClosestToMerge} {
+		mine, err := s.UpdateDashboard(ctx, d.ID, DashboardInput{Name: "ok", Mode: domain.ModeMyPRs, DefaultSort: sort})
+		if err != nil || mine.DefaultSort != sort {
+			t.Fatalf("My PRs sort %q: %v, stored %q", sort, err, mine.DefaultSort)
+		}
+	}
 }
 
 func TestDashboardOrdering(t *testing.T) {
@@ -555,5 +562,32 @@ func TestImportMinimalFileUsesDefaults(t *testing.T) {
 	}
 	if len(got.Dashboards) != 1 || got.Dashboards[0].DefaultSort != domain.SortNeedsMyAction || len(got.Repos) != 0 || len(got.Providers) != 0 {
 		t.Fatalf("imported = %+v", got)
+	}
+}
+
+func TestSaveDashboardView(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	d, err := s.CreateDashboard(ctx, DashboardInput{Name: "Mine", Mode: domain.ModeMyPRs, ExcludedAuthors: []string{"bot"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hide := false
+	got, err := s.SaveDashboardView(ctx, d.ID, DashboardView{DefaultSort: domain.SortNewest, ShowDrafts: &hide})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DefaultSort != domain.SortNewest || got.ShowDrafts || got.Name != "Mine" || len(got.ExcludedAuthors) != 1 {
+		t.Fatalf("saved %+v", got)
+	}
+	// Empty values keep what is stored.
+	got, err = s.SaveDashboardView(ctx, d.ID, DashboardView{})
+	if err != nil || got.DefaultSort != domain.SortNewest || got.ShowDrafts {
+		t.Fatalf("empty view changed the dashboard: %+v, %v", got, err)
+	}
+	_, err = s.SaveDashboardView(ctx, d.ID, DashboardView{DefaultSort: domain.SortQuickWins})
+	mustValidation(t, err, "cannot sort by")
+	if _, err := s.SaveDashboardView(ctx, 999, DashboardView{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown dashboard: %v", err)
 	}
 }

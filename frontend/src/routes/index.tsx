@@ -3,10 +3,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { LayoutDashboard, Plus, TriangleAlert } from "lucide-react";
 import { modeInfo } from "@/components/shell/dashboard-mode";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatCount, formatMinutes, plural } from "@/components/review/format";
+import { useCachedViews } from "@/components/dashboards/headlines";
+import { ProgressRing, progressSegments } from "@/components/review/progress";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dashboardsQuery, errorMessage, nativeContextMenu } from "@/lib/api";
+import { type DashboardData, dashboardsQuery, errorMessage, nativeContextMenu } from "@/lib/api";
 import { openNewDashboard } from "@/stores/shell";
 
 export const Route = createFileRoute("/")({
@@ -14,12 +17,13 @@ export const Route = createFileRoute("/")({
 });
 
 /**
- * The start screen: one card per dashboard, or the first-run guide to create
- * one. The cards' headline numbers (remaining lines, pull requests needing
- * you) arrive with the dashboard data.
+ * The start screen: one card per dashboard with its headline numbers, or the
+ * first-run guide to create one. The numbers come from each dashboard's
+ * cached default view; the start screen never syncs.
  */
 function StartPage() {
   const dashboards = useQuery(dashboardsQuery);
+  const views = useCachedViews(dashboards.data ?? []);
 
   if (dashboards.isPending) {
     return (
@@ -89,6 +93,11 @@ function StartPage() {
                       {mode.label}, {d.repos.length === 1 ? "1 repo" : `${d.repos.length} repos`}
                     </CardDescription>
                   </CardHeader>
+                  {d.repos.length > 0 ? (
+                    <CardContent>
+                      <Headline data={views.get(d.id)} />
+                    </CardContent>
+                  ) : null}
                 </Card>
               </Link>
             </li>
@@ -97,4 +106,55 @@ function StartPage() {
       </ul>
     </div>
   );
+}
+
+/**
+ * A dashboard card's headline from its cached view: remaining lines, files
+ * and time for "Reviewing", how many pull requests need you and wait on
+ * reviewers for "My PRs".
+ */
+function Headline({ data }: { data: DashboardData | undefined }) {
+  if (!data) return <Skeleton className="h-11" />;
+  if (!data.syncedAt && data.view.items.length === 0) {
+    return <p className="text-sm text-muted-foreground">Not synced yet. Open the dashboard to fetch its pull requests.</p>;
+  }
+  const r = data.view.reviewing;
+  if (r) {
+    return (
+      <div className="flex items-center gap-3">
+        <ProgressRing segments={progressSegments(r.totals.linesProgress, "Lines reviewed")} label="Lines reviewed" />
+        <p className="text-sm">
+          {r.prCount === 0 ? (
+            "Nothing to review."
+          ) : (
+            <>
+              <span className="font-medium">{formatCount(r.remainingLines)} lines</span> in{" "}
+              {plural(r.remainingFiles, "file")} left, about {formatMinutes(r.estimateMinutes)}
+            </>
+          )}
+        </p>
+      </div>
+    );
+  }
+  const m = data.view.myPrs;
+  if (m) {
+    return (
+      <div className="flex items-center gap-3">
+        <ProgressRing segments={progressSegments(m.readiness, "Merge readiness")} label="Merge readiness" />
+        <p className="text-sm">
+          {m.prCount === 0 ? (
+            "No open pull requests of yours."
+          ) : (
+            <>
+              <span className={m.needYouCount > 0 ? "font-medium text-danger" : "font-medium"}>
+                {formatCount(m.needYouCount)} {m.needYouCount === 1 ? "needs" : "need"} you
+              </span>
+              , {formatCount(m.waitingOnReviewersCount)} waiting on reviewers
+            </>
+          )}
+        </p>
+      </div>
+    );
+  }
+  return null;
 }

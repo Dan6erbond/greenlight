@@ -162,6 +162,15 @@ type PullRequest struct {
 	// against, so a provider that has to count it with an extra request knows
 	// when the count went stale; empty when the provider does not track it.
 	BaseSHA string `json:"baseSha"`
+
+	// AuthorURL, BaseBranchURL and HeadBranchURL are the web pages of the
+	// author's profile and of the target and source branches; empty when the
+	// forge's page is not known (for example the source branch of a fork).
+	// They are filled from the provider's link patterns when the view is
+	// built (see provider.ApplyLinks), not stored with the snapshot.
+	AuthorURL     string `json:"authorUrl"`
+	BaseBranchURL string `json:"baseBranchUrl"`
+	HeadBranchURL string `json:"headBranchUrl"`
 }
 
 // ApprovalRequirement is what a forge reports about the approvals a pull

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
+import { Copy, PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/command";
 import { useSidebar } from "@/components/ui/sidebar";
 import { dashboardsQuery, refreshActive } from "@/lib/api";
-import { openNewDashboard, setPaletteOpen, shellStore } from "@/stores/shell";
+import { openDuplicateDashboard, openNewDashboard, setPaletteOpen, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { themes, useSetTheme } from "./theme";
 
@@ -33,6 +33,9 @@ export function CommandPalette() {
   const { toggleSidebar } = useSidebar();
   const { theme, setTheme } = useSetTheme();
   const formatHotkey = useFormatForDisplay();
+  // The dashboard the page shows, if any, for the commands that act on it.
+  const { dashboardId } = useParams({ strict: false });
+  const current = dashboards.data?.find((d) => String(d.id) === dashboardId);
 
   /** Closes the palette, then runs the command. */
   const run = (command: () => void) => () => {
@@ -83,6 +86,16 @@ export function CommandPalette() {
               <Plus aria-hidden />
               New dashboard
             </CommandItem>
+            {current ? (
+              <CommandItem
+                value={`duplicate dashboard ${current.name}`}
+                keywords={["copy", "duplicate", current.name]}
+                onSelect={run(() => openDuplicateDashboard(current.id))}
+              >
+                <Copy aria-hidden />
+                <span className="truncate">Duplicate “{current.name}”</span>
+              </CommandItem>
+            ) : null}
             <CommandItem onSelect={run(() => void refreshActive(client))}>
               <RefreshCw aria-hidden />
               Refresh

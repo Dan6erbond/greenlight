@@ -182,6 +182,12 @@ export interface MyPRsHeader {
      */
     "readyCount": number;
     "prCount": number;
+
+    /**
+     * Readiness is the mean merge readiness of the counted pull requests,
+     * from 0 to 1, for the dashboard-level progress; 0 when there are none.
+     */
+    "readiness": number;
 }
 
 /**
@@ -297,6 +303,15 @@ export interface PRView {
     "headBranch": string;
 
     /**
+     * AuthorURL, BaseBranchURL and HeadBranchURL are the web pages of the
+     * author's profile and the target and source branches; empty when not
+     * known, so the frontend shows plain text.
+     */
+    "authorUrl": string;
+    "baseBranchUrl": string;
+    "headBranchUrl": string;
+
+    /**
      * Dimmed is true for a pull request inside a kept stack that does not pass
      * the filter, the drafts rule or the excluded authors (or, in "My PRs"
      * mode, is not yours). It is shown for context but not counted in any
@@ -373,6 +388,11 @@ export interface RepoView {
     "provider": domain$0.ProviderKind;
     "host": string;
     "fullPath": string;
+
+    /**
+     * URL is the repo's web page; empty when it is not known.
+     */
+    "url": string;
 
     /**
      * Capabilities are what the repo's server can report.
@@ -452,6 +472,12 @@ export interface ReviewingHeader {
      * since.
      */
     "reReviewCount": number;
+
+    /**
+     * Totals are the line and file counts summed over the dashboard's items
+     * (dimmed pull requests left out), for the dashboard-level progress.
+     */
+    "totals": ReviewTotals;
 }
 
 /**

@@ -10,8 +10,11 @@ import { TitleBar } from "@/components/shell/title-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useQuery } from "@tanstack/react-query";
+import { NuqsAdapter } from "nuqs/adapters/tanstack-router";
 import { useSyncExternalStore } from "react";
-import { onPlatformKnown, platform } from "@/lib/api";
+import { useNeedsYouBadge } from "@/components/dashboards/headlines";
+import { dashboardsQuery, onPlatformKnown, platform } from "@/lib/api";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -36,39 +39,43 @@ function AppShell() {
   useStoredTheme();
   const currentPlatform = useSyncExternalStore(onPlatformKnown, platform);
   return (
-    <TooltipProvider>
-      <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-dvh min-h-0">
-        <ShellHooks />
-        <AppSidebar platform={currentPlatform} />
-        <SidebarInset className="min-w-0 bg-transparent">
-          <TitleBar platform={currentPlatform} />
-          {/* The content scrolls here, not in the document. The router
-              restores this element's position on back and forward through
-              its data-scroll-restoration-id, and resets it on new navigations
-              (scrollToTopSelectors in router.tsx). */}
-          <div
-            data-scroll-restoration-id="main"
-            className="min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
-          >
-            <Outlet />
-          </div>
-        </SidebarInset>
-        <CommandPalette />
-        <DashboardSheet />
-        <DeleteDashboardDialog />
-      </SidebarProvider>
-      <Toaster />
-    </TooltipProvider>
+    <NuqsAdapter>
+      <TooltipProvider>
+        <SidebarProvider defaultOpen={sidebarWasOpen()} className="h-dvh min-h-0">
+          <ShellHooks />
+          <AppSidebar platform={currentPlatform} />
+          <SidebarInset className="min-w-0 bg-transparent">
+            <TitleBar platform={currentPlatform} />
+            {/* The content scrolls here, not in the document. The router
+                restores this element's position on back and forward through
+                its data-scroll-restoration-id, and resets it on new navigations
+                (scrollToTopSelectors in router.tsx). */}
+            <div
+              data-scroll-restoration-id="main"
+              className="min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
+            >
+              <Outlet />
+            </div>
+          </SidebarInset>
+          <CommandPalette />
+          <DashboardSheet />
+          <DeleteDashboardDialog />
+        </SidebarProvider>
+        <Toaster />
+      </TooltipProvider>
+    </NuqsAdapter>
   );
 }
 
 /**
  * The shortcuts, the native menu listeners and closing the sidebar sheet on
- * navigation, which need the router and the sidebar.
+ * navigation, which need the router and the sidebar, and the taskbar badge.
  */
 function ShellHooks() {
   useShellShortcuts();
   useCloseSidebarSheetOnNavigate();
   useDashboardMenu();
+  const dashboards = useQuery(dashboardsQuery);
+  useNeedsYouBadge(dashboards.data ?? []);
   return null;
 }

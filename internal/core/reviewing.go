@@ -119,6 +119,7 @@ func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
 	for _, iv := range items {
 		h.RemainingLines += iv.Review.RemainingLines
 		h.RemainingFiles += iv.Review.RemainingFiles
+		addTotals(&h.Totals, *iv.Review)
 		for _, pv := range iv.PRs {
 			if pv.Dimmed {
 				continue
@@ -132,6 +133,7 @@ func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
 			}
 		}
 	}
+	finishTotals(&h.Totals)
 	h.EstimateMinutes = EstimateMinutes(h.RemainingLines, pace)
 	return h
 }

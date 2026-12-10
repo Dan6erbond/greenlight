@@ -79,6 +79,17 @@ export interface DashboardInput {
 }
 
 /**
+ * DashboardView is the filter, sort and drafts setting a dashboard opens
+ * with, as the dashboard page saves them on each change. Empty values keep
+ * the stored ones.
+ */
+export interface DashboardView {
+    "defaultFilter": domain$0.Filter;
+    "defaultSort": domain$0.Sort;
+    "showDrafts": boolean | null;
+}
+
+/**
  * PinnedRepo is one repo a dashboard pins, read through one account.
  */
 export interface PinnedRepo {

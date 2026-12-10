@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -169,6 +170,38 @@ func (s *Store) UpdateDashboard(ctx context.Context, id int64, in DashboardInput
 		}
 		if err := writeDashboardChildren(ctx, q, id, in); err != nil {
 			return err
+		}
+		out, err = readDashboard(ctx, q, id)
+		return err
+	})
+	return out, err
+}
+
+// SaveDashboardView stores the filter, sort and drafts setting a dashboard
+// opens with, leaving its name, mode, pinned repos and excluded authors
+// alone, and returns the dashboard as stored. An empty filter or sort, or a
+// nil ShowDrafts, keeps the stored value. The values are validated as in
+// UpdateDashboard, so a sort must fit the dashboard's mode.
+func (s *Store) SaveDashboardView(ctx context.Context, id int64, v DashboardView) (Dashboard, error) {
+	var out Dashboard
+	err := s.tx(ctx, func(q *db.Queries) error {
+		d, err := readDashboard(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		in := DashboardInput{
+			Name: d.Name, Mode: d.Mode, DefaultFilter: cmp.Or(v.DefaultFilter, d.DefaultFilter),
+			DefaultSort: cmp.Or(v.DefaultSort, d.DefaultSort), ShowDrafts: cmp.Or(v.ShowDrafts, &d.ShowDrafts),
+			Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
+		}
+		if in, err = normalizeDashboard(in); err != nil {
+			return err
+		}
+		if _, err := q.UpdateDashboard(ctx, db.UpdateDashboardParams{
+			Name: in.Name, Mode: string(in.Mode), DefaultFilter: string(in.DefaultFilter),
+			DefaultSort: string(in.DefaultSort), ShowDrafts: boolInt(*in.ShowDrafts), ID: id,
+		}); err != nil {
+			return fmt.Errorf("saving dashboard %d: %w", id, err)
 		}
 		out, err = readDashboard(ctx, q, id)
 		return err

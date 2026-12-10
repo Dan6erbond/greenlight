@@ -266,7 +266,11 @@ func TestReviewingHeaderEstimate(t *testing.T) {
 	)
 	in.ReadingPace = 600
 	h := BuildDashboard(in).Reviewing
-	want := ReviewingHeader{RemainingLines: 450, RemainingFiles: 2, EstimateMinutes: 45, ReadingPace: 600, PRCount: 2, AuthorRepliedCount: 1, ReReviewCount: 1}
+	want := ReviewingHeader{RemainingLines: 450, RemainingFiles: 2, EstimateMinutes: 45, ReadingPace: 600, PRCount: 2, AuthorRepliedCount: 1, ReReviewCount: 1,
+		// The dashboard totals sum both pull requests: 550 lines of which the
+		// viewed file's 100 are done, 1 of 3 files viewed.
+		Totals: ReviewTotals{Files: 3, ViewedFiles: 1, RemainingFiles: 2, Additions: 550, Lines: 550, ViewedLines: 100,
+			RemainingLines: 450, LinesProgress: 100.0 / 550, FilesProgress: 1.0 / 3, AuthorReplied: true, ReReview: true}}
 	if *h != want {
 		t.Errorf("header\n got %+v\nwant %+v", *h, want)
 	}

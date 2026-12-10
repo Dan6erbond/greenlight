@@ -155,6 +155,8 @@ type DashboardSync struct {
 type DashboardViewOptions struct {
 	Filter domain.Filter `json:"filter"`
 	Sort   domain.Sort   `json:"sort"`
+	// ShowDrafts overrides the dashboard's drafts setting when not nil.
+	ShowDrafts *bool `json:"showDrafts"`
 }
 
 // repoData is one pinned repo's pull requests and state, before the view is
@@ -623,6 +625,27 @@ func (s *DashboardService) capabilities(ctx context.Context, ref domain.RepoRef)
 	return domain.Capabilities{}
 }
 
+// links is the link builder of the repo's server, from its provider's web
+// page patterns; nil when the provider has none. A server that is not known
+// (for example while logged out) is linked through https://<host>. The links
+// are built here rather than kept in the snapshots, so cached pull requests
+// get them too.
+func (s *DashboardService) links(ctx context.Context, ref domain.RepoRef) provider.Links {
+	p, err := s.registry.Provider(ref.Provider)
+	if err != nil {
+		return nil
+	}
+	linker, ok := p.(provider.Linker)
+	if !ok {
+		return nil
+	}
+	srv, err := s.registry.Server(ctx, ref.Provider, ref.Host)
+	if err != nil {
+		srv = domain.Server{Provider: ref.Provider, Host: ref.Host}
+	}
+	return linker.Links(srv)
+}
+
 // build computes the view of the dashboard from its repos' data.
 func (s *DashboardService) build(ctx context.Context, d store.Dashboard, opts DashboardViewOptions, repos []repoData) (DashboardData, error) {
 	app, err := s.settings.GetAppSettings(ctx)
@@ -645,6 +668,9 @@ func (s *DashboardService) build(ctx context.Context, d store.Dashboard, opts Da
 	if opts.Sort != "" {
 		in.Sort = opts.Sort
 	}
+	if opts.ShowDrafts != nil {
+		in.ShowDrafts = *opts.ShowDrafts
+	}
 	out := DashboardData{DashboardID: d.ID}
 	for _, r := range repos {
 		rs, err := s.settings.GetRepoSettings(ctx, store.RepoKey{
@@ -653,10 +679,15 @@ func (s *DashboardService) build(ctx context.Context, d store.Dashboard, opts Da
 		if err != nil {
 			return DashboardData{}, err
 		}
+		items, repoURL := r.items, ""
+		if l := s.links(ctx, r.ref); l != nil {
+			items, repoURL = provider.ApplyLinks(l, r.ref, r.items), l.Repo(r.ref.FullPath)
+		}
 		in.Repos = append(in.Repos, core.RepoInput{
 			Repo:              r.ref,
+			URL:               repoURL,
 			Viewer:            r.ref.Account,
-			Items:             r.items,
+			Items:             items,
 			IgnoreGlobs:       core.MergeIgnoreGlobs(app.IgnoreGlobs, rs.IgnoreGlobs),
 			Generated:         r.generated,
 			Capabilities:      r.caps,
