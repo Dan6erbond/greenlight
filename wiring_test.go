@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +147,16 @@ func TestAppLoggerFallsBackToTheDefaultLogger(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("log output %q lacks %q", out, want)
 		}
+	}
+}
+
+func TestEnabledProvidersFromEnvAcceptsKindsAndCLINames(t *testing.T) {
+	got := enabledProvidersFromEnv(" glab, GitLab;gh ")
+	want := []domain.ProviderKind{domain.ProviderGitLab, domain.ProviderGitHub}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if got := enabledProvidersFromEnv(""); got != nil {
+		t.Fatalf("empty value: got %v, want nil", got)
 	}
 }

@@ -24,8 +24,11 @@ type Registry struct {
 
 	mu       sync.RWMutex
 	disabled map[domain.ProviderKind]bool
-	found    map[domain.ProviderKind]*foundIndex
-	deps     Deps
+	// only, when set, is the allow-list from LimitTo: kinds outside it are
+	// disabled whatever SetEnabled says.
+	only  map[domain.ProviderKind]bool
+	found map[domain.ProviderKind]*foundIndex
+	deps  Deps
 
 	// discovery lets concurrent lookups that miss share one rediscovery of
 	// their provider.
@@ -103,6 +106,29 @@ func (r *Registry) SetEnabled(enabled map[domain.ProviderKind]bool) {
 	}
 }
 
+// LimitTo restricts the registry to the given provider kinds for the rest of
+// its life, on top of the switches from SetEnabled; an empty list lifts the
+// limit. It serves GREENLIGHT_ENABLED_PROVIDERS, which keeps test runs off a
+// forge without touching the stored switches. It returns the kinds that are
+// not registered, so the caller can report them.
+func (r *Registry) LimitTo(kinds []domain.ProviderKind) (unknown []domain.ProviderKind) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(kinds) == 0 {
+		r.only = nil
+		return nil
+	}
+	r.only = map[domain.ProviderKind]bool{}
+	for _, k := range kinds {
+		if _, ok := r.lookup(k); !ok {
+			unknown = append(unknown, k)
+			continue
+		}
+		r.only[k] = true
+	}
+	return unknown
+}
+
 // Enabled reports whether the provider of kind is registered and enabled.
 func (r *Registry) Enabled(kind domain.ProviderKind) bool {
 	if _, ok := r.lookup(kind); !ok {
@@ -110,6 +136,9 @@ func (r *Registry) Enabled(kind domain.ProviderKind) bool {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	if r.only != nil && !r.only[kind] {
+		return false
+	}
 	return !r.disabled[kind]
 }
 

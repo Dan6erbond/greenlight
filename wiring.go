@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jonboulle/clockwork"
@@ -90,9 +92,39 @@ func (h appLogHandler) WithGroup(name string) slog.Handler {
 	return appLogHandler{with: append(slices.Clip(h.with), func(t slog.Handler) slog.Handler { return t.WithGroup(name) })}
 }
 
-// defaultBackend uses the built-in providers.
+// defaultBackend uses the built-in providers, limited to the ones named in
+// GREENLIGHT_ENABLED_PROVIDERS when it is set.
 func defaultBackend(openMainWindow func(store.Theme)) *backend {
-	return newBackend(builtin.New(), openMainWindow)
+	registry := builtin.New()
+	if kinds := enabledProvidersFromEnv(os.Getenv(enabledProvidersEnv)); len(kinds) > 0 {
+		if unknown := registry.LimitTo(kinds); len(unknown) > 0 {
+			appLogger().Warn("ignoring unknown providers in "+enabledProvidersEnv, "providers", unknown)
+		}
+	}
+	return newBackend(registry, openMainWindow)
+}
+
+// enabledProvidersEnv names the environment variable that limits a run to some
+// providers, for example "gitlab" to keep test runs off GitHub's rate limits.
+// It overrides the stored provider switches for that run only and is not
+// saved; unset or empty means no limit.
+const enabledProvidersEnv = "GREENLIGHT_ENABLED_PROVIDERS"
+
+// enabledProvidersFromEnv parses a comma- or space-separated list of provider
+// kinds. The CLI names gh and glab are accepted for github and gitlab.
+func enabledProvidersFromEnv(v string) []domain.ProviderKind {
+	aliases := map[string]domain.ProviderKind{"gh": domain.ProviderGitHub, "glab": domain.ProviderGitLab}
+	var out []domain.ProviderKind
+	for _, f := range strings.FieldsFunc(strings.ToLower(v), func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+		k := domain.ProviderKind(f)
+		if a, ok := aliases[f]; ok {
+			k = a
+		}
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // storeCache reaches the cache tables through the settings service, so it

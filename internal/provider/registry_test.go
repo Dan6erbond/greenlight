@@ -301,3 +301,24 @@ func TestRegistryEnabledFlags(t *testing.T) {
 		t.Error("Providers() must list disabled providers too")
 	}
 }
+
+func TestLimitToDisablesProvidersOutsideTheList(t *testing.T) {
+	r, err := NewRegistry(fakeProvider{kind: domain.ProviderGitHub}, fakeProvider{kind: domain.ProviderGitLab})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown := r.LimitTo([]domain.ProviderKind{domain.ProviderGitLab, "gitea"}); !slices.Equal(unknown, []domain.ProviderKind{"gitea"}) {
+		t.Fatalf("unknown = %v, want [gitea]", unknown)
+	}
+	r.SetEnabled(map[domain.ProviderKind]bool{domain.ProviderGitHub: true})
+	if r.Enabled(domain.ProviderGitHub) {
+		t.Fatal("github is enabled although the limit leaves it out")
+	}
+	if !r.Enabled(domain.ProviderGitLab) {
+		t.Fatal("gitlab is disabled although the limit names it")
+	}
+	r.LimitTo(nil)
+	if !r.Enabled(domain.ProviderGitHub) {
+		t.Fatal("github stays disabled after the limit is lifted")
+	}
+}
