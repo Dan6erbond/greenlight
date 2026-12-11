@@ -408,6 +408,12 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Status**: open
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
+**Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
+
+### 🟡 Progress circle fills as fast as possible
+**Status**: open
+**Notes**: your correction, 2026-12-11: I built the opposite of what you meant. Do this first in the next batch, or as its own batch if you ask for just this.
+**Scope**: the circle is there to feel progress quickly. A category with its switch on (rename it, e.g. "Counts as progress") has its files count as progress straight away, so test files raise the fill instead of sitting as an unfilled yellow segment; they still show in their color until viewed. Today `LinesProgress` in `internal/core/reviewing.go` is viewed lines over all lines, and the switch only takes lines out of the time estimate. The percentage must include files already viewed; check in the running app why it doesn't seem to (likely the re-review count after new pushes, or the label using the "since your review" range) and make the number match the fill. Keep the time estimate excluding those categories.
 
 ### 🟡 Polish from your feedback of 2026-12-11
 **Status**: open
@@ -425,7 +431,7 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 ### 🟡 Detail popovers and sheets on the dashboard items
 **Status**: open
 **Scope**: popovers on click for "1 of 2 approvals" (who approved, who is still required, approval rules) and "Checks pass/fail" (the pipelines or workflow runs with their jobs, status, duration and links). Sheets for "2 open, 4 resolved" (the discussions with their comments, open ones first, links to the provider) and "3 of 30 files viewed" (the changed files with added and removed lines per file, their category color and viewed state). "1'967 lines since your review" opens the same files sheet for the commit range from your last reviewed commit to the head. Hover cards (shadcn HoverCard) for the author (name, avatar, their open PRs here), the repo (description, default branch, open PR count) and branches (latest commit, ahead and behind the target).
-**Ideas to decide on**: a hover card on the stack indicator showing the whole stack with each PR's state; a popover on the "updated" time with the recent activity (pushes, comments, approvals); a popover on labels and milestones; a popover on merge conflicts naming the conflicting files where the provider reports them; keyboard shortcuts to open the sheets from a focused item. Each needs a check of what the providers return and what it costs in rate limit before building.
+**Ideas, all agreed on 2026-12-11**: a hover card on the stack indicator showing the whole stack with each PR's state; a popover on the "updated" time with the recent activity (pushes, comments, approvals); a popover on labels and milestones; a popover on merge conflicts naming the conflicting files where the provider reports them; keyboard shortcuts to open the sheets from a focused item. Each needs a check of what the providers return and what it costs in rate limit before building.
 
 ### 🟡 End-to-end check against real repos
 **Status**: open
