@@ -407,7 +407,25 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 ### 🟡 Several dashboards open at once: split view
 **Status**: open
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
-**Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. Separate windows (Wails supports several) are an option to weigh against the split view when this task starts.
+**Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
+
+### 🟡 Polish from your feedback of 2026-12-11
+**Status**: open
+**Scope**: the merge readiness popover sits too far from the progress circle; reduce its offset. The "Add a repository" dialog overflows horizontally; fix it with container queries and truncation. Move "Changes since your review" next to "1'967 lines since your review", since both describe the same thing.
+
+### 🟡 Quit the app from inside it
+**Status**: open
+**Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
+
+### 🟡 Shared form components with TanStack Form's form composition
+**Status**: open
+**Notes**: today the three forms (dashboard sheet, review settings, repo settings) each call plain `useForm`; there is no `createFormHook`, so nothing uses `fieldComponents`, `formComponents`, `withForm` or `withFieldGroup` yet.
+**Scope**: create one `useAppForm` with `createFormHook`, register the shared field components (text, switch, select, tags, the category editor) as `fieldComponents`, the submit bar as `formComponents`, and turn the parts the three forms share (the category editor, the review settings) into `withFieldGroup` groups. Do it before the split view, which adds more forms.
+
+### 🟡 Detail popovers and sheets on the dashboard items
+**Status**: open
+**Scope**: popovers on click for "1 of 2 approvals" (who approved, who is still required, approval rules) and "Checks pass/fail" (the pipelines or workflow runs with their jobs, status, duration and links). Sheets for "2 open, 4 resolved" (the discussions with their comments, open ones first, links to the provider) and "3 of 30 files viewed" (the changed files with added and removed lines per file, their category color and viewed state). "1'967 lines since your review" opens the same files sheet for the commit range from your last reviewed commit to the head. Hover cards (shadcn HoverCard) for the author (name, avatar, their open PRs here), the repo (description, default branch, open PR count) and branches (latest commit, ahead and behind the target).
+**Ideas to decide on**: a hover card on the stack indicator showing the whole stack with each PR's state; a popover on the "updated" time with the recent activity (pushes, comments, approvals); a popover on labels and milestones; a popover on merge conflicts naming the conflicting files where the provider reports them; keyboard shortcuts to open the sheets from a focused item. Each needs a check of what the providers return and what it costs in rate limit before building.
 
 ### 🟡 End-to-end check against real repos
 **Status**: open
