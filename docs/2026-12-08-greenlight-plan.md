@@ -419,6 +419,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Status**: open
 **Scope**: the merge readiness popover sits too far from the progress circle; reduce its offset. The "Add a repository" dialog overflows horizontally; fix it with container queries and truncation. Move "Changes since your review" next to "1'967 lines since your review", since both describe the same thing.
 
+### 🟡 Settings page scrolls twice, and the dashboard sheet opens scrolled down
+**Status**: open
+**Notes**: your bug report, 2026-12-14.
+**Scope**: the Settings page shows two scrollbars because an empty section below the content makes the page taller than its scroll container; remove it so only one area scrolls. The edit dashboard sheet opens scrolled to the bottom instead of the top, where the focused name input is; it should open at the top (likely the autofocus scrolling a later field into view, or a scroll position kept from the last open).
+
 ### 🟡 Quit the app from inside it
 **Status**: open
 **Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
@@ -448,4 +453,4 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 ### ✅ ~~Create the GitHub repository and push~~
 **Status**: done
-**Reason**: created on 2026-12-14 as the public repository https://github.com/Dan6erbond/greenlight with Dan6erbond's `gh` account, and `main` pushed. The history had been rewritten beforehand to drop the internal GitLab's names, and the backup of the old history was deleted after publishing. The repository has no README and no license yet.
+**Reason**: created on 2026-12-14 as the public repository https://github.com/Dan6erbond/greenlight with Dan6erbond's `gh` account, and `main` pushed. The history had been rewritten beforehand to drop the internal GitLab's names, and the backup of the old history was deleted after publishing. A README with your screenshot and the MIT license followed the same day.
