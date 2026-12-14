@@ -446,20 +446,6 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Status**: open
 **Scope**: run the app against a personal GitHub repo with a native stack and a GitLab project on an internal GitLab, compare the counts with the web UIs, and check the rate-limit cost of a refresh.
 
-### 🔴 Create the GitHub repository and push
-**Status**: needs decision
-**Notes**: only when you say so. The repository's own config already uses RaviAnand Mohabir and moravrav@gmail.com. Before pushing, `gh auth status` must show Dan6erbond as the active account. Dan6erbond is also the account stored in Git Credential Manager, which handles HTTPS pushes. The history was rewritten on 2026-12-14 to drop the internal GitLab's names; once the repository is published, delete the backup of the old history, `D:\private\greenlight-before-rewrite.bundle`.
-
-## Log
-
-- 2026-12-08: name chosen (Greenlight); GitLab viewed state inferred from the last reviewed version; dashboards, filters, ignore globs per repo, re-review badge, CI and approvals, and time estimate agreed; streaks dropped; the native GitHub stacks API confirmed in the live schema.
-- 2026-12-08: dashboard modes "Reviewing" and "My PRs" added, with merge readiness and its tooltip, waiting since last reviewer activity, and author replies as action items; ignore defaults seeded into the config; cache and rate-limit strategy agreed; local Git repository initialized without commits.
-- 2026-12-09: cache and sync layer committed after review; its fixes recorded as tasks; build paused at 20% weekly usage.
-- 2026-12-09: shell reviewed and fixed (window restore, theme sync, debug port, keyboard access, tests).
-- 2026-12-09: cache review fixes merged; native desktop shell built (sidebar, palette, tray, Mica, translucent menus); build paused at 48% weekly usage.
-- 2026-12-10: GitHub and GitLab clients built, reviewed and fixed; GitLab counts only review actions as "your last review"; line counts filtered to the pull request's own files; build paused at 63% weekly usage.
-- 2026-12-10: dashboard service, sheet, repo picker, reordering (DiceUI Sortable) and dashboard and repo settings built, reviewed and fixed; weekly limit suspended, batches pause at 60% of the 5-hour limit.
-- 2026-12-10: dashboard views built for both modes with Duplicate, the Edit split button, container-query sheet layout and taskbar badge; Wails server mode adopted for agent UI checks; GitHub kept out of agent test runs; review stopped early at the end of the week's usage.
-- 2026-12-10: dashboard views reviewed, fixed with your feedback and merged.
-- 2026-12-10: repo pages in the sidebar built, reviewed, fixed and merged.
-- 2026-12-10: file categories built, reviewed and merged; paused near the 5-hour limit.
+### ✅ ~~Create the GitHub repository and push~~
+**Status**: done
+**Reason**: created on 2026-12-14 as the public repository https://github.com/Dan6erbond/greenlight with Dan6erbond's `gh` account, and `main` pushed. The history had been rewritten beforehand to drop the internal GitLab's names, and the backup of the old history was deleted after publishing. The repository has no README and no license yet.
