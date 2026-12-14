@@ -448,7 +448,7 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 ### 🔴 Create the GitHub repository and push
 **Status**: needs decision
-**Notes**: only when you say so. The repository's own config already uses RaviAnand Mohabir and moravrav@gmail.com. Before pushing, `gh auth status` must show Dan6erbond as the active account. Dan6erbond is also the account stored in Git Credential Manager, which handles HTTPS pushes.
+**Notes**: only when you say so. The repository's own config already uses RaviAnand Mohabir and moravrav@gmail.com. Before pushing, `gh auth status` must show Dan6erbond as the active account. Dan6erbond is also the account stored in Git Credential Manager, which handles HTTPS pushes. The history was rewritten on 2026-12-14 to drop the internal GitLab's names; once the repository is published, delete the backup of the old history, `D:\private\greenlight-before-rewrite.bundle`.
 
 ## Log
 
