@@ -423,6 +423,15 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Status**: open
 **Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
 
+### 🟡 Start at login, managed from the app
+**Status**: open
+**Scope**: a "Start Greenlight at login" switch in Settings, on Wails' own `AutostartManager` (Wails 3.1.0, `pkg/application/autostart_manager.go`; on Windows it writes a value under the user's `Run` registry key). Read the current state from the manager rather than storing it, and start minimized to the tray when launched at login.
+
+### 🟡 Taskbar and tray badge looks skewed
+**Status**: open
+**Notes**: your screenshot, 2026-12-14: the red count badge on the taskbar icon is squashed and off-center. Do this in the next batch you start.
+**Scope**: render the badge as a crisp circle at the icon's real pixel size (draw it at the target DPI instead of scaling a bitmap), centered digits, a "9+" form for large counts, and check it at 100 % and 150 % display scaling.
+
 ### 🟡 Shared form components with TanStack Form's form composition
 **Status**: open
 **Notes**: today the three forms (dashboard sheet, review settings, repo settings) each call plain `useForm`; there is no `createFormHook`, so nothing uses `fieldComponents`, `formComponents`, `withForm` or `withFieldGroup` yet.
