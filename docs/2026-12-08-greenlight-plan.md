@@ -429,6 +429,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Notes**: your request, 2026-12-15.
 **Scope**: add a "Newest" sort to the Reviewing mode that orders pull requests by when they were opened, newest first, next to the existing sorts in `internal/core/sort.go` and the sort select. Stacks sort by their newest pull request.
 
+### 🟡 Switching modes resets the "Drafts" toggle
+**Status**: open
+**Notes**: your bug report, 2026-12-15.
+**Scope**: turning "Drafts" on in Reviewing, switching to My PRs and back turns it off again. The toggle must survive the mode switch on dashboards and repo pages; check whether the mode switch drops the nuqs search param or whether the saved view default overwrites it, and keep each mode's own filter, sort and drafts choice.
+
 ### 🟡 Quit the app from inside it
 **Status**: open
 **Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
