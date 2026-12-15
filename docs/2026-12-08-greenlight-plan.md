@@ -424,6 +424,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Notes**: your bug report, 2026-12-14.
 **Scope**: the Settings page shows two scrollbars because an empty section below the content makes the page taller than its scroll container; remove it so only one area scrolls. The edit dashboard sheet opens scrolled to the bottom instead of the top, where the focused name input is; it should open at the top (likely the autofocus scrolling a later field into view, or a scroll position kept from the last open).
 
+### 🟡 "Newest" sort in the Reviewing mode
+**Status**: open
+**Notes**: your request, 2026-12-15.
+**Scope**: add a "Newest" sort to the Reviewing mode that orders pull requests by when they were opened, newest first, next to the existing sorts in `internal/core/sort.go` and the sort select. Stacks sort by their newest pull request.
+
 ### 🟡 Quit the app from inside it
 **Status**: open
 **Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
