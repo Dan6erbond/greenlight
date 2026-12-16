@@ -410,6 +410,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
 
+### 🟡 One function decides which files count as viewed
+**Status**: open
+**Notes**: your architecture point, 2026-12-16. Build this first; the progress circle fix, deleted files counting as progress and the mark-as-viewed button all use it.
+**Scope**: a single Go function in `internal/core` is the one source of truth for the files that aren't viewed yet but count as viewed: deleted files, files matched by the ignore globs, and files in a category with the "counts as progress" switch on, from the app, dashboard and repo levels together. It returns each file with the reason it counts. The progress, the percentage, the time estimate's exclusions and the mark-as-viewed button all read from it; nothing else repeats these rules.
+
 ### 🟡 Progress circle fills as fast as possible
 **Status**: open
 **Notes**: your correction, 2026-12-11: I built the opposite of what you meant. Do this first in the next batch, or as its own batch if you ask for just this.
@@ -420,11 +425,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Notes**: your request, 2026-12-16. Belongs with the progress circle fix above and can go in the same batch.
 **Scope**: today every file's lines are its additions plus its deletions (`internal/core/reviewing.go`), so a deleted file adds all its removed lines to the total, as GitLab's count does, but they only count as reviewed once the file is marked viewed. A deleted file needs no reading, so count its lines as progress straight away, like a category with "Counts as progress" on; keep them out of the time estimate. First check how GitHub and GitLab report a deleted file (status field, whether it can be marked viewed) and whether a renamed file with no changes shows up the same way.
 
-### 🔴 Mark ignored and "counts as progress" files as viewed on the forge
-**Status**: needs decision
+### 🟡 Mark ignored and "counts as progress" files as viewed on the forge
+**Status**: open
 **Notes**: your request, 2026-12-16. This is Greenlight's first write to GitHub or GitLab; the README says it only reads, so update that sentence with it.
-**Decision needed**: how the button works on GitLab. GitLab has no API for its "Viewed" checkboxes (they live in the browser), and Greenlight already derives GitLab's viewed state from the files unchanged since your last reviewed version. My recommendation: on GitHub mark the files viewed for real with the `markFileAsViewed` GraphQL mutation; on GitLab mark them viewed inside Greenlight only, stored in its database per merge request and head commit, so the progress counts them but gitlab.com doesn't show it.
-**Scope**: a button on each pull request and on each stack ("Mark ignored and test files viewed", wording to settle) that marks every file matched by the ignore globs or by a category with the "counts as progress" switch on, from the app, dashboard and repo levels together, as viewed. It shows how many files it will mark, refreshes the item afterwards, and reports files the forge refused. Agents can't test the GitHub write against real repos (live checks are read-only), so it needs a mocked API test and a check by you on one of your own pull requests.
+**Decision (2026-12-16)**: marking files viewed is an optional capability each provider declares. GitHub offers it through the `markFileAsViewed` GraphQL mutation. GitLab has no API for its "Viewed" checkboxes (they live in the browser), so it doesn't declare the capability and the button doesn't show on GitLab merge requests; Greenlight keeps no viewed marks of its own.
+**Scope**: a button on each pull request and on each stack ("Mark ignored and test files viewed", wording to settle) that marks the files of the "considered viewed" list (one Go function, described in "One function decides which files count as viewed") as viewed on the forge. It shows how many files it will mark, refreshes the item afterwards, and reports files the forge refused. Agents can't test the GitHub write against real repos (live checks are read-only), so it needs a mocked API test and a check by you on one of your own pull requests.
 
 ### 🟡 Polish from your feedback of 2026-12-11
 **Status**: open
