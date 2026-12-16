@@ -420,6 +420,12 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Notes**: your request, 2026-12-16. Belongs with the progress circle fix above and can go in the same batch.
 **Scope**: today every file's lines are its additions plus its deletions (`internal/core/reviewing.go`), so a deleted file adds all its removed lines to the total, as GitLab's count does, but they only count as reviewed once the file is marked viewed. A deleted file needs no reading, so count its lines as progress straight away, like a category with "Counts as progress" on; keep them out of the time estimate. First check how GitHub and GitLab report a deleted file (status field, whether it can be marked viewed) and whether a renamed file with no changes shows up the same way.
 
+### 🔴 Mark ignored and "counts as progress" files as viewed on the forge
+**Status**: needs decision
+**Notes**: your request, 2026-12-16. This is Greenlight's first write to GitHub or GitLab; the README says it only reads, so update that sentence with it.
+**Decision needed**: how the button works on GitLab. GitLab has no API for its "Viewed" checkboxes (they live in the browser), and Greenlight already derives GitLab's viewed state from the files unchanged since your last reviewed version. My recommendation: on GitHub mark the files viewed for real with the `markFileAsViewed` GraphQL mutation; on GitLab mark them viewed inside Greenlight only, stored in its database per merge request and head commit, so the progress counts them but gitlab.com doesn't show it.
+**Scope**: a button on each pull request and on each stack ("Mark ignored and test files viewed", wording to settle) that marks every file matched by the ignore globs or by a category with the "counts as progress" switch on, from the app, dashboard and repo levels together, as viewed. It shows how many files it will mark, refreshes the item afterwards, and reports files the forge refused. Agents can't test the GitHub write against real repos (live checks are read-only), so it needs a mocked API test and a check by you on one of your own pull requests.
+
 ### 🟡 Polish from your feedback of 2026-12-11
 **Status**: open
 **Scope**: the merge readiness popover sits too far from the progress circle; reduce its offset. The "Add a repository" dialog overflows horizontally; fix it with container queries and truncation. Move "Changes since your review" next to "1'967 lines since your review", since both describe the same thing.
