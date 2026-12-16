@@ -415,6 +415,11 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Notes**: your correction, 2026-12-11: I built the opposite of what you meant. Do this first in the next batch, or as its own batch if you ask for just this.
 **Scope**: the circle is there to feel progress quickly. A category with its switch on (rename it, e.g. "Counts as progress") has its files count as progress straight away, so test files raise the fill instead of sitting as an unfilled yellow segment; they still show in their color until viewed. Today `LinesProgress` in `internal/core/reviewing.go` is viewed lines over all lines, and the switch only takes lines out of the time estimate. The percentage must include files already viewed; check in the running app why it doesn't seem to (likely the re-review count after new pushes, or the label using the "since your review" range) and make the number match the fill. Keep the time estimate excluding those categories.
 
+### 🟡 Deleted files count as progress
+**Status**: open
+**Notes**: your request, 2026-12-16. Belongs with the progress circle fix above and can go in the same batch.
+**Scope**: today every file's lines are its additions plus its deletions (`internal/core/reviewing.go`), so a deleted file adds all its removed lines to the total, as GitLab's count does, but they only count as reviewed once the file is marked viewed. A deleted file needs no reading, so count its lines as progress straight away, like a category with "Counts as progress" on; keep them out of the time estimate. First check how GitHub and GitLab report a deleted file (status field, whether it can be marked viewed) and whether a renamed file with no changes shows up the same way.
+
 ### 🟡 Polish from your feedback of 2026-12-11
 **Status**: open
 **Scope**: the merge readiness popover sits too far from the progress circle; reduce its offset. The "Add a repository" dialog overflows horizontally; fix it with container queries and truncation. Move "Changes since your review" next to "1'967 lines since your review", since both describe the same thing.
