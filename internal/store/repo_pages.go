@@ -349,7 +349,7 @@ func normalizeRepoView(p *problems, v RepoView) RepoView {
 	} else if v.Mode.Valid() && !sortFitsMode(v.Sort, v.Mode) {
 		p.add("%s cannot sort by %q in mode %q", label, v.Sort, v.Mode)
 	}
-	v.OtherMode = normalizeOtherMode(p, v.OtherMode, v.Mode, label)
+	v.OtherMode = normalizeOtherMode(p, v.OtherMode, v.Mode, v.Filter, label)
 	return v
 }
 

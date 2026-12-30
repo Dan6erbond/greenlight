@@ -294,10 +294,16 @@ func defaultModeView(mode domain.DashboardMode) ModeView {
 
 // normalizeOtherMode checks the choices kept for the mode that label (in
 // mode) is not in. Choices without a sort were never made (an older export
-// file leaves them out), so they become that mode's defaults.
-func normalizeOtherMode(p *problems, v ModeView, mode domain.DashboardMode, label string) ModeView {
+// file leaves them out), so they become that mode's defaults. In "My PRs"
+// they take filter, the current one: only "Reviewing" has a filter, so an
+// older file's was chosen there.
+func normalizeOtherMode(p *problems, v ModeView, mode domain.DashboardMode, filter domain.Filter, label string) ModeView {
 	if v.Sort == "" {
-		return defaultModeView(otherMode(mode))
+		v = defaultModeView(otherMode(mode))
+		if mode == domain.ModeMyPRs {
+			v.Filter = filter
+		}
+		return v
 	}
 	if !v.Filter.Valid() {
 		p.add("%s has an unknown filter %q for its other mode", label, v.Filter)
@@ -408,7 +414,7 @@ func normalizeDashboard(in DashboardInput) (DashboardInput, error) {
 	in.Repos = normalizePinnedRepos(&p, in.Repos, label)
 	in.ExcludedAuthors = normalizeAuthors(&p, in.ExcludedAuthors, label)
 	in.Categories = normalizeCategories(&p, in.Categories, label)
-	in.OtherMode = normalizeOtherMode(&p, in.OtherMode, in.Mode, label)
+	in.OtherMode = normalizeOtherMode(&p, in.OtherMode, in.Mode, in.DefaultFilter, label)
 	return in, p.err()
 }
 
