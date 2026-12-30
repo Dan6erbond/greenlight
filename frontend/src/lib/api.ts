@@ -157,6 +157,27 @@ export type StoredServer = store.Server;
 export type SidebarRepo = Omit<store.SidebarRepo, "dashboards"> & { dashboards: store.DashboardRef[] };
 /** What a repo page opens with: its mode, filter, sort and drafts setting. */
 export type RepoPageChoices = store.RepoView;
+/**
+ * A page that a pane can show: a dashboard (`dashboardId`) or a repo page
+ * (`repo`). Exactly one is set.
+ */
+export type Page = store.Page;
+/** A page in a split view, with its width relative to the other panes. */
+export type SplitPane = store.SplitPane;
+
+export function dashboardPage(id: number): Page {
+  return { dashboardId: id, repo: null };
+}
+
+export function repoPage({ providerKind, serverHost, repoFullPath }: RepoKey | PinnedRepo): Page {
+  return { dashboardId: 0, repo: { providerKind, serverHost, repoFullPath } };
+}
+
+/** The stable key of a page: "dashboard-3", or the repo's key. */
+export function pageKeyOf(page: Page): string {
+  return page.repo ? repoKeyOf(page.repo) : `dashboard-${page.dashboardId}`;
+}
+
 export type SettingsSnapshot = Omit<
   store.Snapshot,
   "settings" | "providers" | "servers" | "dashboards" | "repos" | "sidebarRepos" | "repoViews"
@@ -279,6 +300,7 @@ export const settingsKeys = {
     ["settings", "repos", key.providerKind.toLowerCase(), key.serverHost.toLowerCase(), key.repoFullPath.toLowerCase()] as const,
   sidebarRepos: ["settings", "sidebar-repos"] as const,
   repoPageChoices: (key: RepoKey) => ["settings", "repo-pages", repoKeyOf(key)] as const,
+  splitLayouts: ["settings", "split-layouts"] as const,
   providers: ["settings", "providers"] as const,
 };
 
@@ -344,7 +366,9 @@ export const addSidebarRepoMutation = mutationOptions({
 export const removeSidebarRepoMutation = mutationOptions({
   mutationKey: ["settings", "sidebar-repos", "remove"],
   mutationFn: (key: RepoKey): Promise<void> => SettingsService.RemoveSidebarRepo(key),
-  onSuccess: (_r, key, _result, { client }) => {
+  onSuccess: async (_r, key, _result, { client }) => {
+    // The panes that show the repo close before its data goes.
+    await invalidate(client, settingsKeys.splitLayouts);
     client.removeQueries({ queryKey: repoDataKeys.repo(key) });
     return invalidate(client, settingsKeys.sidebarRepos);
   },
@@ -371,6 +395,29 @@ export const saveRepoPageChoicesMutation = mutationOptions({
   onSuccess: (saved, { key }, _result, { client }) => {
     client.setQueryData(settingsKeys.repoPageChoices(key), saved);
     return client.invalidateQueries({ queryKey: repoDataKeys.repo(key), predicate: isViewQuery });
+  },
+});
+
+/**
+ * The panes a main page shows side by side, its own included; empty when it
+ * was never split. Go takes deleted dashboards, and repos that left the
+ * sidebar, out of every split.
+ */
+export const splitLayoutQuery = (main: Page) =>
+  queryOptions({
+    queryKey: [...settingsKeys.splitLayouts, pageKeyOf(main)] as const,
+    queryFn: async ({ signal }): Promise<SplitPane[]> => (await SettingsService.GetSplitLayout(main).cancelOn(signal)) ?? [],
+    staleTime: Infinity,
+  });
+
+/** Saves a main page's panes. The page shows them at once. */
+export const saveSplitLayoutMutation = mutationOptions({
+  mutationKey: ["settings", "split-layouts", "save"],
+  // One after the other, so quick changes are stored in their order.
+  scope: { id: "split-layouts" },
+  mutationFn: ({ main, panes }: { main: Page; panes: SplitPane[] }): Promise<void> => SettingsService.SaveSplitLayout(main, panes),
+  onMutate: ({ main, panes }, { client }) => {
+    client.setQueryData(splitLayoutQuery(main).queryKey, panes);
   },
 });
 
@@ -427,7 +474,13 @@ export const updateDashboardMutation = mutationOptions({
     client.setQueryData(settingsKeys.dashboard(d.id), d);
     // Its pinned repos or mode may have changed: rebuild its views from the
     // cache and sync it.
-    return invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos, dashboardDataKeys.dashboard(d.id));
+    return invalidate(
+      client,
+      settingsKeys.dashboards,
+      settingsKeys.sidebarRepos,
+      settingsKeys.splitLayouts,
+      dashboardDataKeys.dashboard(d.id),
+    );
   },
 });
 
@@ -467,7 +520,9 @@ export const saveDashboardViewMutation = mutationOptions({
 export const deleteDashboardMutation = mutationOptions({
   mutationKey: ["settings", "dashboards", "delete"],
   mutationFn: (id: number): Promise<void> => SettingsService.DeleteDashboard(id),
-  onSuccess: (_d, id, _result, { client }) => {
+  onSuccess: async (_d, id, _result, { client }) => {
+    // The panes that show the dashboard close before its data goes.
+    await invalidate(client, settingsKeys.splitLayouts);
     client.removeQueries({ queryKey: settingsKeys.dashboard(id) });
     client.removeQueries({ queryKey: dashboardDataKeys.dashboard(id) });
     return invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos);
@@ -994,7 +1049,7 @@ export function nativeContextMenu(menu: NativeMenu, data: string | number): CSSP
   return { "--custom-contextmenu": menu, "--custom-contextmenu-data": value } as CSSProperties;
 }
 
-/** An entry picked in a dashboard's native context menu: "open" or "delete". */
+/** An entry picked in a dashboard's native context menu: "open", "split", "edit", "duplicate" or "delete". */
 export type { DashboardMenuEvent };
 
 export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): () => void {
@@ -1002,7 +1057,7 @@ export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): 
 }
 
 /**
- * An entry picked in a repo's native context menu: "open", "settings" or
+ * An entry picked in a repo's native context menu: "open", "split", "settings" or
  * "remove"; `repo` is the repo's page parameter (repoParamOf).
  */
 export type { RepoMenuEvent };

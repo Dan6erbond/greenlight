@@ -8,6 +8,16 @@ import { Store } from "@tanstack/react-store";
 export interface ShellState {
   paletteOpen: boolean;
   /**
+   * What the command palette offers: every command, or the pages to open one
+   * of them in the split view. It stays while the palette closes.
+   */
+  paletteMode: "commands" | "split";
+  /**
+   * The key (pageKeyOf) of the split view's focused pane; null until one is
+   * clicked, tabbed into or opened, when the main page counts as focused.
+   */
+  focusedPane: string | null;
+  /**
    * The dashboard sheet: "new" while creating a dashboard, the id of the
    * dashboard being edited, `{ duplicateOf }` while creating a copy of a
    * dashboard, or null when the sheet is closed.
@@ -21,13 +31,24 @@ export interface ShellState {
 
 export const shellStore = new Store<ShellState>({
   paletteOpen: false,
+  paletteMode: "commands",
+  focusedPane: null,
   dashboardSheet: null,
   deleteDashboardId: null,
   addRepoOpen: false,
 });
 
-export function setPaletteOpen(open: boolean): void {
-  shellStore.setState((s) => ({ ...s, paletteOpen: open }));
+export function openPalette(mode: ShellState["paletteMode"]): void {
+  shellStore.setState((s) => ({ ...s, paletteOpen: true, paletteMode: mode }));
+}
+
+export function closePalette(): void {
+  shellStore.setState((s) => ({ ...s, paletteOpen: false }));
+}
+
+/** Focuses a pane of the split view by its page's key, or the main page with null. */
+export function focusPane(key: string | null): void {
+  shellStore.setState((s) => (s.focusedPane === key ? s : { ...s, focusedPane: key }));
 }
 
 /** Opens the dashboard sheet to create a dashboard. */

@@ -63,7 +63,7 @@ export interface DashboardMenuEvent {
     "dashboardId": number;
 
     /**
-     * Action is "open", "edit", "duplicate" or "delete".
+     * Action is "open", "split", "edit", "duplicate" or "delete".
      */
     "action": string;
 }
@@ -209,7 +209,7 @@ export interface RepoMenuEvent {
     "repo": string;
 
     /**
-     * Action is "open", "settings" or "remove".
+     * Action is "open", "split", "settings" or "remove".
      */
     "action": string;
 }

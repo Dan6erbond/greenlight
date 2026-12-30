@@ -52,10 +52,11 @@ function AppShell() {
                 its data-scroll-restoration-id, and resets it on new navigations
                 (scrollToTopSelectors in router.tsx). It is positioned, so the
                 absolutely positioned inputs Radix hides beside its switches and
-                radio groups scroll with it instead of making the document taller. */}
+                radio groups scroll with it instead of making the document taller.
+                A split view fills it, and its panes scroll by themselves. */}
             <div
               data-scroll-restoration-id="main"
-              className="relative min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
+              className="relative min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text has-data-[slot=split-view]:overflow-hidden has-data-[slot=split-view]:p-0 sm:p-6 md:rounded-tl-lg md:border-l"
             >
               <Outlet />
             </div>

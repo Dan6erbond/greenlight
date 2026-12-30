@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
-import { Link } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Menu, Pin, Plus, Power, Search, Settings, X } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { toast } from "sonner";
@@ -37,22 +37,27 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
+import { useOpenPages } from "@/hooks/use-pages";
 import {
   type Account,
   type Dashboard,
+  dashboardPage,
   dashboardsQuery,
   errorMessage,
   nativeContextMenu,
+  type Page,
+  pageKeyOf,
   type Platform,
   providersQuery,
   quitApp,
   reorderDashboardsMutation,
+  repoPage,
   repoParamOf,
   settingsKeys,
   sidebarReposQuery,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { openNewDashboard, setAddRepoOpen, setPaletteOpen } from "@/stores/shell";
+import { focusPane, openNewDashboard, setAddRepoOpen, openPalette } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
@@ -89,7 +94,7 @@ export function AppSidebar({ platform }: { platform: Platform }) {
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip={`Search (${formatHotkey("Mod+K")})`} onClick={() => setPaletteOpen(true)}>
+            <SidebarMenuButton tooltip={`Search (${formatHotkey("Mod+K")})`} onClick={() => openPalette("commands")}>
               <Search aria-hidden />
               <span>Search</span>
               <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">{formatHotkey("Mod+K")}</Kbd>
@@ -110,6 +115,28 @@ export function AppSidebar({ platform }: { platform: Platform }) {
       </SidebarFooter>
     </Sidebar>
   );
+}
+
+/**
+ * The look of a page's button. The focused page is marked with a softer
+ * accent than shadcn's full one, the other pages of its split with a lighter
+ * one and the hovered button with the lightest.
+ */
+const pageButton =
+  "hover:bg-sidebar-accent/25 active:bg-sidebar-accent/25 data-open:bg-sidebar-accent/40 data-open:hover:bg-sidebar-accent/40 data-active:bg-sidebar-accent/80 data-active:hover:bg-sidebar-accent/80";
+
+/** Marks the links of the open pages, for pageButton and screen readers. */
+function useOpenMark() {
+  const { panes, focused } = useOpenPages();
+  const { repoKey } = useParams({ strict: false });
+  // A repo's settings page counts as its page.
+  const active = focused ? pageKeyOf(focused) : repoKey?.toLowerCase();
+  const open = new Set(panes.map((p) => pageKeyOf(p.page)));
+  return (page: Page) => {
+    const key = pageKeyOf(page);
+    if (key === active) return { "data-active": true, "aria-current": "page" as const };
+    return open.has(key) ? { "data-open": true, "aria-current": true } : { "aria-current": undefined };
+  };
 }
 
 /** The app menu: what concerns the app as a whole. */
@@ -150,6 +177,7 @@ function AppMenu() {
  */
 function DashboardsGroup() {
   const dashboards = useQuery(dashboardsQuery);
+  const openMark = useOpenMark();
   const { isMobile, setOpenMobile } = useSidebar();
   const formatHotkey = useFormatForDisplay();
   const reorder = useMutation({
@@ -213,15 +241,13 @@ function DashboardsGroup() {
                         <SidebarMenuButton
                           asChild
                           tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}
-                          // The open dashboard is marked with a softer
-                          // accent than shadcn's full one; hover stays
-                          // lighter still, so the open one stands out.
-                          className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                          className={pageButton}
                         >
                           <Link
                             to="/dashboards/$dashboardId"
                             params={{ dashboardId: String(d.id) }}
-                            activeProps={{ "data-active": true }}
+                            onClick={() => focusPane(null)}
+                            {...openMark(dashboardPage(d.id))}
                           >
                             <mode.icon role="img" aria-label={mode.label} />
                             <span>{d.name}</span>
@@ -269,6 +295,7 @@ function DashboardsGroup() {
  */
 function RepositoriesGroup() {
   const repos = useQuery(sidebarReposQuery);
+  const openMark = useOpenMark();
   const { isMobile, setOpenMobile } = useSidebar();
   const [open, setOpen] = useLocalStorage("greenlight:sidebar-repos-open", true);
   const remove = useRemoveSidebarRepo();
@@ -321,9 +348,14 @@ function RepositoriesGroup() {
                       <SidebarMenuButton
                         asChild
                         tooltip={`${r.repo.repoFullPath} on ${r.repo.serverHost}`}
-                        className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                        className={pageButton}
                       >
-                        <Link to="/repos/$repoKey" params={{ repoKey: param }} activeProps={{ "data-active": true }}>
+                        <Link
+                          to="/repos/$repoKey"
+                          params={{ repoKey: param }}
+                          onClick={() => focusPane(null)}
+                          {...openMark(repoPage(r.repo))}
+                        >
                           <FolderGit2 aria-hidden />
                           <span>{r.repo.repoFullPath}</span>
                         </Link>
@@ -435,7 +467,7 @@ function ProfileMenu() {
             <DropdownMenuShortcut>{formatHotkey("Mod+,")}</DropdownMenuShortcut>
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setPaletteOpen(true)}>
+        <DropdownMenuItem onSelect={() => openPalette("commands")}>
           <Keyboard aria-hidden />
           Commands and shortcuts
         </DropdownMenuItem>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -13,7 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { dashboardsQuery, deleteDashboardMutation, errorMessage, onDashboardMenu } from "@/lib/api";
+import { usePageActions } from "@/hooks/use-pages";
+import { dashboardPage, dashboardsQuery, deleteDashboardMutation, errorMessage, onDashboardMenu } from "@/lib/api";
 import { openDuplicateDashboard, openEditDashboard, setDeleteDashboardId, shellStore } from "@/stores/shell";
 
 /**
@@ -68,12 +69,14 @@ export function DeleteDashboardDialog() {
 
 /** Acts on the entries picked in a dashboard's native context menu. */
 export function useDashboardMenu(): void {
-  const navigate = useNavigate();
+  const { open, openInSplit } = usePageActions();
   useEffect(
     () =>
       onDashboardMenu((event) => {
         if (event.action === "open") {
-          void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(event.dashboardId) } });
+          open(dashboardPage(event.dashboardId));
+        } else if (event.action === "split") {
+          void openInSplit(dashboardPage(event.dashboardId));
         } else if (event.action === "edit") {
           openEditDashboard(event.dashboardId);
         } else if (event.action === "duplicate") {
@@ -82,6 +85,6 @@ export function useDashboardMenu(): void {
           setDeleteDashboardId(event.dashboardId);
         }
       }),
-    [navigate],
+    [open, openInSplit],
   );
 }

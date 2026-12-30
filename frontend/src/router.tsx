@@ -13,11 +13,11 @@ export const router = createRouter({
   defaultPreload: "intent",
   // Let TanStack Query decide freshness instead of the router's own cache.
   defaultPreloadStaleTime: 0,
-  // The content scrolls inside <main>, not the document. The router tracks
+  // The content scrolls inside <main> or a pane, not the document. The router tracks
   // and restores its position through its data-scroll-restoration-id, and
   // this selector resets it to the top on a new navigation.
   scrollRestoration: true,
-  scrollToTopSelectors: ['[data-scroll-restoration-id="main"]'],
+  scrollToTopSelectors: ['[data-scroll-restoration-id="main"]', '[data-scroll-restoration-id="stack"]'],
 });
 
 declare module "@tanstack/react-router" {
