@@ -4,14 +4,15 @@ package defaults
 // first run like the ignore globs, and added back by "Restore shipped
 // defaults" when it is missing.
 type Category struct {
-	Name            string
-	Color           string
-	Globs           []string
-	CountInEstimate bool
+	Name             string
+	Color            string
+	Globs            []string
+	CountsAsProgress bool
 }
 
-// Categories are the shipped file categories. Tests are left out of the
-// estimate, because the estimate should reflect what you actually read.
+// Categories are the shipped file categories. Tests count as progress
+// without being viewed, because the lines left and the estimate should
+// reflect what you actually read.
 var Categories = []Category{
 	{
 		Name:  "Tests",
@@ -25,6 +26,6 @@ var Categories = []Category{
 			"**/test/**",
 			"**/tests/**",
 		},
-		CountInEstimate: false,
+		CountsAsProgress: true,
 	},
 }

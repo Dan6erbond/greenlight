@@ -22,8 +22,8 @@ var CategoryColors = []string{"yellow", "orange", "pink", "purple", "blue", "tea
 const MaxCategories = 50
 
 // Category is a named group of changed files, such as "Tests", with globs, a
-// colour and whether its lines count in the time estimate. Categories are set
-// app-wide, per dashboard and per repo; see core.NewCategoryMatcher for how
+// colour and whether its files count as progress without being viewed.
+// Categories are set app-wide, per dashboard and per repo; see core.NewCategoryMatcher for how
 // the levels add up.
 type Category struct {
 	Name string `json:"name" yaml:"name"`
@@ -31,16 +31,36 @@ type Category struct {
 	Color string `json:"color" yaml:"color"`
 	// Globs follow the ignore globs' .gitignore rules.
 	Globs []string `json:"globs" yaml:"globs"`
-	// CountInEstimate decides whether the category's lines count towards the
-	// time estimate and the "lines left" headline.
-	CountInEstimate bool `json:"countInEstimate" yaml:"countInEstimate"`
+	// CountsAsProgress makes the category's unviewed files count as progress
+	// straight away and keeps them out of the lines left and the time
+	// estimate; see core.FileRules.ConsideredViewed.
+	CountsAsProgress bool `json:"countsAsProgress" yaml:"countsAsProgress"`
+}
+
+// UnmarshalYAML reads a category from an export file. Files from before the
+// switch became "Counts as progress" carry countInEstimate instead; such a
+// category gets the new switch on, as the database migration does.
+func (c *Category) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain Category
+	var file struct {
+		plain           `yaml:",inline"`
+		CountInEstimate *bool `yaml:"countInEstimate"`
+	}
+	if err := unmarshal(&file); err != nil {
+		return err
+	}
+	*c = Category(file.plain)
+	if file.CountInEstimate != nil {
+		c.CountsAsProgress = true
+	}
+	return nil
 }
 
 // CoreCategories turns stored categories into the core service's.
 func CoreCategories(in []Category) []core.Category {
 	out := make([]core.Category, len(in))
 	for i, c := range in {
-		out[i] = core.Category{Name: c.Name, Color: c.Color, Globs: c.Globs, CountInEstimate: c.CountInEstimate}
+		out[i] = core.Category{Name: c.Name, Color: c.Color, Globs: c.Globs, CountsAsProgress: c.CountsAsProgress}
 	}
 	return out
 }
@@ -49,7 +69,7 @@ func CoreCategories(in []Category) []core.Category {
 func shippedCategories() []Category {
 	out := make([]Category, len(defaults.Categories))
 	for i, c := range defaults.Categories {
-		out[i] = Category{Name: c.Name, Color: c.Color, Globs: slices.Clone(c.Globs), CountInEstimate: c.CountInEstimate}
+		out[i] = Category{Name: c.Name, Color: c.Color, Globs: slices.Clone(c.Globs), CountsAsProgress: c.CountsAsProgress}
 	}
 	return out
 }
@@ -92,10 +112,10 @@ func normalizeCategories(p *problems, in []Category, label string) []Category {
 
 // categoryRow is the part shared by the three category tables.
 type categoryRow struct {
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 func categoryFromRow(r categoryRow) (Category, error) {
@@ -106,7 +126,7 @@ func categoryFromRow(r categoryRow) (Category, error) {
 	if globs == nil {
 		globs = []string{}
 	}
-	return Category{Name: r.Name, Color: r.Color, Globs: globs, CountInEstimate: r.CountInEstimate != 0}, nil
+	return Category{Name: r.Name, Color: r.Color, Globs: globs, CountsAsProgress: r.CountsAsProgress != 0}, nil
 }
 
 // globsJSON encodes a category's globs for its row.
@@ -125,7 +145,7 @@ func readAppCategories(ctx context.Context, q *db.Queries) ([]Category, error) {
 	}
 	out := make([]Category, 0, len(rows))
 	for _, r := range rows {
-		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountInEstimate: r.CountInEstimate, Globs: r.Globs})
+		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountsAsProgress: r.CountsAsProgress, Globs: r.Globs})
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +160,7 @@ func writeAppCategories(ctx context.Context, q *db.Queries, cats []Category) err
 	}
 	for i, c := range cats {
 		if err := q.InsertAppCategory(ctx, db.InsertAppCategoryParams{
-			Position: int64(i), Name: c.Name, Color: c.Color, CountInEstimate: boolInt(c.CountInEstimate), Globs: globsJSON(c.Globs),
+			Position: int64(i), Name: c.Name, Color: c.Color, CountsAsProgress: boolInt(c.CountsAsProgress), Globs: globsJSON(c.Globs),
 		}); err != nil {
 			return fmt.Errorf("saving the app-wide file category %q: %w", c.Name, err)
 		}
@@ -152,7 +172,7 @@ func writeAppCategories(ctx context.Context, q *db.Queries, cats []Category) err
 func dashboardCategories(rows []db.DashboardCategory) (map[int64][]Category, error) {
 	out := map[int64][]Category{}
 	for _, r := range rows {
-		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountInEstimate: r.CountInEstimate, Globs: r.Globs})
+		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountsAsProgress: r.CountsAsProgress, Globs: r.Globs})
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +188,7 @@ func writeDashboardCategories(ctx context.Context, q *db.Queries, id int64, cats
 	for i, c := range cats {
 		if err := q.InsertDashboardCategory(ctx, db.InsertDashboardCategoryParams{
 			DashboardID: id, Position: int64(i), Name: c.Name, Color: c.Color,
-			CountInEstimate: boolInt(c.CountInEstimate), Globs: globsJSON(c.Globs),
+			CountsAsProgress: boolInt(c.CountsAsProgress), Globs: globsJSON(c.Globs),
 		}); err != nil {
 			return fmt.Errorf("saving the file category %q of dashboard %d: %w", c.Name, id, err)
 		}
@@ -180,7 +200,7 @@ func writeDashboardCategories(ctx context.Context, q *db.Queries, id int64, cats
 func repoCategories(rows []db.RepoCategory) (map[int64][]Category, error) {
 	out := map[int64][]Category{}
 	for _, r := range rows {
-		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountInEstimate: r.CountInEstimate, Globs: r.Globs})
+		c, err := categoryFromRow(categoryRow{Name: r.Name, Color: r.Color, CountsAsProgress: r.CountsAsProgress, Globs: r.Globs})
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +216,7 @@ func writeRepoCategories(ctx context.Context, q *db.Queries, id int64, cats []Ca
 	for i, c := range cats {
 		if err := q.InsertRepoCategory(ctx, db.InsertRepoCategoryParams{
 			RepoSettingsID: id, Position: int64(i), Name: c.Name, Color: c.Color,
-			CountInEstimate: boolInt(c.CountInEstimate), Globs: globsJSON(c.Globs),
+			CountsAsProgress: boolInt(c.CountsAsProgress), Globs: globsJSON(c.Globs),
 		}); err != nil {
 			return fmt.Errorf("saving the file category %q of a repo: %w", c.Name, err)
 		}

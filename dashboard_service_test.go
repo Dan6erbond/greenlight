@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -57,6 +58,15 @@ func (p forgeProvider) Client(_ domain.Server, acc domain.Account, _ provider.To
 	return c, nil
 }
 
+// markingProvider is a forge that lets files be marked as viewed.
+type markingProvider struct{ forgeProvider }
+
+func (p markingProvider) Capabilities() domain.Capabilities {
+	c := p.forgeProvider.Capabilities()
+	c.MarkViewed = true
+	return c
+}
+
 // Links makes the fake providers link their pages as <root>/<path>, so the
 // tests see that the service fills in the links of cached pull requests.
 func (forgeProvider) Links(server domain.Server) provider.Links {
@@ -93,6 +103,42 @@ type fakeClient struct {
 	manual                bool
 	viewedCalls           int
 	searched              string
+	// refuse are paths MarkViewed fails on; marked are the others it got.
+	refuse []string
+	marked []string
+}
+
+// MarkViewed implements provider.ViewedMarker: a marked file is viewed in
+// the next ViewedStates call.
+func (c *fakeClient) MarkViewed(ctx context.Context, files []provider.PRFile, progress func(int)) []provider.MarkFailure {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.viewed == nil {
+		c.viewed = map[string][]domain.ChangedFile{}
+	}
+	var failed []provider.MarkFailure
+	for _, f := range files {
+		if slices.Contains(c.refuse, f.Path) {
+			failed = append(failed, provider.MarkFailure{PRFile: f, Err: errors.New("no such file")})
+			continue
+		}
+		c.marked = append(c.marked, fmt.Sprintf("#%d %s", f.PR.Number, f.Path))
+		if c.viewed[f.PR.ID] == nil {
+			cached, _ := c.cache.CachedPullRequests(ctx, f.PR.Repo)
+			for _, cp := range cached {
+				if cp.PullRequest.ID == f.PR.ID {
+					c.viewed[f.PR.ID] = cp.PullRequest.Files
+				}
+			}
+		}
+		for i := range c.viewed[f.PR.ID] {
+			if c.viewed[f.PR.ID][i].Path == f.Path {
+				c.viewed[f.PR.ID][i].Viewed = true
+			}
+		}
+	}
+	progress(len(files))
+	return failed
 }
 
 func (c *fakeClient) SearchRepos(_ context.Context, query string) ([]domain.Repo, error) {
@@ -191,8 +237,10 @@ type dashboardFixture struct {
 	ctx    context.Context
 	clock  *clockwork.FakeClock
 	events []SyncStatusEvent
-	gh     map[string]*fakeClient
-	gl     map[string]*fakeClient
+	// marking is the progress of marking files as viewed.
+	marking []MarkViewedProgress
+	gh      map[string]*fakeClient
+	gl      map[string]*fakeClient
 }
 
 // newDashboardFixture starts a backend whose GitHub knows the logins "me"
@@ -204,7 +252,7 @@ func newDashboardFixture(t *testing.T) *dashboardFixture {
 	f := &dashboardFixture{ctx: context.Background(), clock: clockwork.NewFakeClockAt(dashT0),
 		gh: map[string]*fakeClient{}, gl: map[string]*fakeClient{}}
 	reg, err := provider.NewRegistry(
-		forgeProvider{kind: domain.ProviderGitHub, source: forgeSource{host: "github.com", logins: []string{"me", "work"}}, clients: f.gh},
+		markingProvider{forgeProvider{kind: domain.ProviderGitHub, source: forgeSource{host: "github.com", logins: []string{"me", "work"}}, clients: f.gh}},
 		forgeProvider{kind: domain.ProviderGitLab, source: forgeSource{host: "gitlab.example.com", logins: []string{"me"}}, clients: f.gl},
 	)
 	if err != nil {
@@ -219,7 +267,12 @@ func newDashboardFixture(t *testing.T) *dashboardFixture {
 	var mu sync.Mutex
 	f.b.dashboards.events = &SyncEvents{now: f.clock.Now, send: func(_ string, data any) {
 		mu.Lock()
-		f.events = append(f.events, data.(SyncStatusEvent))
+		switch d := data.(type) {
+		case SyncStatusEvent:
+			f.events = append(f.events, d)
+		case MarkViewedProgress:
+			f.marking = append(f.marking, d)
+		}
 		mu.Unlock()
 	}}
 	return f

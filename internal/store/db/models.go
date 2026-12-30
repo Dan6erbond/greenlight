@@ -9,11 +9,11 @@ import (
 )
 
 type AppCategory struct {
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 type AppIgnoreGlob struct {
@@ -41,12 +41,12 @@ type Dashboard struct {
 }
 
 type DashboardCategory struct {
-	DashboardID     int64
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	DashboardID      int64
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 type DashboardExcludedAuthor struct {
@@ -91,12 +91,12 @@ type PullRequestSnapshot struct {
 }
 
 type RepoCategory struct {
-	RepoSettingsID  int64
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	RepoSettingsID   int64
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 type RepoGitattribute struct {

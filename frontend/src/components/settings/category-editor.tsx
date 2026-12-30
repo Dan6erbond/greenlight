@@ -19,18 +19,18 @@ import { asCategoryColor, categoryBg, categoryColorLabels, categoryColors } from
 export interface CategoryDraft {
   name: string;
   color: string;
-  countInEstimate: boolean;
+  countsAsProgress: boolean;
   globs: string;
 }
 
 /** Stored categories as editor drafts. */
 export function categoryDrafts(categories: Category[]): CategoryDraft[] {
-  return categories.map((c) => ({ name: c.name, color: c.color, countInEstimate: c.countInEstimate, globs: c.globs.join("\n") }));
+  return categories.map((c) => ({ name: c.name, color: c.color, countsAsProgress: c.countsAsProgress, globs: c.globs.join("\n") }));
 }
 
 /** Editor drafts as the categories to save. */
 export function categoriesFromDrafts(drafts: CategoryDraft[]): Category[] {
-  return drafts.map((d) => ({ name: d.name.trim(), color: d.color, countInEstimate: d.countInEstimate, globs: globsFromText(d.globs) }));
+  return drafts.map((d) => ({ name: d.name.trim(), color: d.color, countsAsProgress: d.countsAsProgress, globs: globsFromText(d.globs) }));
 }
 
 /**
@@ -51,7 +51,7 @@ export function categoryProblem(drafts: CategoryDraft[]): string | undefined {
 
 /** The drafts as a form field's schema, reporting categoryProblem. */
 export const categoryDraftsSchema = z
-  .array(z.object({ name: z.string(), color: z.string(), countInEstimate: z.boolean(), globs: z.string() }))
+  .array(z.object({ name: z.string(), color: z.string(), countsAsProgress: z.boolean(), globs: z.string() }))
   .superRefine((drafts, ctx) => {
     const problem = categoryProblem(drafts);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
@@ -59,7 +59,7 @@ export const categoryDraftsSchema = z
 
 /**
  * The editor for one level's file categories (app-wide, a dashboard's or a
- * repo's): each category's name, colour, "Count in the estimate" switch and
+ * repo's): each category's name, colour, "Counts as progress" switch and
  * globs, plus adding and removing categories. `description` says how this
  * level adds to the others. Laid out with container queries, so it fits the
  * settings card, the dashboard sheet and the repo settings page alike.
@@ -84,7 +84,7 @@ export function CategoryEditor({
   const add = () => {
     const used = new Set(value.map((d) => d.color));
     const color = categoryColors.find((c) => !used.has(c)) ?? categoryColors[0];
-    onChange([...value, { name: "", color, countInEstimate: true, globs: "" }]);
+    onChange([...value, { name: "", color, countsAsProgress: false, globs: "" }]);
   };
 
   return (
@@ -131,11 +131,11 @@ export function CategoryEditor({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Switch
-                    id={`${id}-${i}-estimate`}
-                    checked={d.countInEstimate}
-                    onCheckedChange={(on) => update(i, { countInEstimate: on })}
+                    id={`${id}-${i}-progress`}
+                    checked={d.countsAsProgress}
+                    onCheckedChange={(on) => update(i, { countsAsProgress: on })}
                   />
-                  <Label htmlFor={`${id}-${i}-estimate`}>Count in the estimate</Label>
+                  <Label htmlFor={`${id}-${i}-progress`}>Counts as progress</Label>
                 </div>
                 <Button
                   type="button"
@@ -153,9 +153,9 @@ export function CategoryEditor({
         </ul>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        Globs follow the same .gitignore rules as the ignore globs, one per line. Files in a category stay counted and
-        show in its colour; with "Count in the estimate" off, their lines are left out of the time estimate and the
-        lines left.
+        Globs follow the same .gitignore rules as the ignore globs, one per line. With "Counts as progress" on, a
+        category's unviewed files fill the progress in its colour right away and stay out of the lines left and the
+        time estimate. With it off, they count like any other file you still have to view.
       </p>
       {error ? (
         <p id={`${id}-error`} className="text-sm text-danger">

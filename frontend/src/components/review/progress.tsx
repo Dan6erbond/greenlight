@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { Progress as ProgressPrimitive } from "radix-ui";
+import type { ReactNode } from "react";
 import {
   CircularProgress,
   CircularProgressIndicator,
@@ -7,24 +8,26 @@ import {
   CircularProgressTrack,
   CircularProgressValueText,
 } from "@/components/ui/circular-progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type CategoryColor, categoryBg, categoryText } from "@/lib/category-colors";
 import { percent } from "./format";
 
 /**
  * The colour of a progress segment, from the theme's tokens: a status
- * colour, a file category's palette tone, or "track", which leaves the
+ * colour, a file category's palette tone, the neutral one of deleted files,
+ * or "track", which leaves the
  * unfilled track showing (for a part that only needs its tooltip).
  */
-export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info" | "track" | `category-${CategoryColor}`;
+export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info" | "deleted" | "track" | `category-${CategoryColor}`;
 
 /**
  * One part of a progress display. `value` is its share of the whole, from 0
  * to 1; `label` names it for screen readers and `tooltip` (default: the label
  * with its share) is shown on hover. A display is a list of segments so that
- * parts can have their own colours, for example the lines left per file
- * category; each segment is drawn after the ones before it. A `pending`
- * segment shows what is still left: it is drawn but does not count towards
- * the share done in the centre of a ring.
+ * parts can have their own colours, for example the lines that count as
+ * viewed per file category; each segment is drawn after the ones before it.
+ * A `pending` segment is what is still left: it has a tooltip but does not
+ * count towards the share done, so it takes the "track" tone.
  */
 export interface ProgressSegment {
   value: number;
@@ -45,6 +48,7 @@ const ringTones: Record<string, string> = {
   warning: "text-warning",
   danger: "text-danger",
   info: "text-info",
+  deleted: "text-progress-deleted",
   track: "text-transparent",
   ...Object.fromEntries(Object.entries(categoryText).map(([c, cls]) => [`category-${c}`, cls])),
 };
@@ -55,17 +59,31 @@ const barTones: Record<string, string> = {
   warning: "bg-warning",
   danger: "bg-danger",
   info: "bg-info",
+  deleted: "bg-progress-deleted",
   track: "bg-transparent",
   ...Object.fromEntries(Object.entries(categoryBg).map(([c, cls]) => [`category-${c}`, cls])),
 };
 
-/** The share done: the segments that are not pending. */
+/**
+ * The share done: the segments that are not pending. Rounded, so that shares
+ * that add up to the whole make exactly 1.
+ */
 function total(segments: ProgressSegment[]): number {
-  return Math.min(1, segments.reduce((sum, s) => sum + (s.pending ? 0 : s.value), 0));
+  const sum = segments.reduce((sum, s) => sum + (s.pending ? 0 : s.value), 0);
+  return Math.min(1, Math.round(sum * 1e9) / 1e9);
 }
 
-function tooltipOf(s: ProgressSegment): string {
-  return s.tooltip ?? `${s.label}: ${percent(s.value)}%`;
+/**
+ * A segment's shape with its tooltip, which closes as soon as the pointer
+ * leaves, so that moving on to the next segment shows that one's.
+ */
+function WithTooltip({ segment, children }: { segment: ProgressSegment; children: ReactNode }) {
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{segment.tooltip ?? `${segment.label}: ${percent(segment.value)}%`}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /**
@@ -110,6 +128,7 @@ export function ProgressRing({
 }) {
   const value = percent(total(segments));
   const parts = placed(segments);
+  const drawn = parts.filter((s) => s.tone !== "track").length;
   const circumference = 2 * Math.PI * Math.max(0, (size - thickness) / 2);
   return (
     <CircularProgress
@@ -125,22 +144,21 @@ export function ProgressRing({
       <CircularProgressIndicator>
         <CircularProgressTrack className="text-progress-track" />
         {parts.map((s) => (
-          <CircularProgressRange
-            key={`${s.label}-${s.start}`}
-            className={ringTones[s.tone]}
-            // One arc per segment: as long as its share, turned to where the
-            // previous segments end. Round caps only for a single arc, where
-            // they cannot overlap a neighbour.
-            strokeDasharray={`${s.value * circumference} ${circumference}`}
-            strokeDashoffset={0}
-            strokeLinecap={parts.length > 1 ? "butt" : "round"}
-            style={{ transform: `rotate(${s.start * 360}deg)` }}
-          >
-            <title>{tooltipOf(s)}</title>
-          </CircularProgressRange>
+          <WithTooltip key={s.label} segment={s}>
+            <CircularProgressRange
+              className={ringTones[s.tone]}
+              // One arc per segment: as long as its share, turned to where the
+              // previous segments end. Round caps only for a single arc, where
+              // they cannot overlap a neighbour.
+              strokeDasharray={`${s.value * circumference} ${circumference}`}
+              strokeDashoffset={0}
+              strokeLinecap={drawn > 1 ? "butt" : "round"}
+              style={{ transform: `rotate(${s.start * 360}deg)` }}
+            />
+          </WithTooltip>
         ))}
       </CircularProgressIndicator>
-      <CircularProgressValueText className={cn("tabular-nums", size >= 64 ? "text-base" : "text-[0.65rem]")}>
+      <CircularProgressValueText className={cn("pointer-events-none tabular-nums", size >= 64 ? "text-base" : "text-[0.65rem]")}>
         {value}%
       </CircularProgressValueText>
     </CircularProgress>
@@ -170,13 +188,13 @@ export function ProgressBar({
       className={cn("relative h-1.5 w-full overflow-hidden rounded-full bg-progress-track", className)}
     >
       {placed(segments).map((s) => (
-        <ProgressPrimitive.Indicator
-          key={`${s.label}-${s.start}`}
-          data-slot="progress-indicator"
-          title={tooltipOf(s)}
-          className={cn("absolute inset-y-0 transition-all", barTones[s.tone])}
-          style={{ left: `${s.start * 100}%`, width: `${s.value * 100}%` }}
-        />
+        <WithTooltip key={s.label} segment={s}>
+          <ProgressPrimitive.Indicator
+            data-slot="progress-indicator"
+            className={cn("absolute inset-y-0 transition-all", barTones[s.tone])}
+            style={{ left: `${s.start * 100}%`, width: `${s.value * 100}%` }}
+          />
+        </WithTooltip>
       ))}
     </ProgressPrimitive.Root>
   );

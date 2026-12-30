@@ -58,7 +58,12 @@ export interface ApprovalStatus {
 
 /**
  * CategoryTotals are the line and file counts of one category within a pull
- * request, a stack or a dashboard.
+ * request, a stack or a dashboard. Repos that give a category of the same
+ * name another colour or switch keep an entry of their own.
+ * 
+ * Files is ViewedFiles, CountedFiles and RemainingFiles together, and the
+ * same goes for the lines. A file that counts as viewed because it is
+ * deleted is not in any category; ReviewTotals counts it separately.
  */
 export interface CategoryTotals {
     /**
@@ -68,12 +73,19 @@ export interface CategoryTotals {
     "key": string;
     "name": string;
     "color": string;
-    "countInEstimate": boolean;
+    "countsAsProgress": boolean;
     "files": number;
     "viewedFiles": number;
-    "remainingFiles": number;
     "lines": number;
     "viewedLines": number;
+
+    /**
+     * CountedFiles and CountedLines are not viewed yet but count as viewed,
+     * because the switch is on.
+     */
+    "countedFiles": number;
+    "countedLines": number;
+    "remainingFiles": number;
     "remainingLines": number;
 }
 
@@ -430,10 +442,30 @@ export interface RepoView {
 /**
  * ReviewTotals are the line and file counts of a pull request, a stack or a
  * dashboard, after ignored files are left out.
+ * 
+ * Every counted file is either viewed, counted as viewed without being so
+ * (see FileRules.ConsideredViewed), or remaining, so Files is ViewedFiles,
+ * CountedFiles and RemainingFiles together, and the same goes for the lines.
  */
 export interface ReviewTotals {
     "files": number;
+
+    /**
+     * ViewedFiles are the files really viewed.
+     */
     "viewedFiles": number;
+
+    /**
+     * CountedFiles are not viewed yet but count as viewed: deleted files and
+     * files of categories with "Counts as progress" on.
+     */
+    "countedFiles": number;
+
+    /**
+     * DeletedFiles is the part of CountedFiles that is deleted; the rest is
+     * split over Categories.
+     */
+    "deletedFiles": number;
     "remainingFiles": number;
     "additions": number;
     "deletions": number;
@@ -443,10 +475,18 @@ export interface ReviewTotals {
      */
     "lines": number;
     "viewedLines": number;
+    "countedLines": number;
+    "deletedLines": number;
+
+    /**
+     * RemainingLines are left to read. They feed the time estimate and the
+     * "Quick wins" sort.
+     */
     "remainingLines": number;
 
     /**
-     * LinesProgress and FilesProgress run from 0 to 1. They are 1 when there
+     * LinesProgress and FilesProgress are the share viewed or counted as
+     * viewed. They run from 0 to 1. They are 1 when there
      * is nothing to review (no lines or no files left after exclusion).
      */
     "linesProgress": number;
@@ -460,18 +500,17 @@ export interface ReviewTotals {
     "excludedLines": number;
 
     /**
+     * MarkableFiles are all the files FileRules.ConsideredViewed returns,
+     * ignored ones included: those that marking as viewed on the forge covers.
+     */
+    "markableFiles": number;
+
+    /**
      * Categories are the counts per file category, for the categories that
      * have files here, in display order. Their files and lines are part of
      * the totals above; the uncategorized rest is the difference.
      */
     "categories": CategoryTotals[] | null;
-
-    /**
-     * CountedRemainingLines is RemainingLines without the remaining lines of
-     * categories whose "Count in the estimate" is off. It feeds the time
-     * estimate, the "lines left" headline and the "Quick wins" sort.
-     */
-    "countedRemainingLines": number;
 
     /**
      * AuthorReplied is true when at least one counted pull request has a
@@ -488,9 +527,8 @@ export interface ReviewTotals {
  */
 export interface ReviewingHeader {
     /**
-     * RemainingLines are the lines left that count in the estimate: the
-     * remaining lines of categories with "Count in the estimate" off are
-     * left out. Totals.RemainingLines has every remaining line.
+     * RemainingLines and RemainingFiles are Totals' remaining counts: what is
+     * left to read.
      */
     "remainingLines": number;
     "remainingFiles": number;

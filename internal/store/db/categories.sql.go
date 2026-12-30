@@ -50,15 +50,15 @@ func (q *Queries) DeleteRepoCategories(ctx context.Context, repoSettingsID int64
 }
 
 const insertAppCategory = `-- name: InsertAppCategory :exec
-INSERT INTO app_categories (position, name, color, count_in_estimate, globs) VALUES (?, ?, ?, ?, ?)
+INSERT INTO app_categories (position, name, color, counts_as_progress, globs) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertAppCategoryParams struct {
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 func (q *Queries) InsertAppCategory(ctx context.Context, arg InsertAppCategoryParams) error {
@@ -66,24 +66,24 @@ func (q *Queries) InsertAppCategory(ctx context.Context, arg InsertAppCategoryPa
 		arg.Position,
 		arg.Name,
 		arg.Color,
-		arg.CountInEstimate,
+		arg.CountsAsProgress,
 		arg.Globs,
 	)
 	return err
 }
 
 const insertDashboardCategory = `-- name: InsertDashboardCategory :exec
-INSERT INTO dashboard_categories (dashboard_id, position, name, color, count_in_estimate, globs)
+INSERT INTO dashboard_categories (dashboard_id, position, name, color, counts_as_progress, globs)
 VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertDashboardCategoryParams struct {
-	DashboardID     int64
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	DashboardID      int64
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 func (q *Queries) InsertDashboardCategory(ctx context.Context, arg InsertDashboardCategoryParams) error {
@@ -92,24 +92,24 @@ func (q *Queries) InsertDashboardCategory(ctx context.Context, arg InsertDashboa
 		arg.Position,
 		arg.Name,
 		arg.Color,
-		arg.CountInEstimate,
+		arg.CountsAsProgress,
 		arg.Globs,
 	)
 	return err
 }
 
 const insertRepoCategory = `-- name: InsertRepoCategory :exec
-INSERT INTO repo_categories (repo_settings_id, position, name, color, count_in_estimate, globs)
+INSERT INTO repo_categories (repo_settings_id, position, name, color, counts_as_progress, globs)
 VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertRepoCategoryParams struct {
-	RepoSettingsID  int64
-	Position        int64
-	Name            string
-	Color           string
-	CountInEstimate int64
-	Globs           string
+	RepoSettingsID   int64
+	Position         int64
+	Name             string
+	Color            string
+	CountsAsProgress int64
+	Globs            string
 }
 
 func (q *Queries) InsertRepoCategory(ctx context.Context, arg InsertRepoCategoryParams) error {
@@ -118,14 +118,14 @@ func (q *Queries) InsertRepoCategory(ctx context.Context, arg InsertRepoCategory
 		arg.Position,
 		arg.Name,
 		arg.Color,
-		arg.CountInEstimate,
+		arg.CountsAsProgress,
 		arg.Globs,
 	)
 	return err
 }
 
 const listAllDashboardCategories = `-- name: ListAllDashboardCategories :many
-SELECT dashboard_id, position, name, color, count_in_estimate, globs
+SELECT dashboard_id, position, name, color, counts_as_progress, globs
 FROM dashboard_categories ORDER BY dashboard_id, position
 `
 
@@ -143,7 +143,7 @@ func (q *Queries) ListAllDashboardCategories(ctx context.Context) ([]DashboardCa
 			&i.Position,
 			&i.Name,
 			&i.Color,
-			&i.CountInEstimate,
+			&i.CountsAsProgress,
 			&i.Globs,
 		); err != nil {
 			return nil, err
@@ -160,7 +160,7 @@ func (q *Queries) ListAllDashboardCategories(ctx context.Context) ([]DashboardCa
 }
 
 const listAllRepoCategories = `-- name: ListAllRepoCategories :many
-SELECT repo_settings_id, position, name, color, count_in_estimate, globs
+SELECT repo_settings_id, position, name, color, counts_as_progress, globs
 FROM repo_categories ORDER BY repo_settings_id, position
 `
 
@@ -178,7 +178,7 @@ func (q *Queries) ListAllRepoCategories(ctx context.Context) ([]RepoCategory, er
 			&i.Position,
 			&i.Name,
 			&i.Color,
-			&i.CountInEstimate,
+			&i.CountsAsProgress,
 			&i.Globs,
 		); err != nil {
 			return nil, err
@@ -195,7 +195,7 @@ func (q *Queries) ListAllRepoCategories(ctx context.Context) ([]RepoCategory, er
 }
 
 const listAppCategories = `-- name: ListAppCategories :many
-SELECT position, name, color, count_in_estimate, globs FROM app_categories ORDER BY position
+SELECT position, name, color, counts_as_progress, globs FROM app_categories ORDER BY position
 `
 
 func (q *Queries) ListAppCategories(ctx context.Context) ([]AppCategory, error) {
@@ -211,7 +211,7 @@ func (q *Queries) ListAppCategories(ctx context.Context) ([]AppCategory, error) 
 			&i.Position,
 			&i.Name,
 			&i.Color,
-			&i.CountInEstimate,
+			&i.CountsAsProgress,
 			&i.Globs,
 		); err != nil {
 			return nil, err
@@ -228,7 +228,7 @@ func (q *Queries) ListAppCategories(ctx context.Context) ([]AppCategory, error) 
 }
 
 const listDashboardCategories = `-- name: ListDashboardCategories :many
-SELECT dashboard_id, position, name, color, count_in_estimate, globs
+SELECT dashboard_id, position, name, color, counts_as_progress, globs
 FROM dashboard_categories WHERE dashboard_id = ? ORDER BY position
 `
 
@@ -246,7 +246,7 @@ func (q *Queries) ListDashboardCategories(ctx context.Context, dashboardID int64
 			&i.Position,
 			&i.Name,
 			&i.Color,
-			&i.CountInEstimate,
+			&i.CountsAsProgress,
 			&i.Globs,
 		); err != nil {
 			return nil, err
@@ -263,7 +263,7 @@ func (q *Queries) ListDashboardCategories(ctx context.Context, dashboardID int64
 }
 
 const listRepoCategories = `-- name: ListRepoCategories :many
-SELECT repo_settings_id, position, name, color, count_in_estimate, globs
+SELECT repo_settings_id, position, name, color, counts_as_progress, globs
 FROM repo_categories WHERE repo_settings_id = ? ORDER BY position
 `
 
@@ -281,7 +281,7 @@ func (q *Queries) ListRepoCategories(ctx context.Context, repoSettingsID int64) 
 			&i.Position,
 			&i.Name,
 			&i.Color,
-			&i.CountInEstimate,
+			&i.CountsAsProgress,
 			&i.Globs,
 		); err != nil {
 			return nil, err

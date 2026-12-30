@@ -19,47 +19,45 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 		MyOpenThreads:   []ThreadView{},
 	}
 	t := &r.Totals
-	var cats map[string]*CategoryTotals
+	considered := map[string]ConsideredReason{}
+	for _, c := range b.rules.ConsideredViewed(pr.Files) {
+		considered[c.File.Path] = c.Reason
+		t.MarkableFiles++
+	}
 	for _, f := range pr.Files {
 		lines := f.Additions + f.Deletions
-		if b.leftOut(f.Path) {
+		if b.rules.leftOut(f.Path) {
 			t.ExcludedFiles++
 			t.ExcludedLines += lines
 			continue
 		}
-		t.Files++
-		t.Additions += f.Additions
-		t.Deletions += f.Deletions
-		if f.Viewed {
-			t.ViewedFiles++
-			t.ViewedLines += lines
+		one := ReviewTotals{Files: 1, Additions: f.Additions, Deletions: f.Deletions, Lines: lines}
+		var cat CategoryTotals
+		key := b.rules.categories.Match(f.Path)
+		if key != "" {
+			cat = b.rules.categories.newTotals(key)
+			cat.Files, cat.Lines = 1, lines
 		}
-		if key := b.categories.Match(f.Path); key != "" {
-			if cats == nil {
-				cats = map[string]*CategoryTotals{}
-			}
-			c := cats[key]
-			if c == nil {
-				ct := b.categories.newTotals(key)
-				c = &ct
-				cats[key] = c
-			}
-			c.Files++
-			c.Lines += lines
-			if f.Viewed {
-				c.ViewedFiles++
-				c.ViewedLines += lines
-			}
+		switch reason := considered[f.Path]; {
+		case f.Viewed:
+			one.ViewedFiles, one.ViewedLines = 1, lines
+			cat.ViewedFiles, cat.ViewedLines = 1, lines
+		case reason == ConsideredDeleted:
+			one.CountedFiles, one.CountedLines = 1, lines
+			one.DeletedFiles, one.DeletedLines = 1, lines
+			key = ""
+		case reason == ConsideredCategory:
+			one.CountedFiles, one.CountedLines = 1, lines
+			cat.CountedFiles, cat.CountedLines = 1, lines
+		default:
+			one.RemainingFiles, one.RemainingLines = 1, lines
+			cat.RemainingFiles, cat.RemainingLines = 1, lines
 		}
+		if key != "" {
+			one.Categories = []CategoryTotals{cat}
+		}
+		addTotals(t, one)
 	}
-	if cats != nil {
-		for _, key := range b.categories.order {
-			if c := cats[key]; c != nil {
-				t.Categories = append(t.Categories, *c)
-			}
-		}
-	}
-	t.Lines = t.Additions + t.Deletions
 	finishTotals(t)
 
 	if lr := pr.LastReview; lr != nil {
@@ -101,37 +99,34 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 	return r, waiting
 }
 
-// finishTotals derives the remaining counts, per category too, and the
-// progress ratios.
+// finishTotals derives the progress ratios and puts the categories in
+// display order.
 func finishTotals(t *ReviewTotals) {
-	t.RemainingFiles = t.Files - t.ViewedFiles
-	t.RemainingLines = t.Lines - t.ViewedLines
-	t.CountedRemainingLines = t.RemainingLines
 	if t.Categories == nil {
 		t.Categories = []CategoryTotals{}
 	}
-	for i := range t.Categories {
-		c := &t.Categories[i]
-		c.RemainingFiles = c.Files - c.ViewedFiles
-		c.RemainingLines = c.Lines - c.ViewedLines
-		if !c.CountInEstimate {
-			t.CountedRemainingLines -= c.RemainingLines
-		}
-	}
-	t.LinesProgress = ratio(t.ViewedLines, t.Lines)
-	t.FilesProgress = ratio(t.ViewedFiles, t.Files)
+	slices.SortFunc(t.Categories, compareCategories)
+	t.LinesProgress = ratio(t.ViewedLines+t.CountedLines, t.Lines)
+	t.FilesProgress = ratio(t.ViewedFiles+t.CountedFiles, t.Files)
 }
 
 // addTotals adds src's counts and flags to dst; the caller finishes dst.
 func addTotals(dst *ReviewTotals, src ReviewTotals) {
 	dst.Files += src.Files
 	dst.ViewedFiles += src.ViewedFiles
+	dst.CountedFiles += src.CountedFiles
+	dst.DeletedFiles += src.DeletedFiles
+	dst.RemainingFiles += src.RemainingFiles
 	dst.Additions += src.Additions
 	dst.Deletions += src.Deletions
 	dst.Lines += src.Lines
 	dst.ViewedLines += src.ViewedLines
+	dst.CountedLines += src.CountedLines
+	dst.DeletedLines += src.DeletedLines
+	dst.RemainingLines += src.RemainingLines
 	dst.ExcludedFiles += src.ExcludedFiles
 	dst.ExcludedLines += src.ExcludedLines
+	dst.MarkableFiles += src.MarkableFiles
 	for _, c := range src.Categories {
 		dst.Categories = addCategory(dst.Categories, c)
 	}
@@ -158,8 +153,6 @@ func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
 	}
 	h := &ReviewingHeader{ReadingPace: pace}
 	for _, iv := range items {
-		h.RemainingLines += iv.Review.CountedRemainingLines
-		h.RemainingFiles += iv.Review.RemainingFiles
 		addTotals(&h.Totals, *iv.Review)
 		for _, pv := range iv.PRs {
 			if pv.Dimmed {
@@ -175,6 +168,7 @@ func reviewingHeader(items []ItemView, pace int) *ReviewingHeader {
 		}
 	}
 	finishTotals(&h.Totals)
+	h.RemainingLines, h.RemainingFiles = h.Totals.RemainingLines, h.Totals.RemainingFiles
 	h.EstimateMinutes = EstimateMinutes(h.RemainingLines, pace)
 	return h
 }

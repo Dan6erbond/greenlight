@@ -21,11 +21,15 @@ const (
 	// after the hold has ended. It is not sent for every response: the
 	// latest budgets in between come from SyncService.RateLimits.
 	EventRateLimit = "greenlight:rate-limit"
+	// EventMarkViewed carries a MarkViewedProgress after each request that
+	// marks files as viewed on a forge.
+	EventMarkViewed = "greenlight:mark-viewed"
 )
 
 func init() {
 	application.RegisterEvent[SyncStatusEvent]("greenlight:sync-status")
 	application.RegisterEvent[fetch.RateLimitStatus]("greenlight:rate-limit")
+	application.RegisterEvent[MarkViewedProgress]("greenlight:mark-viewed")
 }
 
 // SyncState is where the sync of a dashboard or a repo page stands.
@@ -90,6 +94,9 @@ func (e *SyncEvents) Succeeded(t syncTarget) {
 func (e *SyncEvents) Failed(t syncTarget, message string) {
 	e.send(EventSyncStatus, SyncStatusEvent{DashboardID: t.dashboardID, RepoKey: t.repoKey(), State: SyncFailed, At: e.now(), Message: message})
 }
+
+// Marking reports how far marking files as viewed has come.
+func (e *SyncEvents) Marking(p MarkViewedProgress) { e.send(EventMarkViewed, p) }
 
 // emitRateLimit forwards the tracker's changes to the frontend.
 func emitRateLimit(st fetch.RateLimitStatus) { emit(EventRateLimit, st) }

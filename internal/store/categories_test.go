@@ -1,9 +1,17 @@
 package store
 
 import (
+	"database/sql"
+	"io/fs"
+	"path/filepath"
+	"testing/fstest"
+
+	"github.com/pressly/goose/v3"
+
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,7 +27,7 @@ func TestFirstRunSeedsTestsCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Category{{Name: "Tests", Color: "yellow", Globs: defaults.Categories[0].Globs}}
+	want := []Category{{Name: "Tests", Color: "yellow", Globs: defaults.Categories[0].Globs, CountsAsProgress: true}}
 	if !reflect.DeepEqual(got.Categories, want) {
 		t.Fatalf("categories = %+v", got.Categories)
 	}
@@ -28,8 +36,8 @@ func TestFirstRunSeedsTestsCategory(t *testing.T) {
 func TestCategoriesAtEveryLevel(t *testing.T) {
 	s, _ := openTemp(t)
 	ctx := context.Background()
-	docs := Category{Name: " Docs ", Color: "blue", Globs: []string{" *.md "}, CountInEstimate: true}
-	clean := Category{Name: "Docs", Color: "blue", Globs: []string{"*.md"}, CountInEstimate: true}
+	docs := Category{Name: " Docs ", Color: "blue", Globs: []string{" *.md "}, CountsAsProgress: true}
+	clean := Category{Name: "Docs", Color: "blue", Globs: []string{"*.md"}, CountsAsProgress: true}
 
 	app, err := s.SaveAppSettings(ctx, AppSettings{ReadingPaceLinesPerHour: 300, RefreshIntervalMinutes: 5, Categories: []Category{docs}})
 	if err != nil || !reflect.DeepEqual(app.Categories, []Category{clean}) {
@@ -92,7 +100,7 @@ func TestCategoryValidation(t *testing.T) {
 func TestRestoreAddsMissingCategoryGlobs(t *testing.T) {
 	s, _ := openTemp(t)
 	ctx := context.Background()
-	mine := Category{Name: "tests", Color: "blue", Globs: []string{"qa/**"}, CountInEstimate: true}
+	mine := Category{Name: "tests", Color: "blue", Globs: []string{"qa/**"}, CountsAsProgress: true}
 	if _, err := s.SaveAppSettings(ctx, AppSettings{ReadingPaceLinesPerHour: 300, RefreshIntervalMinutes: 5, IgnoreGlobs: defaults.IgnoreGlobs, Categories: []Category{mine}}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +109,7 @@ func TestRestoreAddsMissingCategoryGlobs(t *testing.T) {
 		t.Fatalf("added = %d, %v", added, err)
 	}
 	c := got.Categories[0]
-	if len(got.Categories) != 1 || c.Color != "blue" || !c.CountInEstimate || c.Globs[0] != "qa/**" || !slices.Contains(c.Globs, "**/*_test.go") {
+	if len(got.Categories) != 1 || c.Color != "blue" || !c.CountsAsProgress || c.Globs[0] != "qa/**" || !slices.Contains(c.Globs, "**/*_test.go") {
 		t.Fatalf("categories = %+v", got.Categories)
 	}
 }
@@ -122,7 +130,7 @@ func TestCategoriesExportImport(t *testing.T) {
 	if err := src.ExportYAML(ctx, &buf); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"name: Tests", "color: yellow", "name: E2E", "name: Docs", "countInEstimate: false"} {
+	for _, want := range []string{"name: Tests", "color: yellow", "name: E2E", "name: Docs", "countsAsProgress: true", "countsAsProgress: false"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("export lacks %q", want)
 		}
@@ -139,9 +147,77 @@ func TestCategoriesExportImport(t *testing.T) {
 		t.Fatalf("imported\n got %+v\nwant %+v", got, want)
 	}
 
+	// A file from before the switch was renamed still imports, with the new
+	// switch on, as in the migration; an unknown key still fails.
+	const renamed = "version: 1\nsettings:\n  readingPaceLinesPerHour: 300\n  refreshIntervalMinutes: 5\n  categories:\n" +
+		"    - {name: Tests, color: yellow, globs: [\"*_test.go\"], %s: false}\n    - {name: Docs, color: blue, globs: [\"*.md\"], countInEstimate: true}\n"
+	before, err := dst.ImportYAML(ctx, strings.NewReader(fmt.Sprintf(renamed, "countInEstimate")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs := before.Settings.Categories; len(cs) != 2 || !cs[0].CountsAsProgress || !cs[1].CountsAsProgress || cs[0].Globs[0] != "*_test.go" {
+		t.Fatalf("categories of an older file = %+v", cs)
+	}
+	if _, err := ParseSnapshot(strings.NewReader(fmt.Sprintf(renamed, "countsInEstimate"))); err == nil {
+		t.Error("an unknown category key was accepted")
+	}
+
 	// A file from before categories gets the shipped ones.
 	old, err := ParseSnapshot(strings.NewReader("version: 1\nsettings:\n  readingPaceLinesPerHour: 300\n  refreshIntervalMinutes: 5\n"))
 	if err != nil || len(old.Settings.Categories) != 1 || old.Settings.Categories[0].Name != "Tests" {
 		t.Fatalf("old file = %+v, %v", old.Settings.Categories, err)
+	}
+}
+
+func TestMigrationTurnsCountsAsProgressOn(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	// A database from before the switch was renamed.
+	migrations := fstest.MapFS{}
+	for _, name := range []string{"00001_settings.sql", "00002_cache.sql", "00003_repo_pages.sql", "00004_categories.sql"} {
+		data, err := fs.ReadFile(migrationFiles, "migrations/"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		migrations[name] = &fstest.MapFile{Data: data}
+	}
+	old, err := sql.Open("sqlite", filepath.Join(dir, FileName)+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := goose.NewProvider(goose.DialectSQLite3, old, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, `
+		UPDATE app_settings SET category_defaults_seeded = 1;
+		INSERT INTO app_categories VALUES (0, 'Tests', 'yellow', 0, '["*_test.go"]'), (1, 'Docs', 'blue', 1, '["*.md"]');
+		INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position)
+			VALUES (1, 'Kept', 'reviewing', 'needs_my_review', 'quick_wins', 0, 0);
+		INSERT INTO dashboard_categories VALUES (1, 0, 'E2E', 'pink', 0, '["e2e/"]');`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	s, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	app, err := s.AppSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := s.Dashboards(ctx)
+	if err != nil || len(app.Categories) != 2 || len(ds) != 1 || len(ds[0].Categories) != 1 {
+		t.Fatalf("app %+v, dashboards %+v, %v", app.Categories, ds, err)
+	}
+	for _, c := range append(app.Categories, ds[0].Categories...) {
+		if !c.CountsAsProgress {
+			t.Errorf("%s does not count as progress after the migration", c.Name)
+		}
 	}
 }

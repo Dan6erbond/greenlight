@@ -85,7 +85,7 @@ export enum ApprovalRequirementKind {
 };
 
 /**
- * Capabilities declare what a forge can report. Every provider declares its
+ * Capabilities declare what a forge can report and take. Every provider declares its
  * default set, and each server carries its own copy, which a source (or later
  * an API client, after probing the server) may narrow: GitHub Enterprise
  * Server has no native stacks, GitLab Free has no approval rules. The core
@@ -129,6 +129,13 @@ export interface Capabilities {
      * request's head is behind its base branch.
      */
     "commitsBehind": boolean;
+
+    /**
+     * MarkViewed is true when Greenlight can mark a pull request's files as
+     * viewed on the forge. The clients of such a server implement
+     * provider.ViewedMarker.
+     */
+    "markViewed": boolean;
 }
 
 /**

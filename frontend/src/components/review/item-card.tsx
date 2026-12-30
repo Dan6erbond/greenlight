@@ -1,22 +1,24 @@
 import { ChevronRight, ExternalLink, Layers } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { type DashboardItem, domain } from "@/lib/api";
+import { type DashboardItem, type DashboardPR, domain } from "@/lib/api";
 import { formatCount, plural } from "./format";
 import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
-import { linesLeftSplit, reviewSegments } from "./lines-progress";
+import { linesSplit, reviewSegments } from "./lines-progress";
+import { type MarkViewed, MarkViewedButton } from "./mark-viewed-button";
 import { ProgressRing, progressSegments } from "./progress";
 
 /**
  * A list of review items in the order given. `showRepo` names each item's
- * repo, for lists that mix repos.
+ * repo, for lists that mix repos. `markViewed` runs the buttons that mark the
+ * counted files as viewed.
  */
-export function ItemList({ items, mode, showRepo }: { items: DashboardItem[]; mode: string; showRepo: boolean }) {
+export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; markViewed: MarkViewed }) {
   return (
     <ul className="flex flex-col gap-3">
       {items.map((it) => (
         <li key={it.key}>
-          <ItemCard item={it} mode={mode} showRepo={showRepo} />
+          <ItemCard item={it} {...rest} />
         </li>
       ))}
     </ul>
@@ -29,15 +31,37 @@ export function ItemList({ items, mode, showRepo }: { items: DashboardItem[]; mo
  * starts expanded; its header collapses it to the header and the combined
  * progress.
  */
-export function ItemCard({ item, mode, showRepo }: { item: DashboardItem; mode: string; showRepo: boolean }) {
-  const Row = mode === domain.DashboardMode.ModeMyPRs ? MyPRRow : ReviewingRow;
+export function ItemCard({
+  item,
+  mode,
+  showRepo,
+  markViewed,
+}: {
+  item: DashboardItem;
+  mode: string;
+  showRepo: boolean;
+  markViewed: MarkViewed;
+}) {
   const caps = item.repo.capabilities;
+  const row = (pr: DashboardPR, repo?: { name: string; url: string }) =>
+    mode === domain.DashboardMode.ModeMyPRs ? (
+      <MyPRRow pr={pr} caps={caps} repo={repo} />
+    ) : (
+      <ReviewingRow
+        pr={pr}
+        caps={caps}
+        repo={repo}
+        action={
+          <MarkViewedButton item={item} numbers={[pr.number]} files={pr.review?.totals.markableFiles ?? 0} markViewed={markViewed} />
+        }
+      />
+    );
   if (!item.stack) {
     const pr = item.prs[0];
     if (!pr) return null;
     return (
       <Card className="gap-0 py-0">
-        <Row pr={pr} caps={caps} repo={showRepo ? { name: item.repo.fullPath, url: item.repo.url } : undefined} />
+        {row(pr, showRepo ? { name: item.repo.fullPath, url: item.repo.url } : undefined)}
       </Card>
     );
   }
@@ -46,7 +70,7 @@ export function ItemCard({ item, mode, showRepo }: { item: DashboardItem; mode: 
   return (
     <Collapsible defaultOpen className="group/stack">
       <Card className="@container gap-0 py-0" aria-label={`Stack of ${plural(item.prs.length, "pull request")}`}>
-        <div className="flex flex-col gap-2 bg-muted/40 px-3 py-2.5 group-data-[state=open]/stack:border-b @md:flex-row @md:items-center @md:justify-between">
+        <div className="flex flex-col gap-2 bg-muted/40 px-3 py-2.5 group-data-[state=open]/stack:border-b @3xl:flex-row @3xl:items-center @3xl:justify-between">
           <div className="flex min-w-0 items-center gap-2">
             <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <ChevronRight
@@ -76,13 +100,22 @@ export function ItemCard({ item, mode, showRepo }: { item: DashboardItem; mode: 
               </BrowserLink>
             ) : null}
           </div>
-          <StackProgress item={item} />
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <StackProgress item={item} />
+            {/* The stack's totals leave out the dimmed pull requests, and so does its button. */}
+            <MarkViewedButton
+              item={item}
+              numbers={item.prs.filter((pr) => !pr.dimmed).map((pr) => pr.number)}
+              files={item.review?.markableFiles ?? 0}
+              markViewed={markViewed}
+            />
+          </div>
         </div>
         <CollapsibleContent>
           <ol className="flex flex-col divide-y" aria-label="Pull requests, bottom first">
             {item.prs.map((pr) => (
               <li key={pr.id || pr.number}>
-                <Row pr={pr} caps={caps} />
+                {row(pr)}
               </li>
             ))}
           </ol>
@@ -99,7 +132,7 @@ function StackProgress({ item }: { item: DashboardItem }) {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed in the stack")} label="Lines reviewed in the stack" size={32} thickness={3} />
-        <span title={t.remainingLines === 0 ? undefined : linesLeftSplit(t)}>
+        <span title={linesSplit(t)}>
           {t.remainingLines === 0
             ? "Nothing left to review"
             : `${formatCount(t.remainingLines)} of ${formatCount(t.lines)} lines left in the stack`}

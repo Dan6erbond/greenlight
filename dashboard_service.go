@@ -972,29 +972,38 @@ func (s *DashboardService) build(ctx context.Context, vs viewSettings, repos []r
 		Repos:               make([]core.RepoInput, 0, len(repos)),
 	}
 	for _, r := range repos {
-		rs, err := s.settings.GetRepoSettings(ctx, store.RepoKey{
-			ProviderKind: string(r.ref.Provider), ServerHost: r.ref.Host, RepoFullPath: r.ref.FullPath,
-		})
+		repo, err := s.repoInput(ctx, app, r)
 		if err != nil {
 			return core.DashboardView{}, err
 		}
-		items, repoURL := r.items, ""
-		if l := s.links(ctx, r.ref); l != nil {
-			items, repoURL = provider.ApplyLinks(l, r.ref, r.items), l.Repo(r.ref.FullPath)
-		}
-		in.Repos = append(in.Repos, core.RepoInput{
-			Repo:              r.ref,
-			URL:               repoURL,
-			Viewer:            r.ref.Account,
-			Items:             items,
-			IgnoreGlobs:       core.MergeIgnoreGlobs(app.IgnoreGlobs, rs.IgnoreGlobs),
-			Generated:         r.generated,
-			Capabilities:      r.caps,
-			RequiredApprovals: rs.RequiredApprovals,
-			Categories:        store.CoreCategories(rs.Categories),
-		})
+		in.Repos = append(in.Repos, repo)
 	}
 	return core.BuildDashboard(in), nil
+}
+
+// repoInput is a repo's data with its settings, as the core service takes it.
+func (s *DashboardService) repoInput(ctx context.Context, app store.AppSettings, r repoData) (core.RepoInput, error) {
+	rs, err := s.settings.GetRepoSettings(ctx, store.RepoKey{
+		ProviderKind: string(r.ref.Provider), ServerHost: r.ref.Host, RepoFullPath: r.ref.FullPath,
+	})
+	if err != nil {
+		return core.RepoInput{}, err
+	}
+	items, repoURL := r.items, ""
+	if l := s.links(ctx, r.ref); l != nil {
+		items, repoURL = provider.ApplyLinks(l, r.ref, r.items), l.Repo(r.ref.FullPath)
+	}
+	return core.RepoInput{
+		Repo:              r.ref,
+		URL:               repoURL,
+		Viewer:            r.ref.Account,
+		Items:             items,
+		IgnoreGlobs:       core.MergeIgnoreGlobs(app.IgnoreGlobs, rs.IgnoreGlobs),
+		Generated:         r.generated,
+		Capabilities:      r.caps,
+		RequiredApprovals: rs.RequiredApprovals,
+		Categories:        store.CoreCategories(rs.Categories),
+	}, nil
 }
 
 // repoStatuses returns the repos' states and the oldest last successful

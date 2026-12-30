@@ -117,6 +117,61 @@ export interface ImportResult {
 }
 
 /**
+ * MarkViewedFailure is a file the forge did not mark as viewed.
+ */
+export interface MarkViewedFailure {
+    "number": number;
+    "path": string;
+    "message": string;
+}
+
+/**
+ * MarkViewedProgress says how many files of a request are handled so far.
+ */
+export interface MarkViewedProgress {
+    "id": string;
+    "done": number;
+    "total": number;
+}
+
+/**
+ * MarkViewedRequest names the pull requests whose files that count as viewed
+ * without being so are marked as viewed on the forge.
+ */
+export interface MarkViewedRequest {
+    /**
+     * ID is chosen by the caller and comes back in the progress events.
+     */
+    "id": string;
+
+    /**
+     * DashboardID is the dashboard that shows the pull requests, whose file
+     * categories apply; 0 on a repo page.
+     */
+    "dashboardId": number;
+    "repo": store$0.RepoKey;
+
+    /**
+     * Numbers are the pull requests: one, or those of a stack.
+     */
+    "numbers": number[] | null;
+}
+
+/**
+ * MarkViewedResult is the outcome of a MarkViewedRequest.
+ */
+export interface MarkViewedResult {
+    "marked": number;
+    "failures": MarkViewedFailure[] | null;
+
+    /**
+     * RefreshProblem says why the pull requests could not be read again
+     * afterwards; empty when they were. The next sync then catches up.
+     */
+    "refreshProblem": string;
+}
+
+/**
  * RepoMenuEvent is sent when the user picks an entry of a repo's native
  * context menu.
  */
