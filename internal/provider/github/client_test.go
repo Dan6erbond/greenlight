@@ -66,6 +66,10 @@ type fakeGitHub struct {
 	perPage, failPage int
 	// onVolatile runs while a volatile query is answered.
 	onVolatile func()
+	// refuse are paths markFileAsViewed fails on; failMarksAfter answers
+	// every marking request after that many with 403 and a rate-limit hold.
+	refuse         []string
+	failMarksAfter int
 
 	rest    []string // "GET path" of every REST request that reached the server
 	queries []string // the kind of every GraphQL query
@@ -276,6 +280,41 @@ func (f *fakeGitHub) graphql(w http.ResponseWriter, r *http.Request) {
 			c["baseRef"] = nb
 			data[m[1]+m[2]] = c
 		}
+	case strings.Contains(q, "markFileAsViewed"):
+		kind = "mark"
+		marks := 0
+		for _, k := range f.queries {
+			if k == "mark" {
+				marks++
+			}
+		}
+		if f.failMarksAfter > 0 && marks >= f.failMarksAfter {
+			f.queries = append(f.queries, "held")
+			w.Header().Set("Retry-After", "3600")
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, `{"message":"You have exceeded a secondary rate limit."}`)
+			return
+		}
+		delete(data, "rateLimit") // the Mutation type has no such field
+		var errs []any
+		for i := range strings.Count(q, "markFileAsViewed") {
+			n, alias := strconv.Itoa(i), "m"+strconv.Itoa(i)
+			id, path := req.Variables["i"+n].(string), req.Variables["f"+n].(string)
+			if slices.Contains(f.refuse, path) {
+				data[alias] = nil
+				errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []any{alias}, "message": "Could not resolve to a file"})
+				continue
+			}
+			for _, n := range f.prs[id]["files"].(map[string]any)["nodes"].([]any) {
+				if file := n.(map[string]any); file["path"] == path {
+					file["viewerViewedState"] = "VIEWED"
+				}
+			}
+			data[alias] = map[string]any{"clientMutationId": nil}
+		}
+		f.queries = append(f.queries, kind)
+		json.NewEncoder(w).Encode(map[string]any{"data": data, "errors": errs})
+		return
 	case strings.Contains(q, "__type("):
 		kind = "schema"
 		names := func(all ...string) []any {

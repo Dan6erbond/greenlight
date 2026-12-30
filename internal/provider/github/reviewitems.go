@@ -111,6 +111,10 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		}
 		unchanged, changed := provider.Changed(s.listed, s.cached)
 		for _, l := range unchanged {
+			if provider.UnknownDeletions(s.cached[l.Number].PullRequest) {
+				details = append(details, target{s, l})
+				continue
+			}
 			s.prs[l.Number] = s.cached[l.Number].PullRequest
 			volatile = append(volatile, target{s, l})
 		}

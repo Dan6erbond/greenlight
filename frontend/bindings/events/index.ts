@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const GreenlightDashboardMenu = "greenlight:dashboard-menu";
 
 /**
+ * Name of the custom event "greenlight:mark-viewed".
+ */
+export const GreenlightMarkViewed = "greenlight:mark-viewed";
+
+/**
  * Name of the custom event "greenlight:rate-limit".
  */
 export const GreenlightRateLimit = "greenlight:rate-limit";

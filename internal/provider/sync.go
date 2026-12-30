@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync/atomic"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -77,6 +78,13 @@ func Changed(listed []Listed, cached map[int]store.CachedPullRequest) (unchanged
 		}
 	}
 	return unchanged, changed
+}
+
+// UnknownDeletions reports whether a snapshot has a file that does not say
+// whether it is deleted, as those of older versions do. Such a snapshot is
+// completed even when the pull request did not change.
+func UnknownDeletions(pr domain.PullRequest) bool {
+	return slices.ContainsFunc(pr.Files, func(f domain.ChangedFile) bool { return f.Deleted == nil })
 }
 
 type tokenGuardKey struct{}

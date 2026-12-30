@@ -116,23 +116,20 @@ func BuildDashboard(in DashboardInput) DashboardView {
 	inStack := stackedPRs(in.Repos)
 	seen := map[string]bool{}
 	for _, repo := range in.Repos {
-		matcher := NewIgnoreMatcher(repo.IgnoreGlobs)
-		if bad := matcher.Invalid(); len(bad) > 0 {
+		rules := repo.FileRules(in.Categories, in.DashboardCategories)
+		if bad := rules.ignore.Invalid(); len(bad) > 0 {
 			view.InvalidIgnoreGlobs[repo.Repo.Key()] = bad
 		}
-		categories := NewCategoryMatcher(in.Categories, in.DashboardCategories, repo.Categories)
-		if bad := categories.Invalid(); len(bad) > 0 {
+		if bad := rules.categories.Invalid(); len(bad) > 0 {
 			view.InvalidCategoryGlobs[repo.Repo.Key()] = bad
 		}
 		b := itemBuilder{
-			categories: categories,
+			rules:      rules,
 			mode:       mode,
 			filter:     view.Filter,
 			showDrafts: in.ShowDrafts,
 			excluded:   excluded,
 			viewer:     repo.Viewer,
-			ignore:     matcher,
-			generated:  NewGeneratedMatcher(repo.Generated),
 			caps:       repo.Capabilities,
 			required:   repo.RequiredApprovals,
 			repoURL:    repo.URL,
@@ -203,18 +200,10 @@ type itemBuilder struct {
 	showDrafts bool
 	excluded   map[string]bool
 	viewer     string
-	ignore     *IgnoreMatcher
-	generated  *GeneratedMatcher
-	categories *CategoryMatcher
+	rules      FileRules
 	caps       domain.Capabilities
 	required   *int
 	repoURL    string
-}
-
-// leftOut reports whether a changed file is left out of the counts: the
-// ignore globs match it, or the repo's .gitattributes marks it generated.
-func (b itemBuilder) leftOut(path string) bool {
-	return b.ignore.Match(path) || b.generated.Match(path)
 }
 
 // build turns one review item into its view. It returns false when no pull

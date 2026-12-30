@@ -76,6 +76,9 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included;
+//   - for each merge request whose head moved and that has a file without
+//     added lines: one REST request (per 100 files) that says which of its
+//     files are deleted, and once more when that failed;
 //   - for each changed merge request by someone else that the account
 //     reviewed: one REST request for its diff versions and, when it changed
 //     since that review, one REST comparison of the two versions;
@@ -106,7 +109,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		return nil, err
 	}
 
-	var details, recount []target
+	var details, recount, undecided []target
 	var behind []behindJob
 	for _, s := range syncs {
 		if s.err != nil {
@@ -126,6 +129,9 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			if cp := s.cached[l.Number].PullRequest; !cp.AuthoredByMe && incompleteReview(cp.LastReview) {
 				recount = append(recount, t)
 			}
+			if provider.UnknownDeletions(s.cached[l.Number].PullRequest) {
+				undecided = append(undecided, t)
+			}
 		}
 		for _, l := range changed {
 			details = append(details, target{s, l})
@@ -133,6 +139,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 	}
 	c.countBehind(ctx, behind)
 	c.retryLastReviews(ctx, recount)
+	c.retryDeleted(ctx, undecided)
 	c.fetchAllDetails(ctx, details)
 
 	now := c.deps.Clock.Now()
@@ -662,6 +669,7 @@ func (c *Client) complete(ctx context.Context, s *repoSync, mr *gqlMR) (domain.P
 	if cp, ok := s.cached[pr.Number]; ok {
 		old = &cp.PullRequest
 	}
+	c.fillDeleted(ctx, s, &pr, old)
 	// Only the "Reviewing" view reads the last review and the viewed files,
 	// and only "My PRs" the commits behind.
 	if !pr.AuthoredByMe {

@@ -46,9 +46,8 @@ type DashboardView struct {
 // ReviewingHeader is the dashboard total of a "Reviewing" dashboard, over the
 // pull requests that pass the filter (dimmed ones are not counted).
 type ReviewingHeader struct {
-	// RemainingLines are the lines left that count in the estimate: the
-	// remaining lines of categories with "Count in the estimate" off are
-	// left out. Totals.RemainingLines has every remaining line.
+	// RemainingLines and RemainingFiles are Totals' remaining counts: what is
+	// left to read.
 	RemainingLines int `json:"remainingLines"`
 	RemainingFiles int `json:"remainingFiles"`
 	// EstimateMinutes is RemainingLines divided by ReadingPace, in whole
@@ -172,17 +171,33 @@ type PRView struct {
 
 // ReviewTotals are the line and file counts of a pull request, a stack or a
 // dashboard, after ignored files are left out.
+//
+// Every counted file is either viewed, counted as viewed without being so
+// (see FileRules.ConsideredViewed), or remaining, so Files is ViewedFiles,
+// CountedFiles and RemainingFiles together, and the same goes for the lines.
 type ReviewTotals struct {
-	Files          int `json:"files"`
-	ViewedFiles    int `json:"viewedFiles"`
+	Files int `json:"files"`
+	// ViewedFiles are the files really viewed.
+	ViewedFiles int `json:"viewedFiles"`
+	// CountedFiles are not viewed yet but count as viewed: deleted files and
+	// files of categories with "Counts as progress" on.
+	CountedFiles int `json:"countedFiles"`
+	// DeletedFiles is the part of CountedFiles that is deleted; the rest is
+	// split over Categories.
+	DeletedFiles   int `json:"deletedFiles"`
 	RemainingFiles int `json:"remainingFiles"`
 	Additions      int `json:"additions"`
 	Deletions      int `json:"deletions"`
 	// Lines is Additions plus Deletions.
-	Lines          int `json:"lines"`
-	ViewedLines    int `json:"viewedLines"`
+	Lines        int `json:"lines"`
+	ViewedLines  int `json:"viewedLines"`
+	CountedLines int `json:"countedLines"`
+	DeletedLines int `json:"deletedLines"`
+	// RemainingLines are left to read. They feed the time estimate and the
+	// "Quick wins" sort.
 	RemainingLines int `json:"remainingLines"`
-	// LinesProgress and FilesProgress run from 0 to 1. They are 1 when there
+	// LinesProgress and FilesProgress are the share viewed or counted as
+	// viewed. They run from 0 to 1. They are 1 when there
 	// is nothing to review (no lines or no files left after exclusion).
 	LinesProgress float64 `json:"linesProgress"`
 	FilesProgress float64 `json:"filesProgress"`
@@ -190,14 +205,13 @@ type ReviewTotals struct {
 	// out, so the totals can be reconciled with the forge's web UI.
 	ExcludedFiles int `json:"excludedFiles"`
 	ExcludedLines int `json:"excludedLines"`
+	// MarkableFiles are all the files FileRules.ConsideredViewed returns,
+	// ignored ones included: those that marking as viewed on the forge covers.
+	MarkableFiles int `json:"markableFiles"`
 	// Categories are the counts per file category, for the categories that
 	// have files here, in display order. Their files and lines are part of
 	// the totals above; the uncategorized rest is the difference.
 	Categories []CategoryTotals `json:"categories"`
-	// CountedRemainingLines is RemainingLines without the remaining lines of
-	// categories whose "Count in the estimate" is off. It feeds the time
-	// estimate, the "lines left" headline and the "Quick wins" sort.
-	CountedRemainingLines int `json:"countedRemainingLines"`
 	// AuthorReplied is true when at least one counted pull request has a
 	// thread awaiting your answer; ReReview when at least one changed since
 	// your last review. Together they put the item first in "Quick wins".

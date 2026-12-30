@@ -36,8 +36,8 @@ func (*Provider) Name() string { return "GitHub" }
 // capabilities).
 func (*Provider) Capabilities() domain.Capabilities { return capabilities("github.com") }
 
-// capabilities is what a GitHub host can report. GitHub stores the "Viewed"
-// ticks, resolves review threads and reports commits behind (Ref.compare). It
+// capabilities is what a GitHub host can report and take. GitHub stores the
+// "Viewed" ticks and lets the API set them (markFileAsViewed), resolves review threads and reports commits behind (Ref.compare). It
 // reports whether the approval requirement is met (reviewDecision) to
 // everyone. The required count comes from the base branch's rulesets, which
 // anyone who can read the repo sees, or its classic branch protection, which
@@ -52,6 +52,7 @@ func capabilities(host string) domain.Capabilities {
 		ApprovalVerdict:  true,
 		ThreadResolution: true,
 		CommitsBehind:    true,
+		MarkViewed:       true,
 	}
 }
 

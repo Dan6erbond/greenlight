@@ -73,6 +73,14 @@ func file(path string, add, del int, viewed bool) prOpt {
 	}
 }
 
+// deletedFile adds an unviewed file the pull request deletes.
+func deletedFile(path string, del int) prOpt {
+	return func(p *domain.PullRequest) {
+		deleted := true
+		p.Files = append(p.Files, domain.ChangedFile{Path: path, Deletions: del, Deleted: &deleted})
+	}
+}
+
 // lines adds one unviewed file with n added lines.
 func lines(n int) prOpt { return file(fmt.Sprintf("src/f%d.go", n), n, 0, false) }
 

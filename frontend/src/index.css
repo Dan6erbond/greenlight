@@ -19,6 +19,7 @@
     --color-danger: var(--danger);
     --color-info: var(--info);
     --color-progress-track: var(--progress-track);
+    --color-progress-deleted: var(--progress-deleted);
     /* The file categories' palette (src/lib/category-colors.ts). */
     --color-category-yellow: var(--category-yellow);
     --color-category-orange: var(--category-orange);
@@ -124,8 +125,10 @@
     --info: oklch(0.546 0.245 262.9);
     /* The unfilled part of progress rings and bars. */
     --progress-track: oklch(0.91 0.02 163.2);
-    /* File categories: the lines left in a category, drawn in progress
-       rings and bars next to the brand-coloured part already reviewed. */
+    /* Deleted files, which count as viewed. */
+    --progress-deleted: oklch(0.71 0 0);
+    /* File categories: the lines of a category that count as viewed, drawn
+       in progress rings and bars after the brand-coloured part viewed. */
     --category-yellow: oklch(0.795 0.162 86);
     --category-orange: oklch(0.705 0.187 48);
     --category-pink: oklch(0.656 0.212 354);
@@ -175,6 +178,7 @@
     --danger: oklch(0.704 0.191 22.216);
     --info: oklch(0.707 0.165 254.6);
     --progress-track: oklch(0.32 0.03 163.2);
+    --progress-deleted: oklch(0.54 0 0);
     --category-yellow: oklch(0.852 0.172 89);
     --category-orange: oklch(0.75 0.17 55);
     --category-pink: oklch(0.718 0.18 354);

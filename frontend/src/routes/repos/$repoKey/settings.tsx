@@ -18,10 +18,13 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
+  appSettingsQuery,
+  dashboardsQuery,
   errorMessage,
   parseRepoKey,
   type RepoKey,
   type RepoSettings,
+  repoKeyOf,
   repoSettingsQuery,
   saveRepoSettingsMutation,
 } from "@/lib/api";
@@ -78,6 +81,13 @@ const repoSettingsSchema = z
 
 function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSettings }) {
   const save = useMutation(saveRepoSettingsMutation);
+  const app = useQuery(appSettingsQuery);
+  const dashboards = useQuery(dashboardsQuery);
+  // A dashboard's categories come before the app's, as Go resolves them.
+  const broader = [
+    ...(dashboards.data ?? []).filter((d) => d.repos.some((r) => repoKeyOf(r) === repoKeyOf(repo))).flatMap((d) => d.categories),
+    ...(app.data?.categories ?? []),
+  ];
   const form = useForm({
     defaultValues: {
       globs: initial.ignoreGlobs.join("\n"),
@@ -151,6 +161,7 @@ function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSetti
               <CategoryEditor
                 label="File categories of this repo"
                 description="Use the name of an existing category to add globs to it, or a new name for a category of its own."
+                broader={broader}
                 value={field.state.value}
                 onChange={field.handleChange}
                 onBlur={field.handleBlur}

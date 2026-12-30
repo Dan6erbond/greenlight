@@ -16,6 +16,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { useMarkViewed } from "@/hooks/use-mark-viewed";
 import {
   appSettingsQuery,
   domain,
@@ -255,6 +256,7 @@ function RepoBody({
   const appNavigate = useAppNavigate();
   const [, setSearch] = useViewParams();
   const save = useMutation(saveRepoPageChoicesMutation);
+  const markViewed = useMarkViewed(0);
   const v = data.view;
   const defaults = {
     mode: stored.mode,
@@ -321,7 +323,7 @@ function RepoBody({
       <TotalsHeader reviewing={v.reviewing} myPrs={v.myPrs} />
       <ViewControls {...controls} />
       {v.items.length > 0 ? (
-        <ItemList items={v.items} mode={v.mode} showRepo={false} />
+        <ItemList items={v.items} mode={v.mode} showRepo={false} markViewed={markViewed} />
       ) : firstSync ? (
         <div className="flex flex-col gap-3" aria-label="Fetching pull requests">
           <Skeleton className="h-24 rounded-xl" />

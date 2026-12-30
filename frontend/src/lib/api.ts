@@ -1,7 +1,7 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { Browser, Events, System, Window } from "@wailsio/runtime";
 import type { CSSProperties } from "react";
-import { GreenlightDashboardMenu, GreenlightRateLimit, GreenlightRepoMenu, GreenlightSyncStatus } from "../../bindings/events";
+import { GreenlightDashboardMenu, GreenlightMarkViewed, GreenlightRateLimit, GreenlightRepoMenu, GreenlightSyncStatus } from "../../bindings/events";
 import {
   AccountService,
   DashboardService,
@@ -17,6 +17,10 @@ import type {
   DashboardMenuEvent,
   DashboardViewOptions,
   FileResult,
+  MarkViewedFailure,
+  MarkViewedProgress,
+  MarkViewedRequest,
+  MarkViewedResult as MarkViewedResultModel,
   RepoMenuEvent,
   RepoPageData as RepoPageDataModel,
   RepoPageSync as RepoPageSyncModel,
@@ -87,8 +91,8 @@ export type ProviderStatus = Omit<domain.ProviderStatus, "kind" | "servers" | "p
  */
 /**
  * A file category: a name, a colour from the palette in
- * `@/lib/category-colors`, globs and whether its lines count in the time
- * estimate. Categories are set app-wide, per dashboard and per repo.
+ * `@/lib/category-colors`, globs and whether its unviewed files count as
+ * progress. Categories are set app-wide, per dashboard and per repo.
  */
 export type Category = Omit<store.Category, "globs"> & { globs: string[] };
 /** One category's counts in a pull request, stack or dashboard. */
@@ -830,6 +834,25 @@ export const repoSearchQuery = (account: Account, query: string) =>
     staleTime: 5 * 60_000,
   });
 
+export type { MarkViewedProgress, MarkViewedRequest };
+export type MarkViewedResult = Omit<MarkViewedResultModel, "failures"> & { failures: MarkViewedFailure[] };
+
+/**
+ * Marks the files that count as viewed without being so as viewed on the
+ * forge, for servers with the markViewed capability, then rebuilds the views
+ * that list the repo. Go reads the pull requests' files again before it
+ * returns. Files the forge refused are in the result.
+ */
+export const markViewedMutation = mutationOptions({
+  mutationKey: ["mark-viewed"],
+  mutationFn: async (req: MarkViewedRequest): Promise<MarkViewedResult> => {
+    const res = await DashboardService.MarkFilesViewed(req);
+    return { ...res, failures: res.failures ?? [] };
+  },
+  onSuccess: (_res, req, _result, { client }) =>
+    invalidateSyncedViews(client, repoDataKeys.repo(req.repo), [repoKeyOf(req.repo)]),
+});
+
 /** Opens a link in the system's browser. */
 export function openInBrowser(url: string): Promise<void> {
   return Browser.OpenURL(url);
@@ -842,6 +865,10 @@ export function openInBrowser(url: string): Promise<void> {
  */
 export function onSyncStatus(callback: (event: SyncStatusEvent) => void): () => void {
   return Events.On(GreenlightSyncStatus, (event) => callback(event.data));
+}
+
+export function onMarkViewed(callback: (progress: MarkViewedProgress) => void): () => void {
+  return Events.On(GreenlightMarkViewed, (event) => callback(event.data));
 }
 
 export function onRateLimit(callback: (status: RateLimitStatus) => void): () => void {

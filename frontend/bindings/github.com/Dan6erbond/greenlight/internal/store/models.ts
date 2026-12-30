@@ -40,8 +40,8 @@ export interface AppSettings {
 
 /**
  * Category is a named group of changed files, such as "Tests", with globs, a
- * colour and whether its lines count in the time estimate. Categories are set
- * app-wide, per dashboard and per repo; see core.NewCategoryMatcher for how
+ * colour and whether its files count as progress without being viewed.
+ * Categories are set app-wide, per dashboard and per repo; see core.NewCategoryMatcher for how
  * the levels add up.
  */
 export interface Category {
@@ -58,10 +58,11 @@ export interface Category {
     "globs": string[] | null;
 
     /**
-     * CountInEstimate decides whether the category's lines count towards the
-     * time estimate and the "lines left" headline.
+     * CountsAsProgress makes the category's unviewed files count as progress
+     * straight away and keeps them out of the lines left and the time
+     * estimate; see core.FileRules.ConsideredViewed.
      */
-    "countInEstimate": boolean;
+    "countsAsProgress": boolean;
 }
 
 /**

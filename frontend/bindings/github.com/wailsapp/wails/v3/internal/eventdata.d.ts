@@ -16,6 +16,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "greenlight:dashboard-menu": main$0.DashboardMenuEvent;
+            "greenlight:mark-viewed": main$0.MarkViewedProgress;
             "greenlight:rate-limit": fetch$0.RateLimitStatus;
             "greenlight:repo-menu": main$0.RepoMenuEvent;
             "greenlight:sync-status": main$0.SyncStatusEvent;

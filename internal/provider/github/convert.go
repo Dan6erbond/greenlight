@@ -80,13 +80,15 @@ func (c *Client) toPullRequest(g *gqlPR) domain.PullRequest {
 
 func appendFiles(out []domain.ChangedFile, files []gqlFile) []domain.ChangedFile {
 	for _, f := range files {
+		deleted := f.ChangeType == "DELETED"
 		out = append(out, domain.ChangedFile{
 			Path:      f.Path,
 			Additions: f.Additions,
 			Deletions: f.Deletions,
 			// DISMISSED means viewed, then changed since: GitHub shows it
 			// as not viewed.
-			Viewed: f.ViewerViewedState == "VIEWED",
+			Viewed:  f.ViewerViewedState == "VIEWED",
+			Deleted: &deleted,
 		})
 	}
 	return out

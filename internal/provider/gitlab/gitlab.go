@@ -29,7 +29,8 @@ const DefaultHostTimeout = 8 * time.Second
 
 // Provider is the GitLab provider.
 type Provider struct {
-	glab *GlabSource
+	glab            *GlabSource
+	deletedFailures failureCounts
 }
 
 // New returns the GitLab provider reading the glab CLI through r.
@@ -68,7 +69,7 @@ func (*Provider) Capabilities() domain.Capabilities {
 func (p *Provider) Sources() []provider.Source { return []provider.Source{p.glab} }
 
 // Client implements provider.Provider.
-func (*Provider) Client(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) (provider.Client, error) {
+func (p *Provider) Client(server domain.Server, account domain.Account, tokens provider.TokenSource, deps provider.Deps) (provider.Client, error) {
 	if server.APIBaseURL == "" {
 		return nil, fmt.Errorf("the GitLab server %s has no API URL", server.Host)
 	}
@@ -76,6 +77,7 @@ func (*Provider) Client(server domain.Server, account domain.Account, tokens pro
 	if err != nil {
 		return nil, err
 	}
+	c.deletedFailures = &p.deletedFailures
 	return c, nil
 }
 

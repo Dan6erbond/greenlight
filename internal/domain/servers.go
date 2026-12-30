@@ -2,7 +2,7 @@ package domain
 
 import "strings"
 
-// Capabilities declare what a forge can report. Every provider declares its
+// Capabilities declare what a forge can report and take. Every provider declares its
 // default set, and each server carries its own copy, which a source (or later
 // an API client, after probing the server) may narrow: GitHub Enterprise
 // Server has no native stacks, GitLab Free has no approval rules. The core
@@ -28,6 +28,10 @@ type Capabilities struct {
 	// CommitsBehind is true when the forge reports how many commits a pull
 	// request's head is behind its base branch.
 	CommitsBehind bool `json:"commitsBehind"`
+	// MarkViewed is true when Greenlight can mark a pull request's files as
+	// viewed on the forge. The clients of such a server implement
+	// provider.ViewedMarker.
+	MarkViewed bool `json:"markViewed"`
 }
 
 // Account is one login on one server. It is identified by provider, host and

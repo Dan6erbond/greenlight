@@ -45,6 +45,9 @@ type fakeProject struct {
 	compares map[string][]map[string]any
 	// discussionPages are further pages of discussions by iid and cursor.
 	discussionPages map[string]map[string]any
+	// diffs are the merge request diffs of the REST list by iid, one per
+	// page.
+	diffs map[string][]map[string]any
 }
 
 // fakeGitLab answers the GraphQL and REST requests the client sends.
@@ -65,6 +68,8 @@ type fakeGitLab struct {
 	compareTimeout bool
 	// detailErrors are field errors added to every detail query's answer.
 	detailErrors []any
+	// failDiffs answers every list of a merge request's diffs with 500.
+	failDiffs bool
 	// unauthorized counts the requests answered 401.
 	unauthorized int
 
@@ -145,6 +150,18 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, r, map[string]any{"diverged_commits_count": p.diverged[rest[1]]})
 	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "versions":
 		f.writeJSON(w, r, p.versions[rest[1]])
+	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "diffs":
+		if f.failDiffs {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		diffs := p.diffs[rest[1]]
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		page = max(page, 1)
+		if page < len(diffs) {
+			w.Header().Set("X-Next-Page", strconv.Itoa(page+1))
+		}
+		f.writeJSON(w, r, diffs[min(page-1, len(diffs)):min(page, len(diffs))])
 	case len(rest) == 2 && rest[0] == "repository" && rest[1] == "compare":
 		q := r.URL.Query()
 		if q.Get("straight") != "true" {
@@ -1029,5 +1046,114 @@ func TestLinesSinceReviewStaysUnknownUntilCounted(t *testing.T) {
 	lastReview()
 	if n := fake.restCount("projects/g/r/repository/compare"); n != 0 {
 		t.Errorf("comparisons = %d, want 0 once counted", n)
+	}
+}
+
+func TestDeletedFilesComeFromTheDiffsList(t *testing.T) {
+	fake := newFake(t)
+	stat := func(path string, add, del int) map[string]any {
+		return map[string]any{"path": path, "additions": add, "deletions": del}
+	}
+	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
+	m["diffStats"] = []any{stat("main.go", 10, 2), stat("old.go", 0, 40), stat("trimmed.go", 0, 3), stat("new/name.go", 0, 0)}
+	fake.add("g/r", m)
+	// Every file of this one has added lines, so none can be deleted.
+	fake.add("g/r", mrJSON(2, "h2", "2026-12-08T10:00:00Z"))
+	p := fake.project("g/r")
+	p.diffs = map[string][]map[string]any{"1": {
+		{"old_path": "name.go", "new_path": "new/name.go", "renamed_file": true},
+		{"old_path": "old.go", "new_path": "old.go", "deleted_file": true},
+	}}
+	fake.failDiffs = true
+	h := newHarness(t, fake)
+	ctx := context.Background()
+	// As in the app, every refresh gets a client of its own.
+	p1 := &Provider{}
+	sync := func() []domain.ReviewItem {
+		t.Helper()
+		fake.reset()
+		client, err := p1.Client(h.client.server, h.client.account, h.tokens, h.client.deps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := client.ReviewItems(ctx, []domain.RepoRef{h.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	const diffs = "projects/g/r/merge_requests/1/diffs"
+
+	// While GitLab fails to answer, the files stay unknown.
+	if pr := findPR(t, sync(), 1); pr.Files[1].Deleted != nil {
+		t.Errorf("files = %+v, want unknown", pr.Files)
+	}
+	// It is tried once more on its own, then only on a manual refresh or for
+	// a new head commit; the details are not fetched again.
+	asked := func(want bool) {
+		t.Helper()
+		if fake.count("details") != 0 || (fake.restCount(diffs) > 0) != want {
+			t.Errorf("queries %v, REST %v; want no details and diffs asked: %v", fake.queries, fake.rest, want)
+		}
+	}
+	sync()
+	asked(true)
+	sync()
+	asked(false)
+	fake.failDiffs = false
+	sync()
+	asked(false)
+	automatic := ctx
+	ctx = provider.WithManualRefresh(ctx)
+	pr := findPR(t, sync(), 1)
+	ctx = automatic
+	asked(true)
+	for i, want := range []bool{false, true, false, false} {
+		if d := pr.Files[i].Deleted; d == nil || *d != want {
+			t.Errorf("%s deleted = %v, want %v", pr.Files[i].Path, d, want)
+		}
+	}
+	if fake.restCount(diffs) != 2 || fake.restCount("projects/g/r/merge_requests/2/diffs") != 0 {
+		t.Errorf("REST = %v, want both pages of the first merge request only", fake.rest)
+	}
+	// Known now: neither an unchanged refresh nor a new comment asks again.
+	sync()
+	if fake.count("details") != 0 || len(fake.rest) != 0 {
+		t.Errorf("unchanged refresh: queries %v, REST %v", fake.queries, fake.rest)
+	}
+	commented := mrJSON(1, "h1", "2026-12-08T11:00:00Z")
+	commented["diffStats"] = m["diffStats"]
+	fake.add("g/r", commented)
+	if pr := findPR(t, sync(), 1); !pr.Files[1].IsDeleted() || len(fake.rest) != 0 {
+		t.Errorf("after a comment: files %+v, REST %v", pr.Files, fake.rest)
+	}
+}
+
+func TestSnapshotsWithoutDeletionsAreCompleted(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake)
+	ctx := context.Background()
+	if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {
+		t.Fatal(err)
+	}
+	// A snapshot as an older Greenlight saved it.
+	cached, _ := h.store.CachedPullRequests(ctx, h.repo)
+	old := cached[0].PullRequest
+	old.Files[0].Deleted = nil
+	if err := h.store.SaveCachedPullRequests(ctx, h.repo, []domain.PullRequest{old}, old.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	fake.reset()
+	items, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its only file has added lines, so no request is needed to know.
+	if d := findPR(t, items, 1).Files[0].Deleted; d == nil || *d || fake.count("details") != 0 || len(fake.rest) != 0 {
+		t.Errorf("deleted = %v, queries %v, REST %v", d, fake.queries, fake.rest)
+	}
+	if cached, _ = h.store.CachedPullRequests(ctx, h.repo); cached[0].PullRequest.Files[0].Deleted == nil {
+		t.Error("the completed snapshot was not saved")
 	}
 }

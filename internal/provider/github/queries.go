@@ -15,6 +15,7 @@ const (
 	volatileBatch  = 50  // pull requests per volatile-fields query; 100 comparisons can time out
 	viewedBatch    = 25  // pull requests per viewed-state query
 	filesPage      = 100 // the maximum GitHub allows
+	markBatch      = 20  // files marked as viewed per request; GitHub runs mutations one by one
 	threadsPage    = 50
 	listPages      = 10 // pages of 100 open pull requests per repo at most
 	maxExtraPages  = 30 // follow-up pages of files or threads per pull request
@@ -77,7 +78,7 @@ const stackFields = `
 
 const filesFragment = `fragment Files on PullRequestChangedFileConnection {
   pageInfo { hasNextPage endCursor }
-  nodes { path additions deletions viewerViewedState }
+  nodes { path additions deletions changeType viewerViewedState }
 }
 `
 
@@ -152,6 +153,18 @@ var viewedQuery = `query($ids: [ID!]!) {
 }
 ` + filesFragment
 
+// markViewedMutation marks n files as viewed, one alias per file (m0, m1,
+// ...), each with its own pull request id ($i0) and path ($f0).
+func markViewedMutation(n int) string {
+	var decl []string
+	var body strings.Builder
+	for i := range n {
+		decl = append(decl, fmt.Sprintf("$i%d: ID!, $f%d: String!", i, i))
+		fmt.Fprintf(&body, "  m%d: markFileAsViewed(input: {pullRequestId: $i%d, path: $f%d}) { clientMutationId }\n", i, i, i)
+	}
+	return "mutation(" + strings.Join(decl, ", ") + ") {\n" + body.String() + "}\n"
+}
+
 // The response shapes.
 
 type pageInfo struct {
@@ -167,6 +180,7 @@ type gqlFile struct {
 	Path              string `json:"path"`
 	Additions         int    `json:"additions"`
 	Deletions         int    `json:"deletions"`
+	ChangeType        string `json:"changeType"`
 	ViewerViewedState string `json:"viewerViewedState"`
 }
 

@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
+import { useMarkViewed } from "@/hooks/use-mark-viewed";
 import {
   appSettingsQuery,
   type Dashboard,
@@ -201,6 +202,7 @@ function DashboardBody({ dashboard, data, syncing }: { dashboard: Dashboard; dat
   const appNavigate = useAppNavigate();
   const [, setSearch] = useViewParams();
   const save = useMutation(saveDashboardViewMutation);
+  const markViewed = useMarkViewed(dashboard.id);
   const v = data.view;
   // What the dashboard opens with, resolved as Go resolves empty values.
   const defaults = {
@@ -249,7 +251,7 @@ function DashboardBody({ dashboard, data, syncing }: { dashboard: Dashboard; dat
       <TotalsHeader reviewing={v.reviewing} myPrs={v.myPrs} />
       <ViewControls {...controls} />
       {v.items.length > 0 ? (
-        <ItemList items={v.items} mode={v.mode} showRepo={data.repos.length > 1} />
+        <ItemList items={v.items} mode={v.mode} showRepo={data.repos.length > 1} markViewed={markViewed} />
       ) : firstSync ? (
         // The very first sync: nothing is cached yet.
         <div className="flex flex-col gap-3" aria-label="Fetching pull requests">

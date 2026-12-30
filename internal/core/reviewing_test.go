@@ -25,7 +25,8 @@ func TestReviewingExclusionCounts(t *testing.T) {
 		Additions: 30, Deletions: 5, Lines: 35, ViewedLines: 15, RemainingLines: 20,
 		LinesProgress: 15.0 / 35, FilesProgress: 0.5,
 		ExcludedFiles: 2, ExcludedLines: 900,
-		Categories: []CategoryTotals{}, CountedRemainingLines: 20,
+		MarkableFiles: 1,
+		Categories:    []CategoryTotals{},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("totals\n got %+v\nwant %+v", got, want)
@@ -273,7 +274,7 @@ func TestReviewingHeaderEstimate(t *testing.T) {
 		// viewed file's 100 are done, 1 of 3 files viewed.
 		Totals: ReviewTotals{Files: 3, ViewedFiles: 1, RemainingFiles: 2, Additions: 550, Lines: 550, ViewedLines: 100,
 			RemainingLines: 450, LinesProgress: 100.0 / 550, FilesProgress: 1.0 / 3, AuthorReplied: true, ReReview: true,
-			Categories: []CategoryTotals{}, CountedRemainingLines: 450}}
+			Categories: []CategoryTotals{}}}
 	if !reflect.DeepEqual(*h, want) {
 		t.Errorf("header\n got %+v\nwant %+v", *h, want)
 	}

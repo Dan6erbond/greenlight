@@ -212,7 +212,15 @@ type ChangedFile struct {
 	// provider (see Capabilities.ViewedFiles), for example from the file being
 	// unchanged since the version the account last reviewed.
 	Viewed bool `json:"viewed"`
+	// Deleted says whether the pull request deletes the file. It is nil when
+	// that is not known: the forge could not be asked, or the file comes from
+	// a snapshot cached before Greenlight recorded it. Such a snapshot is
+	// fetched again on the next sync (see provider.Changed).
+	Deleted *bool `json:"deleted"`
 }
+
+// IsDeleted reports whether the file is known to be deleted.
+func (f ChangedFile) IsDeleted() bool { return f.Deleted != nil && *f.Deleted }
 
 // LastReview describes the account's most recent review of a pull request.
 type LastReview struct {
