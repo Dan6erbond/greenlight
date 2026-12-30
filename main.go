@@ -21,6 +21,7 @@ func main() {
 	shell := NewShellService(os.Args[1:])
 	b := defaultBackend(shell.openMainWindow)
 	b.settings.onThemeChange = shell.applyTheme
+	shell.settings = b.settings
 	app := application.New(application.Options{
 		Name:        "Greenlight",
 		Description: "Pull request review progress across GitHub and GitLab",
@@ -39,6 +40,7 @@ func main() {
 		},
 		// Starting Greenlight again focuses the open window.
 		SingleInstance: shell.singleInstance(),
+		ShouldQuit:     shell.shouldQuit,
 		Windows: application.WindowsOptions{
 			// Closing the window hides it to the tray; the app ends through
 			// Quit.

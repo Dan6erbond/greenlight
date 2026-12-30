@@ -58,7 +58,9 @@ func init() {
 const (
 	RepoMenuOpen = "open"
 	// RepoMenuSplit opens the repo page beside the page that is open.
-	RepoMenuSplit    = "split"
+	RepoMenuSplit = "split"
+	// RepoMenuWindow opens the repo page in a window of its own.
+	RepoMenuWindow   = "window"
 	RepoMenuSettings = "settings"
 	RepoMenuRemove   = "remove"
 )
@@ -69,7 +71,7 @@ type RepoMenuEvent struct {
 	// Repo is the repo's page parameter as the frontend set it,
 	// "kind:host/path".
 	Repo string `json:"repo"`
-	// Action is "open", "split", "settings" or "remove".
+	// Action is "open", "split", "window", "settings" or "remove".
 	Action string `json:"action"`
 }
 
@@ -79,7 +81,9 @@ const (
 	DashboardMenuOpen = "open"
 	// DashboardMenuSplit opens the dashboard beside the page that is open.
 	DashboardMenuSplit = "split"
-	DashboardMenuEdit  = "edit"
+	// DashboardMenuWindow opens the dashboard in a window of its own.
+	DashboardMenuWindow = "window"
+	DashboardMenuEdit   = "edit"
 	// DashboardMenuDuplicate opens the dashboard sheet prefilled from the
 	// dashboard, to create a copy.
 	DashboardMenuDuplicate = "duplicate"
@@ -103,23 +107,31 @@ type ShellService struct {
 	// login (see startHiddenArg).
 	startHidden bool
 
+	// settings reaches the database, which keeps the extra windows.
+	settings *SettingsService
+	// restore opens the extra windows of the last run once.
+	restore sync.Once
+
 	mu     sync.Mutex
 	window *application.WebviewWindow
-	// theme is the stored theme, which the window's frame follows.
+	// pageWindows are the open extra windows, by their stored id.
+	pageWindows map[int64]*application.WebviewWindow
+	// theme is the stored theme, which the windows' frames follow.
 	theme store.Theme
-	// frameDark is whether the frame was last set dark, so the frame is
-	// only switched when that changes. frameKnown is false until the first
+	// frameDark is whether the frames were last set dark, so they are only
+	// switched when that changes. frameKnown is false until the first
 	// switch.
 	frameDark, frameKnown bool
-	// quitting is set when the user chose Quit, so closing the window then
-	// really closes it instead of hiding it to the tray.
+	// quitting is set once the app quits, so closing the main window then
+	// really closes it instead of hiding it to the tray, and the extra
+	// windows stay recorded for the next start.
 	quitting atomic.Bool
 }
 
 // NewShellService creates the shell; args are the process's arguments. Call
 // install once the app exists.
 func NewShellService(args []string) *ShellService {
-	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg), startupDisabled: startupDisabled}
+	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg), startupDisabled: startupDisabled, pageWindows: map[int64]*application.WebviewWindow{}}
 	s.badge = newBadge(s.mainWindow)
 	return s
 }
@@ -159,9 +171,13 @@ func badgeLabel(count int) string {
 }
 
 // Quit ends the app, unlike closing the window, which hides it to the tray.
-func (s *ShellService) Quit() {
+func (s *ShellService) Quit() { application.Get().Quit() }
+
+// shouldQuit lets the app quit, whatever asked for it, and notes that it
+// does.
+func (s *ShellService) shouldQuit() bool {
 	s.quitting.Store(true)
-	application.Get().Quit()
+	return true
 }
 
 // BackdropSupported reports whether the main window has a translucent
@@ -176,7 +192,7 @@ func (s *ShellService) BackdropSupported() bool {
 // native context menu.
 type DashboardMenuEvent struct {
 	DashboardID int64 `json:"dashboardId"`
-	// Action is "open", "split", "edit", "duplicate" or "delete".
+	// Action is "open", "split", "window", "edit", "duplicate" or "delete".
 	Action string `json:"action"`
 }
 
@@ -214,6 +230,7 @@ func (s *ShellService) install(app *application.App) {
 	dashboard := app.ContextMenu.New()
 	dashboard.Add("Open").OnClick(dashboardAction(DashboardMenuOpen))
 	dashboard.Add("Open in split view").OnClick(dashboardAction(DashboardMenuSplit))
+	dashboard.Add("Open in new window").OnClick(dashboardAction(DashboardMenuWindow))
 	dashboard.AddSeparator()
 	dashboard.Add("Edit dashboard…").OnClick(dashboardAction(DashboardMenuEdit))
 	dashboard.Add("Duplicate dashboard…").OnClick(dashboardAction(DashboardMenuDuplicate))
@@ -227,6 +244,7 @@ func (s *ShellService) install(app *application.App) {
 		repo := app.ContextMenu.New()
 		repo.Add("Open").OnClick(repoAction(RepoMenuOpen))
 		repo.Add("Open in split view").OnClick(repoAction(RepoMenuSplit))
+		repo.Add("Open in new window").OnClick(repoAction(RepoMenuWindow))
 		repo.AddSeparator()
 		repo.Add("Repo settings…").OnClick(repoAction(RepoMenuSettings))
 		if removable {
@@ -246,7 +264,7 @@ func repoAction(action string) func(*application.Context) {
 			application.Get().Logger.Warn("repo context menu without a repo", "data", ctx.ContextMenuData())
 			return
 		}
-		emit(EventRepoMenu, RepoMenuEvent{Repo: key, Action: action})
+		emitToCurrent(EventRepoMenu, RepoMenuEvent{Repo: key, Action: action})
 	}
 }
 
@@ -265,7 +283,7 @@ func dashboardAction(action string) func(*application.Context) {
 			application.Get().Logger.Warn("dashboard context menu without a dashboard id", "data", ctx.ContextMenuData())
 			return
 		}
-		emit(EventDashboardMenu, DashboardMenuEvent{DashboardID: id, Action: action})
+		emitToCurrent(EventDashboardMenu, DashboardMenuEvent{DashboardID: id, Action: action})
 	}
 }
 
@@ -297,35 +315,9 @@ func dashboardMenuID(data string) (int64, error) {
 // sidebar. The Mica backdrop (Windows 11) and the translucent backdrop
 // (macOS) show through the transparent parts of the page.
 func (s *ShellService) openMainWindow(theme store.Theme) {
-	winTheme, macAppearance := windowThemes(theme, systemDarkMode())
-	app := application.Get()
-	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:           "main",
-		Title:          "Greenlight",
-		Width:          1280,
-		Height:         832,
-		MinWidth:       480,
-		MinHeight:      480,
-		Frameless:      true,
-		BackgroundType: application.BackgroundTypeTranslucent,
-		URL:            "/",
-		Hidden:         s.startHidden,
-		// The page shows Greenlight's own context menus and hides the
-		// browser's (index.css sets --default-contextmenu), so text fields
-		// still get cut, copy and paste.
-		Windows: application.WindowsWindow{
-			Theme:                      winTheme,
-			BackdropType:               application.Mica,
-			NonClientRegionSupport:     true,
-			WebView2CompositionHosting: true,
-		},
-		Mac: application.MacWindow{
-			Appearance:              macAppearance,
-			Backdrop:                application.MacBackdropTranslucent,
-			TitleBar:                application.MacTitleBarHiddenInset,
-			InvisibleTitleBarHeight: 40,
-		},
-	})
+	opts := windowOptions("main", "/", theme)
+	opts.Hidden = s.startHidden
+	w := application.Get().Window.NewWithOptions(opts)
 	// Closing the window hides it to the tray; Quit in the tray menu, the app
 	// menu and the command palette ends the app.
 	//
@@ -345,8 +337,43 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 	s.mu.Lock()
 	s.window = w
 	s.theme = theme
-	s.frameDark, s.frameKnown = winTheme == application.Dark, true
+	s.frameDark, s.frameKnown = opts.Windows.Theme == application.Dark, true
 	s.mu.Unlock()
+	if !s.startHidden {
+		s.restorePageWindows()
+	}
+}
+
+// windowOptions are the options of a Greenlight window, the main one and the
+// extra ones alike.
+func windowOptions(name, url string, theme store.Theme) application.WebviewWindowOptions {
+	winTheme, macAppearance := windowThemes(theme, systemDarkMode())
+	return application.WebviewWindowOptions{
+		Name:           name,
+		Title:          "Greenlight",
+		Width:          1280,
+		Height:         832,
+		MinWidth:       480,
+		MinHeight:      480,
+		Frameless:      true,
+		BackgroundType: application.BackgroundTypeTranslucent,
+		URL:            url,
+		// The page shows Greenlight's own context menus and hides the
+		// browser's (index.css sets --default-contextmenu), so text fields
+		// still get cut, copy and paste.
+		Windows: application.WindowsWindow{
+			Theme:                      winTheme,
+			BackdropType:               application.Mica,
+			NonClientRegionSupport:     true,
+			WebView2CompositionHosting: true,
+		},
+		Mac: application.MacWindow{
+			Appearance:              macAppearance,
+			Backdrop:                application.MacBackdropTranslucent,
+			TitleBar:                application.MacTitleBarHiddenInset,
+			InvisibleTitleBarHeight: 40,
+		},
+	}
 }
 
 // windowThemes maps the stored theme to the themes Wails applies when it
@@ -386,13 +413,18 @@ func frameDark(theme store.Theme, systemDark bool) bool {
 }
 
 // showWindow brings the main window back from the tray, a minimised state or
-// behind other windows. It does not call Restore, which in Wails v3.1.0 also
-// un-maximises a maximised window.
+// behind other windows. After a hidden start, the extra windows of the last
+// run come with it.
 func (s *ShellService) showWindow() {
-	w := s.mainWindow()
-	if w == nil {
-		return
+	if w := s.mainWindow(); w != nil {
+		s.restorePageWindows()
+		bringToFront(w)
 	}
+}
+
+// bringToFront shows and focuses a window. It does not call Restore, which
+// in Wails v3.1.0 also un-maximises a maximised window.
+func bringToFront(w *application.WebviewWindow) {
 	w.Show()
 	if w.IsMinimised() {
 		w.UnMinimise()
@@ -407,8 +439,8 @@ func (s *ShellService) mainWindow() *application.WebviewWindow {
 	return s.window
 }
 
-// applyTheme stores the theme the user picked and gives the open window's
-// frame the matching light or dark look, so the Mica backdrop and the native
+// applyTheme stores the theme the user picked and gives the open windows'
+// frames the matching light or dark look, so the Mica backdrop and the native
 // menus match the page.
 func (s *ShellService) applyTheme(theme store.Theme) {
 	s.mu.Lock()
@@ -417,8 +449,8 @@ func (s *ShellService) applyTheme(theme store.Theme) {
 	application.InvokeSync(s.syncFrameTheme)
 }
 
-// syncFrameTheme sets the window's frame to the stored theme, reading the
-// current Windows setting for "system". It switches the frame only when its
+// syncFrameTheme sets the windows' frames to the stored theme, reading the
+// current Windows setting for "system". It switches the frames only when their
 // light or dark state changes, and leaves it alone in high-contrast mode, as
 // Wails does. It runs on the main thread.
 func (s *ShellService) syncFrameTheme() {
@@ -430,6 +462,9 @@ func (s *ShellService) syncFrameTheme() {
 	dark := frameDark(s.theme, systemDarkMode())
 	if s.frameKnown && s.frameDark == dark {
 		return
+	}
+	for _, w := range s.pageWindows {
+		setFrameDark(w, dark)
 	}
 	if setFrameDark(s.window, dark) {
 		s.frameDark, s.frameKnown = dark, true

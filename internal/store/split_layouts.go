@@ -168,6 +168,9 @@ func (p Page) key() string {
 	return repoKeyString(p.Repo.ProviderKind, p.Repo.ServerHost, p.Repo.RepoFullPath)
 }
 
+// Same reports whether both name the same page.
+func (p Page) Same(o Page) bool { return p.key() == o.key() }
+
 // pageID finds a page's row; sql.ErrNoRows when it has none.
 func pageID(ctx context.Context, q *db.Queries, p Page) (int64, error) {
 	if p.Repo == nil {
