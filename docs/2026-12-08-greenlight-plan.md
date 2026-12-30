@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main`, reviewed and committed: the backend, both forge clients, the native shell, the dashboard service, sheet, repo picker and reordering, dashboard and repo settings, the dashboard views for both modes, repo pages in the sidebar, file categories, and `GREENLIGHT_ENABLED_PROVIDERS`. Tests, the TypeScript check and `wails3 build` pass. Paused on 2026-12-10 near the 5-hour usage limit.
+**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The shared form components are being built.
 
-**Next**: the split view (needs your choice between panes in one window and separate windows; my recommendation is panes with shadcn's Resizable, so one sidebar highlights every open dashboard), the small category follow-ups, then the end-to-end check against real repos.
+**Next**: the shared form components, then the split view and separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
 
-**Needs you**: decide panes or windows for the split view, and say which usage limit applies when you resume. Nothing else blocks.
+**Needs you**: try four things in the new build that only work in the real app: the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -384,10 +384,18 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 </details>
 
-### 🟡 Category follow-ups from the review
-**Status**: open
+### ✅ ~~Category follow-ups from the review~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. Same-named categories with a different color or switch stay apart in the header, in a stable order, and segments use the shadcn tooltip. A category that reuses a broader one's name takes over its color and switch until changed.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: two minor points from the file categories review, 2026-12-10, plus the unreviewed parts.
 **Scope**: the dashboard header merges a category across repos into one entry with the first item's color and switch, so when repos disagree (one repo counts "Tests" in the estimate, another doesn't) the header ring colors and labels all of it alike; merge by name plus switch and color instead (`addCategory` in `internal/core/categories.go`). The header's category order follows the item sort; sort merged categories by a stable rank (app order, then name). The reviewer didn't reach the swatch picker and switch wiring in `frontend/src/components/settings/category-editor.tsx`, the repo settings page diff and the new tests; review those. Consider shadcn Tooltip instead of the native `title` tooltips on segments.
+
+</details>
+
 ### ✅ ~~Repo pages in the sidebar~~
 **Status**: done
 **Reason**: built, reviewed, fixed and merged on 2026-12-10; checked live against an internal GitLab in the browser pane against the server build.
@@ -410,61 +418,138 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
 
-### 🟡 One function decides which files count as viewed
-**Status**: open
+### ✅ ~~One function decides which files count as viewed~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. It is `FileRules.ConsideredViewed` in `internal/core/considered.go`. A file with several reasons counts as ignored first, then deleted, then category. Ignored files stay out of the totals, because one large lockfile would otherwise fill the circle by itself.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your architecture point, 2026-12-16. Build this first; the progress circle fix, deleted files counting as progress and the mark-as-viewed button all use it.
 **Scope**: a single Go function in `internal/core` is the one source of truth for the files that aren't viewed yet but count as viewed: deleted files, files matched by the ignore globs, and files in a category with the "counts as progress" switch on, from the app, dashboard and repo levels together. It returns each file with the reason it counts. The progress, the percentage, the time estimate's exclusions and the mark-as-viewed button all read from it; nothing else repeats these rules.
 
-### 🟡 Progress circle fills as fast as possible
-**Status**: open
+</details>
+
+### ✅ ~~Progress circle fills as fast as possible~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. The switch is now called "Counts as progress", and the migration turned it on for every existing category. The percentage equals the filled part of the ring.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your correction, 2026-12-11: I built the opposite of what you meant. Do this first in the next batch, or as its own batch if you ask for just this.
 **Scope**: the circle is there to feel progress quickly. A category with its switch on (rename it, e.g. "Counts as progress") has its files count as progress straight away, so test files raise the fill instead of sitting as an unfilled yellow segment; they still show in their color until viewed. Today `LinesProgress` in `internal/core/reviewing.go` is viewed lines over all lines, and the switch only takes lines out of the time estimate. The percentage must include files already viewed; check in the running app why it doesn't seem to (likely the re-review count after new pushes, or the label using the "since your review" range) and make the number match the fill. Keep the time estimate excluding those categories.
 
-### 🟡 Deleted files count as progress
-**Status**: open
+</details>
+
+### ✅ ~~Deleted files count as progress~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. GitHub reports deleted files with the files; for GitLab, Greenlight asks its list of diffs when a file has no added lines. A renamed file without changes holds back no lines but still counts as one unviewed file.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your request, 2026-12-16. Belongs with the progress circle fix above and can go in the same batch.
 **Scope**: today every file's lines are its additions plus its deletions (`internal/core/reviewing.go`), so a deleted file adds all its removed lines to the total, as GitLab's count does, but they only count as reviewed once the file is marked viewed. A deleted file needs no reading, so count its lines as progress straight away, like a category with "Counts as progress" on; keep them out of the time estimate. First check how GitHub and GitLab report a deleted file (status field, whether it can be marked viewed) and whether a renamed file with no changes shows up the same way.
 
-### 🟡 Mark ignored and "counts as progress" files as viewed on the forge
-**Status**: open
+</details>
+
+### ✅ ~~Mark ignored and "counts as progress" files as viewed on the forge~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. The button "Mark N files viewed" is on pull requests and stacks, on GitHub only. Greenlight reads the files again right before marking, so a restored file is not marked unread. It has only run against a mocked GitHub so far; try it once on one of your own pull requests.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your request, 2026-12-16. This is Greenlight's first write to GitHub or GitLab; the README says it only reads, so update that sentence with it.
 **Decision (2026-12-16)**: marking files viewed is an optional capability each provider declares. GitHub offers it through the `markFileAsViewed` GraphQL mutation. GitLab has no API for its "Viewed" checkboxes (they live in the browser), so it doesn't declare the capability and the button doesn't show on GitLab merge requests; Greenlight keeps no viewed marks of its own.
 **Scope**: a button on each pull request and on each stack ("Mark ignored and test files viewed", wording to settle) that marks the files of the "considered viewed" list (one Go function, described in "One function decides which files count as viewed") as viewed on the forge. It shows how many files it will mark, refreshes the item afterwards, and reports files the forge refused. Agents can't test the GitHub write against real repos (live checks are read-only), so it needs a mocked API test and a check by you on one of your own pull requests.
 
-### 🟡 Polish from your feedback of 2026-12-11
-**Status**: open
+</details>
+
+### ✅ ~~Polish from your feedback of 2026-12-11~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. The popover opens 4 pixels below the circle, the dialog no longer overflows, and "Changes since your review" sits beside the line count.
+
+<details>
+<summary>The original task</summary>
+
 **Scope**: the merge readiness popover sits too far from the progress circle; reduce its offset. The "Add a repository" dialog overflows horizontally; fix it with container queries and truncation. Move "Changes since your review" next to "1'967 lines since your review", since both describe the same thing.
 
-### 🟡 Settings page scrolls twice, and the dashboard sheet opens scrolled down
-**Status**: open
+</details>
+
+### ✅ ~~Settings page scrolls twice, and the dashboard sheet opens scrolled down~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. Hidden inputs beside the switches had stretched the page, and the repo search list had scrolled its first result into view.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your bug report, 2026-12-14.
 **Scope**: the Settings page shows two scrollbars because an empty section below the content makes the page taller than its scroll container; remove it so only one area scrolls. The edit dashboard sheet opens scrolled to the bottom instead of the top, where the focused name input is; it should open at the top (likely the autofocus scrolling a later field into view, or a scroll position kept from the last open).
 
-### 🟡 "Newest" sort in the Reviewing mode
-**Status**: open
+</details>
+
+### ✅ ~~"Newest" sort in the Reviewing mode~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your request, 2026-12-15.
 **Scope**: add a "Newest" sort to the Reviewing mode that orders pull requests by when they were opened, newest first, next to the existing sorts in `internal/core/sort.go` and the sort select. Stacks sort by their newest pull request.
 
-### 🟡 Switching modes resets the "Drafts" toggle
-**Status**: open
+</details>
+
+### ✅ ~~Switching modes resets the "Drafts" toggle~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. Every mode switch had overwritten the choice with the new mode's defaults. Dashboards and repo pages now keep a filter, sort and drafts choice per mode.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your bug report, 2026-12-15.
 **Scope**: turning "Drafts" on in Reviewing, switching to My PRs and back turns it off again. The toggle must survive the mode switch on dashboards and repo pages; check whether the mode switch drops the nuqs search param or whether the saved view default overwrites it, and keep each mode's own filter, sort and drafts choice.
 
-### 🟡 Quit the app from inside it
-**Status**: open
+</details>
+
+### ✅ ~~Quit the app from inside it~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. An app menu left of the logo and the command palette both offer "Quit Greenlight". Quitting the native app with close-to-tray on is not verified yet.
+
+<details>
+<summary>The original task</summary>
+
 **Scope**: an app menu left of the logo with "Quit Greenlight" (and room for later entries), plus a "Quit" entry in the command palette. Both call a backend method that really exits, not close-to-tray.
 
-### 🟡 Start at login, managed from the app
-**Status**: open
+</details>
+
+### ✅ ~~Start at login, managed from the app~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. The switch is in the "Startup" card in Settings. When Windows' own startup settings block Greenlight, the card says so. The real registration and the hidden start are not verified yet.
+
+<details>
+<summary>The original task</summary>
+
 **Scope**: a "Start Greenlight at login" switch in Settings, on Wails' own `AutostartManager` (Wails 3.1.0, `pkg/application/autostart_manager.go`; on Windows it writes a value under the user's `Run` registry key). Read the current state from the manager rather than storing it, and start minimized to the tray when launched at login.
 
-### 🟡 Taskbar and tray badge looks skewed
-**Status**: open
+</details>
+
+### ✅ ~~Taskbar and tray badge looks skewed~~
+**Status**: done
+**Reason**: built, reviewed, fixed and merged on 2026-12-30. Wails' badge drawing misplaces the digits when the display is scaled, so Greenlight draws the Windows badge itself. The rendered images are right at 100 % and 150 %; the real taskbar is not verified yet.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: your screenshot, 2026-12-14: the red count badge on the taskbar icon is squashed and off-center. Do this in the next batch you start.
 **Scope**: render the badge as a crisp circle at the icon's real pixel size (draw it at the target DPI instead of scaling a bitmap), centered digits, a "9+" form for large counts, and check it at 100 % and 150 % display scaling.
 
+</details>
+
 ### 🟡 Shared form components with TanStack Form's form composition
-**Status**: open
+**Status**: in progress
 **Notes**: today the three forms (dashboard sheet, review settings, repo settings) each call plain `useForm`; there is no `createFormHook`, so nothing uses `fieldComponents`, `formComponents`, `withForm` or `withFieldGroup` yet.
 **Scope**: create one `useAppForm` with `createFormHook`, register the shared field components (text, switch, select, tags, the category editor) as `fieldComponents`, the submit bar as `formComponents`, and turn the parts the three forms share (the category editor, the review settings) into `withFieldGroup` groups. Do it before the split view, which adds more forms.
 
