@@ -213,9 +213,9 @@ func TestReviewingSorts(t *testing.T) {
 		single(newPR(1, created(1), lines(50))),
 		single(newPR(2, created(2), lines(10))),
 		single(newPR(3, created(3), lines(500), lastReview(20))),
-		single(newPR(4, created(4), lines(200), thread(domain.Thread{StartedByMe: true, LastCommentAuthor: "alice"}))),
+		single(newPR(4, created(6), lines(200), thread(domain.Thread{StartedByMe: true, LastCommentAuthor: "alice"}))),
 		single(newPR(5, created(0), lines(10), requestedAt(10))),
-		stack("s", newPR(6, created(6), lines(3)), newPR(7, created(7), lines(4))),
+		stack("s", newPR(6, created(5), lines(3)), newPR(7, created(7), lines(4))),
 	}
 	tests := []struct {
 		name string
@@ -223,7 +223,9 @@ func TestReviewingSorts(t *testing.T) {
 		want []string
 	}{
 		{"quick wins", domain.SortQuickWins, []string{"4", "3", "6+7", "2", "5", "1"}},
-		{"waiting longest", domain.SortWaitingLongest, []string{"1", "2", "3", "4", "6+7", "5"}},
+		{"waiting longest", domain.SortWaitingLongest, []string{"1", "2", "3", "6+7", "4", "5"}},
+		// The stack sorts by its newest pull request, not its first.
+		{"newest", domain.SortNewest, []string{"6+7", "4", "3", "2", "1", "5"}},
 		{"a My PRs sort falls back to quick wins", domain.SortNeedsMyAction, []string{"4", "3", "6+7", "2", "5", "1"}},
 	}
 	for _, tt := range tests {
@@ -234,8 +236,12 @@ func TestReviewingSorts(t *testing.T) {
 			if got := numbers(v); !slices.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
-			if tt.sort == domain.SortWaitingLongest && v.Sort != tt.sort || tt.sort != domain.SortWaitingLongest && v.Sort != domain.SortQuickWins {
-				t.Errorf("effective sort = %v", v.Sort)
+			want := tt.sort
+			if !want.FitsMode(domain.ModeReviewing) {
+				want = domain.SortQuickWins
+			}
+			if v.Sort != want {
+				t.Errorf("effective sort = %v, want %v", v.Sort, want)
 			}
 		})
 	}

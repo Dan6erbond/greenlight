@@ -52,7 +52,7 @@ export function AddRepoDialog() {
   return (
     <Dialog open={open} onOpenChange={setAddRepoOpen}>
       <DialogContent
-        className="@container sm:max-w-xl"
+        className="@container grid-cols-1 sm:max-w-xl"
         onEscapeKeyDown={(e) => {
           if (escapeClearsSearch(e)) e.preventDefault();
         }}

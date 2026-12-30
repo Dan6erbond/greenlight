@@ -58,7 +58,7 @@ func (q *Queries) DeleteSidebarRepo(ctx context.Context, arg DeleteSidebarRepoPa
 }
 
 const getRepoView = `-- name: GetRepoView :one
-SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts
+SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts
 FROM repo_views
 WHERE provider_kind = ? AND server_host = ? AND repo_full_path = ?
 `
@@ -80,12 +80,15 @@ func (q *Queries) GetRepoView(ctx context.Context, arg GetRepoViewParams) (RepoV
 		&i.Filter,
 		&i.Sort,
 		&i.ShowDrafts,
+		&i.OtherFilter,
+		&i.OtherSort,
+		&i.OtherShowDrafts,
 	)
 	return i, err
 }
 
 const listRepoViews = `-- name: ListRepoViews :many
-SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts
+SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts
 FROM repo_views
 ORDER BY provider_kind, server_host, repo_full_path
 `
@@ -107,6 +110,9 @@ func (q *Queries) ListRepoViews(ctx context.Context) ([]RepoView, error) {
 			&i.Filter,
 			&i.Sort,
 			&i.ShowDrafts,
+			&i.OtherFilter,
+			&i.OtherSort,
+			&i.OtherShowDrafts,
 		); err != nil {
 			return nil, err
 		}
@@ -160,20 +166,24 @@ func (q *Queries) ListSidebarRepos(ctx context.Context) ([]SidebarRepo, error) {
 }
 
 const upsertRepoView = `-- name: UpsertRepoView :exec
-INSERT INTO repo_views (provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repo_views (provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (provider_kind, server_host, repo_full_path)
-DO UPDATE SET mode = excluded.mode, filter = excluded.filter, sort = excluded.sort, show_drafts = excluded.show_drafts
+DO UPDATE SET mode = excluded.mode, filter = excluded.filter, sort = excluded.sort, show_drafts = excluded.show_drafts,
+    other_filter = excluded.other_filter, other_sort = excluded.other_sort, other_show_drafts = excluded.other_show_drafts
 `
 
 type UpsertRepoViewParams struct {
-	ProviderKind string
-	ServerHost   string
-	RepoFullPath string
-	Mode         string
-	Filter       string
-	Sort         string
-	ShowDrafts   int64
+	ProviderKind    string
+	ServerHost      string
+	RepoFullPath    string
+	Mode            string
+	Filter          string
+	Sort            string
+	ShowDrafts      int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
 }
 
 func (q *Queries) UpsertRepoView(ctx context.Context, arg UpsertRepoViewParams) error {
@@ -185,6 +195,9 @@ func (q *Queries) UpsertRepoView(ctx context.Context, arg UpsertRepoViewParams) 
 		arg.Filter,
 		arg.Sort,
 		arg.ShowDrafts,
+		arg.OtherFilter,
+		arg.OtherSort,
+		arg.OtherShowDrafts,
 	)
 	return err
 }

@@ -126,11 +126,15 @@ func TestRepoViewDefaultsAndModeSwitch(t *testing.T) {
 	if v, err = s.SaveRepoView(ctx, key, RepoViewInput{Filter: domain.FilterAllOpen}); err != nil || v.Filter != domain.FilterAllOpen || v.Mode != domain.ModeReviewing {
 		t.Fatalf("SaveRepoView(filter) = %+v, %v", v, err)
 	}
-	// A new mode takes its default sort and drafts setting; the filter stays.
+	show := true
+	if v, err = s.SaveRepoView(ctx, key, RepoViewInput{ShowDrafts: &show}); err != nil || !v.ShowDrafts {
+		t.Fatalf("SaveRepoView(drafts) = %+v, %v", v, err)
+	}
+	// A mode not used yet opens with its own defaults.
 	if v, err = s.SaveRepoView(ctx, key, RepoViewInput{Mode: domain.ModeMyPRs}); err != nil {
 		t.Fatal(err)
 	}
-	if v.Sort != domain.SortNeedsMyAction || !v.ShowDrafts || v.Filter != domain.FilterAllOpen {
+	if v.Sort != domain.SortNeedsMyAction || !v.ShowDrafts || v.Filter != domain.FilterNeedsMyReview {
 		t.Fatalf("after switching to My PRs: %+v", v)
 	}
 	hide := false
@@ -140,6 +144,14 @@ func TestRepoViewDefaultsAndModeSwitch(t *testing.T) {
 	// Stored, and read back in any casing.
 	if again, err := s.RepoView(ctx, RepoKey{ProviderKind: "GitLab", ServerHost: "GIT.example.com", RepoFullPath: "Group/App"}); err != nil || again.Sort != domain.SortNewest || again.Mode != domain.ModeMyPRs {
 		t.Fatalf("RepoView = %+v, %v", again, err)
+	}
+
+	// Each mode comes back with the filter, sort and drafts it was left with.
+	if v, err = s.SaveRepoView(ctx, key, RepoViewInput{Mode: domain.ModeReviewing}); err != nil || v.Filter != domain.FilterAllOpen || v.Sort != domain.SortQuickWins || !v.ShowDrafts {
+		t.Fatalf("back in Reviewing: %+v, %v", v, err)
+	}
+	if v, err = s.SaveRepoView(ctx, key, RepoViewInput{Mode: domain.ModeMyPRs}); err != nil || v.Filter != domain.FilterNeedsMyReview || v.Sort != domain.SortNewest || v.ShowDrafts {
+		t.Fatalf("back in My PRs: %+v, %v", v, err)
 	}
 
 	_, err = s.SaveRepoView(ctx, key, RepoViewInput{Sort: domain.SortQuickWins})

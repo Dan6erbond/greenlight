@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { Copy, FolderGit2, FolderPlus, PanelLeft, Plus, RefreshCw, Settings } from "lucide-react";
+import { Copy, FolderGit2, FolderPlus, PanelLeft, Plus, Power, RefreshCw, Settings } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -15,7 +15,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { useSidebar } from "@/components/ui/sidebar";
-import { dashboardsQuery, refreshActive, repoParamOf, sidebarReposQuery } from "@/lib/api";
+import { dashboardsQuery, quitApp, refreshActive, repoParamOf, sidebarReposQuery } from "@/lib/api";
 import { openDuplicateDashboard, openNewDashboard, setAddRepoOpen, setPaletteOpen, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { themes, useSetTheme } from "./theme";
@@ -134,6 +134,10 @@ export function CommandPalette() {
               <PanelLeft aria-hidden />
               Toggle sidebar
               <CommandShortcut>{formatHotkey("Mod+B")}</CommandShortcut>
+            </CommandItem>
+            <CommandItem keywords={["exit", "close"]} onSelect={run(() => void quitApp())}>
+              <Power aria-hidden />
+              Quit Greenlight
             </CommandItem>
           </CommandGroup>
           <CommandSeparator />

@@ -10,21 +10,19 @@ import (
 
 func TestBadgeLabel(t *testing.T) {
 	cases := []struct {
-		count  int
-		label  string
-		showIt bool
+		count int
+		label string
 	}{
-		{-3, "", false},
-		{0, "", false},
-		{1, "1", true},
-		{99, "99", true},
-		{100, "99+", true},
-		{12345, "99+", true},
+		{-3, ""},
+		{0, ""},
+		{1, "1"},
+		{9, "9"},
+		{10, "9+"},
+		{12345, "9+"},
 	}
 	for _, c := range cases {
-		label, ok := badgeLabel(c.count)
-		if label != c.label || ok != c.showIt {
-			t.Errorf("badgeLabel(%d) = %q, %v; want %q, %v", c.count, label, ok, c.label, c.showIt)
+		if label := badgeLabel(c.count); label != c.label {
+			t.Errorf("badgeLabel(%d) = %q; want %q", c.count, label, c.label)
 		}
 	}
 }

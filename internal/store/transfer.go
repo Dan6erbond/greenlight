@@ -68,6 +68,7 @@ type dashboardFile struct {
 	Repos           []PinnedRepo         `yaml:"repos"`
 	ExcludedAuthors []string             `yaml:"excludedAuthors"`
 	Categories      []Category           `yaml:"categories"`
+	OtherMode       ModeView             `yaml:"otherMode"`
 }
 
 // Export reads every setting in one consistent read transaction. Dashboards
@@ -153,7 +154,7 @@ func ParseSnapshot(r io.Reader) (Snapshot, error) {
 		snap.Dashboards[i] = Dashboard{
 			ID: d.ID, Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
 			ShowDrafts: showDrafts, Position: i, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
-			Categories: d.Categories,
+			Categories: d.Categories, OtherMode: d.OtherMode,
 		}
 	}
 	return snap, nil
@@ -236,12 +237,14 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 				params := db.InsertDashboardParams{
 					Name: d.Name, Mode: string(d.Mode), DefaultFilter: string(d.DefaultFilter),
 					DefaultSort: string(d.DefaultSort), ShowDrafts: boolInt(d.ShowDrafts), Position: int64(i),
+					OtherFilter: string(d.OtherMode.Filter), OtherSort: string(d.OtherMode.Sort), OtherShowDrafts: boolInt(d.OtherMode.ShowDrafts),
 				}
 				var err error
 				if id != 0 {
 					err = q.InsertDashboardWithID(ctx, db.InsertDashboardWithIDParams{
 						ID: id, Name: params.Name, Mode: params.Mode, DefaultFilter: params.DefaultFilter,
 						DefaultSort: params.DefaultSort, ShowDrafts: params.ShowDrafts, Position: params.Position,
+						OtherFilter: params.OtherFilter, OtherSort: params.OtherSort, OtherShowDrafts: params.OtherShowDrafts,
 					})
 				} else {
 					id, err = q.InsertDashboard(ctx, params)
@@ -337,13 +340,13 @@ func normalizeSnapshot(snap Snapshot) (Snapshot, error) {
 		in, err := normalizeDashboard(DashboardInput{
 			Name: d.Name, Mode: d.Mode, DefaultFilter: d.DefaultFilter, DefaultSort: d.DefaultSort,
 			ShowDrafts: &d.ShowDrafts, Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors,
-			Categories: d.Categories,
+			Categories: d.Categories, OtherMode: d.OtherMode,
 		})
 		p.addErr(err)
 		dashboards[i] = Dashboard{
 			ID: d.ID, Name: in.Name, Mode: in.Mode, DefaultFilter: in.DefaultFilter, DefaultSort: in.DefaultSort,
 			ShowDrafts: d.ShowDrafts, Position: i, Repos: in.Repos, ExcludedAuthors: in.ExcludedAuthors,
-			Categories: in.Categories,
+			Categories: in.Categories, OtherMode: in.OtherMode,
 		}
 	}
 	snap.Dashboards = dashboards

@@ -239,8 +239,8 @@ function RepoHeader({ entry, syncing, onRefresh }: { entry: SidebarRepo; syncing
  * The repo's problems, the mode switch, totals, view controls and items. A
  * choice is shown at once through the URL and saved as the page's stored
  * choice; once the save lands the URL drops it again, as on a dashboard
- * page. A new mode also drops the sort and drafts overrides, because Go
- * gives the mode its own defaults.
+ * page. A new mode also drops the other overrides, because Go keeps a
+ * filter, sort and drafts choice per mode.
  */
 function RepoBody({
   repo,
@@ -265,7 +265,7 @@ function RepoBody({
     drafts: stored.showDrafts,
   };
   const choose = (param: "mode" | "filter" | "sort" | "drafts", value: string | boolean, saved: RepoViewOptions) => {
-    const reset = param === "mode" ? { sort: null, drafts: null } : {};
+    const reset = param === "mode" ? { filter: null, sort: null, drafts: null } : {};
     if (value === defaults[param]) {
       void setSearch({ [param]: null, ...reset });
       return;

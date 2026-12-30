@@ -24,20 +24,21 @@ WHERE provider_kind = ? AND server_host = ? AND repo_full_path = ?;
 DELETE FROM sidebar_repos;
 
 -- name: GetRepoView :one
-SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts
+SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts
 FROM repo_views
 WHERE provider_kind = ? AND server_host = ? AND repo_full_path = ?;
 
 -- name: ListRepoViews :many
-SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts
+SELECT provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts
 FROM repo_views
 ORDER BY provider_kind, server_host, repo_full_path;
 
 -- name: UpsertRepoView :exec
-INSERT INTO repo_views (provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repo_views (provider_kind, server_host, repo_full_path, mode, filter, sort, show_drafts, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (provider_kind, server_host, repo_full_path)
-DO UPDATE SET mode = excluded.mode, filter = excluded.filter, sort = excluded.sort, show_drafts = excluded.show_drafts;
+DO UPDATE SET mode = excluded.mode, filter = excluded.filter, sort = excluded.sort, show_drafts = excluded.show_drafts,
+    other_filter = excluded.other_filter, other_sort = excluded.other_sort, other_show_drafts = excluded.other_show_drafts;
 
 -- name: DeleteAllRepoViews :exec
 DELETE FROM repo_views;

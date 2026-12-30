@@ -20,6 +20,7 @@ export {
 } from "./models.js";
 
 export type {
+    AutostartState,
     DashboardData,
     DashboardMenuEvent,
     DashboardSync,

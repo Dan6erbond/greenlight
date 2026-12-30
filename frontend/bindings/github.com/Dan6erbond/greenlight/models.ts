@@ -12,6 +12,30 @@ import * as domain$0 from "./internal/domain/models.js";
 import * as store$0 from "./internal/store/models.js";
 
 /**
+ * AutostartState is whether Greenlight starts at login.
+ */
+export interface AutostartState {
+    /**
+     * Supported is false where the platform has no start at login, such as a
+     * server build.
+     */
+    "supported": boolean;
+    "enabled": boolean;
+
+    /**
+     * DisabledBySystem is set when Greenlight is registered but the user
+     * turned it off in Windows' startup settings, which only they can undo.
+     * Enabled is false then.
+     */
+    "disabledBySystem": boolean;
+
+    /**
+     * StartsHidden is whether a start at login is known to stay in the tray.
+     */
+    "startsHidden": boolean;
+}
+
+/**
  * DashboardData is a dashboard's view with the state of its pinned repos.
  */
 export interface DashboardData {
@@ -303,8 +327,8 @@ export interface RepoStatus {
 /**
  * RepoViewOptions override a repo page's stored choices for one view, for
  * example from the page's mode switch, filter and sort. Empty values take
- * the stored choices; a mode other than the stored one takes that mode's
- * default sort and drafts setting unless they are given too.
+ * the stored choices; a mode other than the stored one takes the filter, sort
+ * and drafts setting kept for that mode unless they are given too.
  */
 export interface RepoViewOptions {
     "mode": domain$0.DashboardMode;

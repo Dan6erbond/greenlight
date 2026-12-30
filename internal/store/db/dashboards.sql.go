@@ -49,7 +49,7 @@ func (q *Queries) DeleteExcludedAuthors(ctx context.Context, dashboardID int64) 
 }
 
 const getDashboard = `-- name: GetDashboard :one
-SELECT id, name, mode, default_filter, default_sort, show_drafts, position
+SELECT id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts
 FROM dashboards
 WHERE id = ?
 `
@@ -65,6 +65,9 @@ func (q *Queries) GetDashboard(ctx context.Context, id int64) (Dashboard, error)
 		&i.DefaultSort,
 		&i.ShowDrafts,
 		&i.Position,
+		&i.OtherFilter,
+		&i.OtherSort,
+		&i.OtherShowDrafts,
 	)
 	return i, err
 }
@@ -95,18 +98,21 @@ func (q *Queries) GetDashboardRepo(ctx context.Context, arg GetDashboardRepoPara
 }
 
 const insertDashboard = `-- name: InsertDashboard :one
-INSERT INTO dashboards (name, mode, default_filter, default_sort, show_drafts, position)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO dashboards (name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertDashboardParams struct {
-	Name          string
-	Mode          string
-	DefaultFilter string
-	DefaultSort   string
-	ShowDrafts    int64
-	Position      int64
+	Name            string
+	Mode            string
+	DefaultFilter   string
+	DefaultSort     string
+	ShowDrafts      int64
+	Position        int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
 }
 
 func (q *Queries) InsertDashboard(ctx context.Context, arg InsertDashboardParams) (int64, error) {
@@ -117,6 +123,9 @@ func (q *Queries) InsertDashboard(ctx context.Context, arg InsertDashboardParams
 		arg.DefaultSort,
 		arg.ShowDrafts,
 		arg.Position,
+		arg.OtherFilter,
+		arg.OtherSort,
+		arg.OtherShowDrafts,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -150,18 +159,21 @@ func (q *Queries) InsertDashboardRepo(ctx context.Context, arg InsertDashboardRe
 }
 
 const insertDashboardWithID = `-- name: InsertDashboardWithID :exec
-INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDashboardWithIDParams struct {
-	ID            int64
-	Name          string
-	Mode          string
-	DefaultFilter string
-	DefaultSort   string
-	ShowDrafts    int64
-	Position      int64
+	ID              int64
+	Name            string
+	Mode            string
+	DefaultFilter   string
+	DefaultSort     string
+	ShowDrafts      int64
+	Position        int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
 }
 
 func (q *Queries) InsertDashboardWithID(ctx context.Context, arg InsertDashboardWithIDParams) error {
@@ -173,6 +185,9 @@ func (q *Queries) InsertDashboardWithID(ctx context.Context, arg InsertDashboard
 		arg.DefaultSort,
 		arg.ShowDrafts,
 		arg.Position,
+		arg.OtherFilter,
+		arg.OtherSort,
+		arg.OtherShowDrafts,
 	)
 	return err
 }
@@ -323,7 +338,7 @@ func (q *Queries) ListDashboardRepos(ctx context.Context, dashboardID int64) ([]
 
 const listDashboards = `-- name: ListDashboards :many
 
-SELECT id, name, mode, default_filter, default_sort, show_drafts, position
+SELECT id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts
 FROM dashboards
 ORDER BY position, id
 `
@@ -346,6 +361,9 @@ func (q *Queries) ListDashboards(ctx context.Context) ([]Dashboard, error) {
 			&i.DefaultSort,
 			&i.ShowDrafts,
 			&i.Position,
+			&i.OtherFilter,
+			&i.OtherSort,
+			&i.OtherShowDrafts,
 		); err != nil {
 			return nil, err
 		}
@@ -417,17 +435,21 @@ func (q *Queries) SetDashboardPosition(ctx context.Context, arg SetDashboardPosi
 
 const updateDashboard = `-- name: UpdateDashboard :execrows
 UPDATE dashboards
-SET name = ?, mode = ?, default_filter = ?, default_sort = ?, show_drafts = ?
+SET name = ?, mode = ?, default_filter = ?, default_sort = ?, show_drafts = ?,
+    other_filter = ?, other_sort = ?, other_show_drafts = ?
 WHERE id = ?
 `
 
 type UpdateDashboardParams struct {
-	Name          string
-	Mode          string
-	DefaultFilter string
-	DefaultSort   string
-	ShowDrafts    int64
-	ID            int64
+	Name            string
+	Mode            string
+	DefaultFilter   string
+	DefaultSort     string
+	ShowDrafts      int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
+	ID              int64
 }
 
 func (q *Queries) UpdateDashboard(ctx context.Context, arg UpdateDashboardParams) (int64, error) {
@@ -437,6 +459,9 @@ func (q *Queries) UpdateDashboard(ctx context.Context, arg UpdateDashboardParams
 		arg.DefaultFilter,
 		arg.DefaultSort,
 		arg.ShowDrafts,
+		arg.OtherFilter,
+		arg.OtherSort,
+		arg.OtherShowDrafts,
 		arg.ID,
 	)
 	if err != nil {

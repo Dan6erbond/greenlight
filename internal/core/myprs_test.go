@@ -317,7 +317,7 @@ func TestMyPRsSortFallsBack(t *testing.T) {
 			t.Errorf("sort %q became %q, want needs my action", s, v.Sort)
 		}
 	}
-	for _, s := range []domain.Sort{domain.SortRecentlyUpdated, domain.SortNewest, domain.SortClosestToMerge} {
+	for _, s := range []domain.Sort{domain.SortRecentlyUpdated, domain.SortClosestToMerge} {
 		in := input(domain.ModeReviewing, single(newPR(1)))
 		in.Sort = s
 		if v := BuildDashboard(in); v.Sort != domain.SortQuickWins {
