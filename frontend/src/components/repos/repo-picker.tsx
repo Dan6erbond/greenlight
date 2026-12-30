@@ -2,6 +2,7 @@ import { useDebouncedValue } from "@tanstack/react-pacer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Archive, Check, Lock, TriangleAlert } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
+import { fieldLabel, fieldRow } from "@/components/form/field-layout";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,15 +17,6 @@ import {
   repoKeyOf,
   repoSearchQuery,
 } from "@/lib/api";
-
-/**
- * The layout of a labelled field against the width of the surrounding
- * container (the sheet's form body, the add-repo dialog): label above the
- * control when narrow, a label column beside it once there is room.
- */
-export const fieldRow = "grid grid-cols-1 gap-2 @lg:grid-cols-[8rem_minmax(0,1fr)] @lg:gap-x-4";
-export const fieldLabel = "self-start @lg:pt-2.5";
-export const fieldBody = "flex min-w-0 flex-col gap-2";
 
 /** An account with the name of its provider, for the account picker. */
 type PickableAccount = Account & { providerName: string };

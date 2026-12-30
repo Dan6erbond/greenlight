@@ -1,4 +1,4 @@
-import { useForm } from "@tanstack/react-form";
+import { formOptions } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
@@ -6,12 +6,9 @@ import { GripVertical, Settings2, TriangleAlert, X } from "lucide-react";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import {
-  CategoryEditor,
-  categoriesFromDrafts,
-  categoryDrafts,
-  categoryDraftsSchema,
-} from "@/components/settings/category-editor";
+import { useAppForm, withForm } from "@/components/form/app-form";
+import { fieldBody, fieldLabel, fieldRow } from "@/components/form/field-layout";
+import { categoriesFromDrafts, categoryDrafts, categoryDraftsSchema } from "@/components/settings/category-editor";
 import { dashboardModes, modeInfo } from "@/components/shell/dashboard-mode";
 import {
   AlertDialog,
@@ -24,9 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -37,9 +32,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
-import { Switch } from "@/components/ui/switch";
 import { TagsInput, TagsInputInput, TagsInputItem, TagsInputList } from "@/components/ui/tags-input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   appSettingsQuery,
   createDashboardMutation,
@@ -54,7 +47,7 @@ import {
   updateDashboardMutation,
 } from "@/lib/api";
 import { closeDashboardSheet, shellStore } from "@/stores/shell";
-import { escapeClearsSearch, fieldBody, fieldLabel, fieldRow, pinnedRepoOf, RepoPicker } from "@/components/repos/repo-picker";
+import { escapeClearsSearch, pinnedRepoOf, RepoPicker } from "@/components/repos/repo-picker";
 import { defaultShowDrafts, defaultSortOf, filterInfo, reviewFilters, sortsByMode } from "@/components/review/options";
 
 const filterSchema = z.enum([domain.Filter.FilterNeedsMyReview, domain.Filter.FilterNotMine, domain.Filter.FilterAllOpen]);
@@ -81,13 +74,6 @@ const sheetSchema = z.object({
 });
 
 type SheetValues = z.infer<typeof sheetSchema>;
-
-/**
- * Segmented choices whose options keep their full text: they share the row
- * while they fit and wrap onto a second row when they do not.
- */
-const wrappingGroup = "w-full flex-wrap";
-const wrappingItem = "h-10 flex-1 basis-auto";
 
 /**
  * The logins trimmed, with later duplicates dropped. Logins compare as Go's
@@ -194,10 +180,35 @@ export function DashboardSheet() {
   );
 }
 
+/** The form's values for a new dashboard, for `source`, or for a copy of it named "<name> copy". */
+function sheetValues(source?: Dashboard, duplicate = false): SheetValues {
+  const mode = (source?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing;
+  const otherMode =
+    mode === domain.DashboardMode.ModeReviewing ? domain.DashboardMode.ModeMyPRs : domain.DashboardMode.ModeReviewing;
+  return {
+    name: source ? (duplicate ? `${source.name} copy` : source.name) : "",
+    mode,
+    defaultFilter: filterInfo(source?.defaultFilter ?? "").value,
+    defaultSort: defaultSortOf(mode, source?.defaultSort),
+    showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
+    otherMode: {
+      filter: filterInfo(source?.otherMode.filter ?? "").value,
+      sort: defaultSortOf(otherMode, source?.otherMode.sort),
+      showDrafts: source?.otherMode.showDrafts ?? defaultShowDrafts(otherMode),
+    },
+    excludedAuthors: source?.excludedAuthors ?? [],
+    categories: categoryDrafts(source?.categories ?? []),
+    repos: source?.repos ?? [],
+  };
+}
+
+/** What the form and its sections share; the form replaces the values with its dashboard's. */
+const sheetForm = formOptions({ defaultValues: sheetValues(), validators: { onSubmit: sheetSchema } });
+
 /**
  * The sheet's form. Without a source it creates a dashboard; with one it
  * edits it or, when `duplicate` is set, creates a new dashboard prefilled
- * from it and named "<name> copy".
+ * from it.
  */
 function DashboardForm({
   source,
@@ -213,27 +224,9 @@ function DashboardForm({
   const update = useMutation(updateDashboardMutation);
   const app = useQuery(appSettingsQuery);
   const existing = duplicate ? undefined : source;
-  const mode = (source?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing;
-  const otherMode =
-    mode === domain.DashboardMode.ModeReviewing ? domain.DashboardMode.ModeMyPRs : domain.DashboardMode.ModeReviewing;
-  const defaultValues: SheetValues = {
-    name: source ? (duplicate ? `${source.name} copy` : source.name) : "",
-    mode,
-    defaultFilter: filterInfo(source?.defaultFilter ?? "").value,
-    defaultSort: defaultSortOf(mode, source?.defaultSort),
-    showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
-    otherMode: {
-      filter: filterInfo(source?.otherMode.filter ?? "").value,
-      sort: defaultSortOf(otherMode, source?.otherMode.sort),
-      showDrafts: source?.otherMode.showDrafts ?? defaultShowDrafts(otherMode),
-    },
-    excludedAuthors: source?.excludedAuthors ?? [],
-    categories: categoryDrafts(source?.categories ?? []),
-    repos: source?.repos ?? [],
-  };
-  const form = useForm({
-    defaultValues,
-    validators: { onSubmit: sheetSchema },
+  const form = useAppForm({
+    ...sheetForm,
+    defaultValues: sheetValues(source, duplicate),
     onSubmit: async ({ value }) => {
       const input = {
         name: value.name.trim(),
@@ -265,174 +258,123 @@ function DashboardForm({
   useImperativeHandle(ref, () => ({ isDirty: () => form.state.isDirty }), [form]);
 
   return (
-    <form
-      className="flex min-h-0 flex-1 flex-col"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void form.handleSubmit();
-      }}
-    >
-      {/* The form lays its fields out against the sheet's own width (a
-          container), not the window's: labels above the controls in a
-          narrow sheet, beside them in a wide one. */}
-      <div className="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-        <form.Field name="name">
+    <form.AppForm>
+      <form.Form className="flex min-h-0 flex-1 flex-col">
+        {/* The form lays its fields out against the sheet's own width (a
+            container), not the window's: labels above the controls in a
+            narrow sheet, beside them in a wide one. */}
+        <div className="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
+          <NameAndMode form={form} duplicate={duplicate} />
+          <ShownPullRequests form={form} />
+          <form.AppField name="categories">
+            {(field) => (
+              <field.CategoryEditor
+                label="File categories"
+                description="Added to the app-wide categories on every repo this dashboard pins. Use an existing category's name to add globs to it, or a new name for a category of this dashboard's own."
+                broader={app.data?.categories}
+              />
+            )}
+          </form.AppField>
+          <Repos form={form} />
+        </div>
+        <SheetFooter className="flex-row justify-end border-t">
+          <Button type="button" variant="outline" className="h-10" onClick={closeDashboardSheet}>
+            Cancel
+          </Button>
+          <form.SubmitButton label={existing ? "Save" : "Create dashboard"} allowUnchanged />
+        </SheetFooter>
+      </form.Form>
+    </form.AppForm>
+  );
+}
+
+/** The dashboard's name and its mode. */
+const NameAndMode = withForm({
+  ...sheetForm,
+  props: { duplicate: false },
+  render: ({ form, duplicate }) => (
+    <>
+      <form.AppField name="name">
+        {(field) => (
+          <field.TextField
+            label="Name"
+            autoFocus
+            // A copy's name is meant to be changed, so it starts selected.
+            onFocus={duplicate ? (e) => e.currentTarget.select() : undefined}
+            autoComplete="off"
+          />
+        )}
+      </form.AppField>
+      <form.AppField
+        name="mode"
+        listeners={{
+          // Each mode keeps its own filter, sort and drafts choice: the
+          // shown ones trade places with the kept ones.
+          onChange: () => {
+            const { defaultFilter, defaultSort, showDrafts, otherMode } = form.state.values;
+            form.setFieldValue("defaultFilter", otherMode.filter);
+            form.setFieldValue("defaultSort", otherMode.sort);
+            form.setFieldValue("showDrafts", otherMode.showDrafts);
+            form.setFieldValue("otherMode", { filter: defaultFilter, sort: defaultSort, showDrafts });
+          },
+        }}
+      >
+        {(field) => (
+          <field.ToggleField label="Mode" options={dashboardModes} help={modeInfo(field.state.value).description} />
+        )}
+      </form.AppField>
+    </>
+  ),
+});
+
+/** Which pull requests the dashboard shows, and in what order. */
+const ShownPullRequests = withForm({
+  ...sheetForm,
+  render: function ShownPullRequests({ form }) {
+    const mode = useSelector(form.store, (s) => s.values.mode);
+    return (
+      <>
+        {mode === domain.DashboardMode.ModeReviewing ? (
+          <form.AppField name="defaultFilter">
+            {(field) => (
+              <field.ToggleField
+                label="Default filter"
+                options={reviewFilters}
+                help={`${filterInfo(field.state.value).description} The dashboard opens with this filter. A filter chosen on its page becomes the new default.`}
+              />
+            )}
+          </form.AppField>
+        ) : null}
+        <form.AppField name="defaultSort">
           {(field) => (
-            <div className={fieldRow}>
-              <Label htmlFor="dashboard-name" className={fieldLabel}>
-                Name
-              </Label>
-              <div className={fieldBody}>
-                <Input
-                  id="dashboard-name"
-                  autoFocus
-                  // A copy's name is meant to be changed, so it starts selected.
-                  onFocus={duplicate ? (e) => e.currentTarget.select() : undefined}
-                  autoComplete="off"
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  aria-describedby={field.state.meta.errors.length > 0 ? "dashboard-name-error" : undefined}
-                />
-                {field.state.meta.errors.length > 0 ? (
-                  <p id="dashboard-name-error" className="text-sm text-danger">
-                    {field.state.meta.errors.map((e) => e?.message).join(" ")}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+            <field.SelectField
+              label="Default sort"
+              options={sortsByMode[mode] ?? []}
+              help="The dashboard opens sorted this way. A sort chosen on its page becomes the new default."
+            />
           )}
-        </form.Field>
-        <form.Field name="mode">
-          {(field) => (
-            <div className={fieldRow}>
-              <Label id="dashboard-mode" className={fieldLabel}>
-                Mode
-              </Label>
-              <div className={fieldBody}>
-                <ToggleGroup
-                  type="single"
-                  variant="outline"
-                  spacing={1}
-                  value={field.state.value}
-                  onValueChange={(v) => {
-                    if (!v || v === field.state.value) return;
-                    // Each mode keeps its own filter, sort and drafts choice:
-                    // the shown ones trade places with the kept ones.
-                    const { defaultFilter, defaultSort, showDrafts, otherMode } = form.state.values;
-                    field.handleChange(v as SheetValues["mode"]);
-                    form.setFieldValue("defaultFilter", otherMode.filter);
-                    form.setFieldValue("defaultSort", otherMode.sort);
-                    form.setFieldValue("showDrafts", otherMode.showDrafts);
-                    form.setFieldValue("otherMode", { filter: defaultFilter, sort: defaultSort, showDrafts });
-                  }}
-                  aria-labelledby="dashboard-mode"
-                  className={wrappingGroup}
-                >
-                  {dashboardModes.map(({ value, label, icon: Icon }) => (
-                    <ToggleGroupItem key={value} value={value} className={wrappingItem}>
-                      <Icon aria-hidden />
-                      {label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-                <p className="text-sm text-muted-foreground">{modeInfo(field.state.value).description}</p>
-              </div>
-            </div>
-          )}
-        </form.Field>
-        <form.Subscribe selector={(s) => s.values.mode}>
-          {(currentMode) =>
-            currentMode === domain.DashboardMode.ModeReviewing ? (
-              <form.Field name="defaultFilter">
-                {(field) => (
-                  <div className={fieldRow}>
-                    <Label id="dashboard-filter" className={fieldLabel}>
-                      Default filter
-                    </Label>
-                    <div className={fieldBody}>
-                      <ToggleGroup
-                        type="single"
-                        variant="outline"
-                        spacing={1}
-                        value={field.state.value}
-                        onValueChange={(v) => {
-                          if (v) field.handleChange(v as SheetValues["defaultFilter"]);
-                        }}
-                        aria-labelledby="dashboard-filter"
-                        className={wrappingGroup}
-                      >
-                        {reviewFilters.map(({ value, label }) => (
-                          <ToggleGroupItem key={value} value={value} className={wrappingItem}>
-                            {label}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                      <p className="text-sm text-muted-foreground">
-                        {filterInfo(field.state.value).description} The dashboard opens with this filter. A filter
-                        chosen on its page becomes the new default.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </form.Field>
-            ) : null
-          }
-        </form.Subscribe>
-        <form.Subscribe selector={(s) => s.values.mode}>
-          {(currentMode) => (
-            <form.Field name="defaultSort">
+        </form.AppField>
+        <div className={fieldRow}>
+          <Label htmlFor="dashboard-drafts" className={fieldLabel}>
+            Show drafts
+          </Label>
+          <div className="flex min-w-0 items-start gap-3 @lg:pt-2.5">
+            <form.AppField name="showDrafts">
               {(field) => (
-                <div className={fieldRow}>
-                  <Label htmlFor="dashboard-sort" className={fieldLabel}>
-                    Default sort
-                  </Label>
-                  <div className={fieldBody}>
-                    <Select value={field.state.value} onValueChange={(v) => field.handleChange(v as SheetValues["defaultSort"])}>
-                      <SelectTrigger id="dashboard-sort" className="h-10 w-full" aria-describedby="dashboard-sort-description">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(sortsByMode[currentMode] ?? []).map((o) => (
-                          <SelectItem key={o.value} value={o.value}>
-                            {o.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p id="dashboard-sort-description" className="text-sm text-muted-foreground">
-                      The dashboard opens sorted this way. A sort chosen on its page becomes the new default.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </form.Field>
-          )}
-        </form.Subscribe>
-        <form.Field name="showDrafts">
-          {(field) => (
-            <div className={fieldRow}>
-              <Label htmlFor="dashboard-drafts" className={fieldLabel}>
-                Show drafts
-              </Label>
-              <div className="flex min-w-0 items-start gap-3 @lg:pt-2.5">
-                <Switch
+                <field.SwitchField
                   id="dashboard-drafts"
                   className="mt-0.5"
-                  checked={field.state.value}
-                  onCheckedChange={field.handleChange}
                   aria-describedby="dashboard-drafts-description"
                 />
-                <p id="dashboard-drafts-description" className="text-sm text-muted-foreground">
-                  New "Reviewing" dashboards hide draft pull requests; new "My PRs" dashboards show them, because
-                  your drafts are your work in progress.
-                </p>
-              </div>
-            </div>
-          )}
-        </form.Field>
-        <form.Field name="excludedAuthors">
+              )}
+            </form.AppField>
+            <p id="dashboard-drafts-description" className="text-sm text-muted-foreground">
+              New "Reviewing" dashboards hide draft pull requests; new "My PRs" dashboards show them, because your
+              drafts are your work in progress.
+            </p>
+          </div>
+        </div>
+        <form.AppField name="excludedAuthors">
           {(field) => (
             <div className={fieldRow}>
               <Label htmlFor="dashboard-authors" className={fieldLabel}>
@@ -474,63 +416,44 @@ function DashboardForm({
               </div>
             </div>
           )}
-        </form.Field>
-        <form.Field name="categories">
-          {(field) => (
-            <CategoryEditor
-              label="File categories"
-              description="Added to the app-wide categories on every repo this dashboard pins. Use an existing category's name to add globs to it, or a new name for a category of this dashboard's own."
-              broader={app.data?.categories}
-              value={field.state.value}
-              onChange={field.handleChange}
-              onBlur={field.handleBlur}
-              error={field.state.meta.errors.map((e) => e?.message).join(" ") || undefined}
+        </form.AppField>
+      </>
+    );
+  },
+});
+
+/** The pinned repos and the search that pins more. */
+const Repos = withForm({
+  ...sheetForm,
+  render: function Repos({ form }) {
+    const dirty = useSelector(form.store, (s) => s.isDirty);
+    return (
+      <form.AppField name="repos">
+        {(field) => (
+          <>
+            <PinnedRepos repos={field.state.value} onChange={field.handleChange} dirty={dirty} />
+            <RepoPicker
+              heading="Add repos"
+              selected={new Set(field.state.value.map(repoKeyOf))}
+              selectedLabel="pinned"
+              preferredAccount={field.state.value[0]}
+              noAccountsHint="Log in with the gh or glab command-line tool, then reopen this sheet."
+              onSelect={(repo) => {
+                const key = repoKeyOf(pinnedRepoOf(repo));
+                const repos = field.state.value;
+                field.handleChange(
+                  repos.some((r) => repoKeyOf(r) === key)
+                    ? repos.filter((r) => repoKeyOf(r) !== key)
+                    : [...repos, pinnedRepoOf(repo)],
+                );
+              }}
             />
-          )}
-        </form.Field>
-        <form.Subscribe selector={(s) => s.isDirty}>
-          {(dirty) => (
-            <form.Field name="repos">
-              {(field) => (
-                <>
-                  <PinnedRepos repos={field.state.value} onChange={field.handleChange} dirty={dirty} />
-                  <RepoPicker
-                    heading="Add repos"
-                    selected={new Set(field.state.value.map(repoKeyOf))}
-                    selectedLabel="pinned"
-                    preferredAccount={field.state.value[0]}
-                    noAccountsHint="Log in with the gh or glab command-line tool, then reopen this sheet."
-                    onSelect={(repo) => {
-                      const key = repoKeyOf(pinnedRepoOf(repo));
-                      const repos = field.state.value;
-                      field.handleChange(
-                        repos.some((r) => repoKeyOf(r) === key)
-                          ? repos.filter((r) => repoKeyOf(r) !== key)
-                          : [...repos, pinnedRepoOf(repo)],
-                      );
-                    }}
-                  />
-                </>
-              )}
-            </form.Field>
-          )}
-        </form.Subscribe>
-      </div>
-      <SheetFooter className="flex-row justify-end border-t">
-        <Button type="button" variant="outline" className="h-10" onClick={closeDashboardSheet}>
-          Cancel
-        </Button>
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(submitting) => (
-            <Button type="submit" className="h-10" disabled={submitting}>
-              {existing ? "Save" : "Create dashboard"}
-            </Button>
-          )}
-        </form.Subscribe>
-      </SheetFooter>
-    </form>
-  );
-}
+          </>
+        )}
+      </form.AppField>
+    );
+  },
+});
 
 /**
  * The pinned repos in the dashboard's order. Each moves by dragging its
