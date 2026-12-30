@@ -1,8 +1,8 @@
 import { cn } from "cn";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { RadioGroup } from "radix-ui";
-import { useId } from "react";
 import { z } from "zod";
+import { FieldError, useFieldControl } from "@/components/form/field-layout";
 import { globsFromText } from "@/components/settings/glob-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,26 +68,22 @@ export const categoryDraftsSchema = z
  * levels, the most specific first: a new entry with the name of one takes over
  * its colour and switch until the user changes them, because this level's
  * would otherwise replace them. Laid out with container queries, so it fits the
- * settings card, the dashboard sheet and the repo settings page alike.
+ * settings card, the dashboard sheet and the repo settings page alike. A field
+ * component of useAppForm.
  */
 export function CategoryEditor({
   label,
   description,
   broader = [],
-  value,
-  onChange,
-  onBlur,
-  error,
 }: {
   label: string;
   description: string;
   broader?: Category[];
-  value: CategoryDraft[];
-  onChange: (next: CategoryDraft[]) => void;
-  onBlur?: () => void;
-  error?: string;
 }) {
-  const id = useId();
+  const { field, error, control } = useFieldControl<CategoryDraft[]>(true);
+  const { id } = control;
+  const { value } = field.state;
+  const { handleChange: onChange, handleBlur: onBlur } = field;
   const update = (i: number, patch: Partial<CategoryDraft>) => onChange(value.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const freeColor = (others: CategoryDraft[]) => {
     const used = new Set(others.map((d) => d.color));
@@ -108,7 +104,7 @@ export function CategoryEditor({
   };
 
   return (
-    <fieldset className="@container flex flex-col gap-3" aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}>
+    <fieldset className="@container flex flex-col gap-3" aria-describedby={control["aria-describedby"]}>
       <legend className="text-sm leading-none font-medium">{label}</legend>
       <p id={`${id}-help`} className="text-sm text-muted-foreground">
         {description}
@@ -177,11 +173,7 @@ export function CategoryEditor({
         category's unviewed files fill the progress in its colour right away and stay out of the lines left and the
         time estimate. With it off, they count like any other file you still have to view.
       </p>
-      {error ? (
-        <p id={`${id}-error`} className="text-sm text-danger">
-          {error}
-        </p>
-      ) : null}
+      <FieldError id={id} error={error} />
       <div>
         <Button type="button" variant="outline" className="h-10" onClick={add}>
           <Plus aria-hidden />
