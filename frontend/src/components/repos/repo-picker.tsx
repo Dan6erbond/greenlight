@@ -1,7 +1,7 @@
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Archive, Check, Lock, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -22,7 +22,7 @@ import {
  * container (the sheet's form body, the add-repo dialog): label above the
  * control when narrow, a label column beside it once there is room.
  */
-export const fieldRow = "grid gap-2 @lg:grid-cols-[8rem_minmax(0,1fr)] @lg:gap-x-4";
+export const fieldRow = "grid grid-cols-1 gap-2 @lg:grid-cols-[8rem_minmax(0,1fr)] @lg:gap-x-4";
 export const fieldLabel = "self-start @lg:pt-2.5";
 export const fieldBody = "flex min-w-0 flex-col gap-2";
 
@@ -163,37 +163,69 @@ export function RepoPicker({
                   {errorMessage(results.error)}
                 </p>
               ) : (
-                <>
-                  <CommandEmpty>{query ? "No repos match." : "This account has no repos."}</CommandEmpty>
-                  <CommandGroup heading={query ? "Results" : "Recently active"}>
-                    {results.data.map((repo) => {
-                      const key = repoKeyOf(pinnedRepoOf(repo));
-                      const isSelected = selected.has(key);
-                      return (
-                        <CommandItem key={key} value={key} onSelect={() => onSelect(repo)} className="min-h-10">
-                          <Check className={isSelected ? "text-brand" : "invisible"} aria-hidden />
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate">
-                              {repo.ref.fullPath}
-                              {isSelected ? <span className="sr-only"> ({selectedLabel})</span> : null}
-                            </span>
-                            {repo.description ? (
-                              <span className="truncate text-xs text-muted-foreground">{repo.description}</span>
-                            ) : null}
-                          </div>
-                          {repo.private ? <Lock className="text-muted-foreground" aria-label="Private" /> : null}
-                          {repo.archived ? <Archive className="text-muted-foreground" aria-label="Archived" /> : null}
-                        </CommandItem>
-                      );
-                    })}
-                  </CommandGroup>
-                </>
+                <RepoResults
+                  repos={results.data}
+                  searched={query !== ""}
+                  selected={selected}
+                  selectedLabel={selectedLabel}
+                  onSelect={onSelect}
+                />
               )}
             </CommandList>
           </Command>
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * The found repos as list items. cmdk scrolls its first item into view when
+ * the list mounts with items already in it, which would scroll the
+ * surrounding sheet down to the picker as it opens with cached results. The
+ * items are therefore deferred to the render after the mount.
+ */
+function RepoResults({
+  repos,
+  searched,
+  selected,
+  selectedLabel,
+  onSelect,
+}: {
+  repos: Repo[];
+  searched: boolean;
+  selected: Set<string>;
+  selectedLabel: string;
+  onSelect: (repo: Repo) => void;
+}) {
+  const shown = useDeferredValue<Repo[] | null>(repos, null);
+  if (shown === null) return null;
+  return (
+    <>
+      <CommandEmpty>{searched ? "No repos match." : "This account has no repos."}</CommandEmpty>
+      <CommandGroup heading={searched ? "Results" : "Recently active"}>
+        {shown.map((repo) => {
+          const key = repoKeyOf(pinnedRepoOf(repo));
+          const isSelected = selected.has(key);
+          return (
+            <CommandItem key={key} value={key} onSelect={() => onSelect(repo)} className="min-h-10">
+              <Check className={isSelected ? "text-brand" : "invisible"} aria-hidden />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">
+                  {repo.ref.fullPath}
+                  {isSelected ? <span className="sr-only"> ({selectedLabel})</span> : null}
+                </span>
+                {repo.description ? (
+                  <span className="truncate text-xs text-muted-foreground">{repo.description}</span>
+                ) : null}
+              </div>
+              {repo.private ? <Lock className="text-muted-foreground" aria-label="Private" /> : null}
+              {repo.archived ? <Archive className="text-muted-foreground" aria-label="Archived" /> : null}
+            </CommandItem>
+          );
+        })}
+      </CommandGroup>
+    </>
   );
 }
 

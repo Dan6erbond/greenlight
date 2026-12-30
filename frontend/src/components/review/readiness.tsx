@@ -18,7 +18,8 @@ export function ReadinessRing({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="shrink-0 rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          // Not stretched to the row's height, so the popover opens right at the circle.
+          className="flex shrink-0 self-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           aria-label={`Merge readiness ${percent(mine.readiness)}%, show the checks`}
         >
           <ProgressRing segments={progressSegments(mine.readiness, "Merge readiness")} label="Merge readiness" />

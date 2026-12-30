@@ -272,6 +272,12 @@ export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabi
                 : "Changed since your review"}
             </StatusBadge>
           ) : null}
+          {t.reReview && r.lastReview?.changesSinceUrl ? (
+            <BrowserLink url={r.lastReview.changesSinceUrl} className="text-xs">
+              Changes since your review
+              <ExternalLink className="size-3" aria-hidden />
+            </BrowserLink>
+          ) : null}
           {r.authorRepliedThreads > 0 ? (
             <StatusBadge tone="info">
               <MessageSquareReply aria-hidden />
@@ -305,15 +311,7 @@ export function ReviewingRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabi
           <ChecksFact status={pr.checkStatus} />
           <ApprovalFact approval={r.approval} />
           {r.lastReview && isKnownTime(r.lastReview.at) ? (
-            <span className="inline-flex flex-wrap items-center gap-x-1.5">
-              <span>Your last review {ago(r.lastReview.at, now)}</span>
-              {r.lastReview.changesSinceUrl && t.reReview ? (
-                <BrowserLink url={r.lastReview.changesSinceUrl} className="text-foreground">
-                  Changes since your review
-                  <ExternalLink className="size-3" aria-hidden />
-                </BrowserLink>
-              ) : null}
-            </span>
+            <span>Your last review {ago(r.lastReview.at, now)}</span>
           ) : null}
           {otherOpen > 0 ? (
             <Fact icon={MessageSquare}>{plural(otherOpen, "open thread")} you started</Fact>

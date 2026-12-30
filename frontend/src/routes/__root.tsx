@@ -50,10 +50,12 @@ function AppShell() {
             {/* The content scrolls here, not in the document. The router
                 restores this element's position on back and forward through
                 its data-scroll-restoration-id, and resets it on new navigations
-                (scrollToTopSelectors in router.tsx). */}
+                (scrollToTopSelectors in router.tsx). It is positioned, so the
+                absolutely positioned inputs Radix hides beside its switches and
+                radio groups scroll with it instead of making the document taller. */}
             <div
               data-scroll-restoration-id="main"
-              className="min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
+              className="relative min-h-0 flex-1 overflow-auto border-t bg-layer p-4 select-text sm:p-6 md:rounded-tl-lg md:border-l"
             >
               <Outlet />
             </div>
