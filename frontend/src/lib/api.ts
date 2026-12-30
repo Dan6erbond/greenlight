@@ -931,11 +931,15 @@ export function quitApp(): Promise<void> {
 
 /**
  * Whether the app starts at login, read from the operating system;
- * `supported` is false where it cannot, such as a server build.
+ * `supported` is false where it cannot, such as a server build, and
+ * `disabledBySystem` is true when the user turned it off in Windows' own
+ * startup settings. It is read again whenever the window gets the focus,
+ * because those settings change outside the app.
  */
 export const autostartQuery = queryOptions({
   queryKey: ["autostart"],
   queryFn: ({ signal }): Promise<AutostartState> => ShellService.GetAutostart().cancelOn(signal),
+  staleTime: 0,
 });
 
 export const setAutostartMutation = mutationOptions({

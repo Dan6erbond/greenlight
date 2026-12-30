@@ -51,6 +51,7 @@ import {
   settingsKeys,
   sidebarReposQuery,
 } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { openNewDashboard, setAddRepoOpen, setPaletteOpen } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
@@ -71,9 +72,12 @@ export function AppSidebar({ platform }: { platform: Platform }) {
         {/* The window's title area: the app menu, then the app's name in a
             drag region. The menu sits beside the region, because native hit
             testing works on rectangles. Collapsed, only the menu fits. On
-            macOS the traffic lights sit at the start. */}
-        <div className="flex h-10 items-center">
-          {platform === "mac" ? <div className="h-full w-18 shrink-0" style={captionRegion} /> : null}
+            macOS the traffic lights sit at the start, and collapsed the menu
+            moves to its own row below them. */}
+        <div className={cn("flex h-10 items-center", platform === "mac" && "group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:pt-10")}>
+          {platform === "mac" ? (
+            <div className="h-full w-18 shrink-0 group-data-[collapsible=icon]:hidden" style={captionRegion} />
+          ) : null}
           <AppMenu />
           <div
             className="flex h-full min-w-0 flex-1 items-center gap-2 pl-1 group-data-[collapsible=icon]:hidden"

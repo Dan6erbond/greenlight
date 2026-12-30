@@ -43,7 +43,7 @@ export function Quit(): $CancellablePromise<void> {
 
 /**
  * SetAutostart turns the start at login on or off and returns the state read
- * back. Started at login, Greenlight stays hidden in the tray.
+ * back.
  */
 export function SetAutostart(enabled: boolean): $CancellablePromise<$models.AutostartState> {
     return $Call.ByID(3585464762, enabled);

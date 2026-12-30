@@ -39,6 +39,7 @@ func (b *badge) startup(context.Context, application.ServiceOptions) (err error)
 
 func (b *badge) shutdown() error {
 	b.taskbar.Release()
+	b.taskbar = nil
 	return nil
 }
 

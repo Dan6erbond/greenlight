@@ -21,6 +21,18 @@ export interface AutostartState {
      */
     "supported": boolean;
     "enabled": boolean;
+
+    /**
+     * DisabledBySystem is set when Greenlight is registered but the user
+     * turned it off in Windows' startup settings, which only they can undo.
+     * Enabled is false then.
+     */
+    "disabledBySystem": boolean;
+
+    /**
+     * StartsHidden is whether a start at login is known to stay in the tray.
+     */
+    "startsHidden": boolean;
 }
 
 /**

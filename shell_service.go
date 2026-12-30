@@ -92,6 +92,9 @@ type ShellService struct {
 	badge *badge
 	// autostart registers the app to start at login; set by install.
 	autostart autostarter
+	// startupDisabled reports whether the user turned the start at login off
+	// in the system's own settings, by the registration's name.
+	startupDisabled func(name string) (bool, error)
 	// startHidden keeps the main window in the tray at start, for a start at
 	// login (see startHiddenArg).
 	startHidden bool
@@ -112,7 +115,7 @@ type ShellService struct {
 // NewShellService creates the shell; args are the process's arguments. Call
 // install once the app exists.
 func NewShellService(args []string) *ShellService {
-	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg)}
+	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg), startupDisabled: startupDisabled}
 	s.badge = newBadge(s.mainWindow)
 	return s
 }

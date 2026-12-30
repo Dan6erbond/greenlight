@@ -69,12 +69,18 @@ function StartupCard() {
         ) : (
           <SettingRow
             title={<Label htmlFor="autostart">Start Greenlight at login</Label>}
-            description="It starts in the tray, without opening its window."
+            description={
+              autostart.data.disabledBySystem
+                ? "Greenlight is turned off in Windows' startup settings. Turn it on there, under Settings, Apps, Startup."
+                : autostart.data.startsHidden
+                  ? "It starts in the tray, without opening its window."
+                  : undefined
+            }
           >
             <Switch
               id="autostart"
               checked={autostart.data.enabled}
-              disabled={setAutostart.isPending}
+              disabled={setAutostart.isPending || autostart.data.disabledBySystem}
               onCheckedChange={(on) =>
                 setAutostart.mutate(on, {
                   onError: (e) => toast.error("The start at login could not be changed", { description: errorMessage(e) }),
@@ -179,12 +185,12 @@ function DataCard() {
 }
 
 /** A setting with its explanation; the actions move below it in narrow cards. */
-function SettingRow({ title, description, children }: { title: React.ReactNode; description: string; children: React.ReactNode }) {
+function SettingRow({ title, description, children }: { title: React.ReactNode; description?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between @md:gap-6">
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-medium">{title}</span>
-        <span className="text-sm text-muted-foreground">{description}</span>
+        {description ? <span className="text-sm text-muted-foreground">{description}</span> : null}
       </div>
       <div className="flex shrink-0 gap-2">{children}</div>
     </div>
