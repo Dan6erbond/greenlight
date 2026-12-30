@@ -2,9 +2,9 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The shared form components are being built.
+**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view is being built.
 
-**Next**: the shared form components, then the split view and separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
+**Next**: the split view and separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
 
 **Needs you**: try four things in the new build that only work in the real app: the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
@@ -413,7 +413,7 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 </details>
 ### 🟡 Several dashboards open at once: split view
-**Status**: open
+**Status**: in progress
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
@@ -548,10 +548,17 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 </details>
 
-### 🟡 Shared form components with TanStack Form's form composition
-**Status**: in progress
+### ✅ ~~Shared form components with TanStack Form's form composition~~
+**Status**: done
+**Reason**: built, reviewed and merged on 2026-12-30. `frontend/src/components/form/app-form.ts` holds the one `createFormHook`; the app and repo settings share the ignore globs and categories as a field group, and the dashboard sheet is split into sections with `withForm`. Behavior is unchanged.
+
+<details>
+<summary>The original task</summary>
+
 **Notes**: today the three forms (dashboard sheet, review settings, repo settings) each call plain `useForm`; there is no `createFormHook`, so nothing uses `fieldComponents`, `formComponents`, `withForm` or `withFieldGroup` yet.
 **Scope**: create one `useAppForm` with `createFormHook`, register the shared field components (text, switch, select, tags, the category editor) as `fieldComponents`, the submit bar as `formComponents`, and turn the parts the three forms share (the category editor, the review settings) into `withFieldGroup` groups. Do it before the split view, which adds more forms.
+
+</details>
 
 ### 🟡 Detail popovers and sheets on the dashboard items
 **Status**: open
