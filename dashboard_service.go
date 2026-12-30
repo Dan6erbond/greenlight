@@ -279,8 +279,8 @@ type RepoPageSync struct {
 
 // RepoViewOptions override a repo page's stored choices for one view, for
 // example from the page's mode switch, filter and sort. Empty values take
-// the stored choices; a mode other than the stored one takes that mode's
-// default sort and drafts setting unless they are given too.
+// the stored choices; a mode other than the stored one takes the filter, sort
+// and drafts setting kept for that mode unless they are given too.
 type RepoViewOptions struct {
 	Mode   domain.DashboardMode `json:"mode"`
 	Filter domain.Filter        `json:"filter"`
@@ -350,10 +350,8 @@ func (s *DashboardService) RepoFromCache(ctx context.Context, key store.RepoKey,
 	if err != nil {
 		return RepoPageData{}, err
 	}
+	stored = stored.InMode(opts.Mode)
 	vs := viewSettings{mode: stored.Mode, filter: stored.Filter, sort: stored.Sort, showDrafts: stored.ShowDrafts}
-	if opts.Mode != "" && opts.Mode != stored.Mode {
-		vs.mode, vs.sort, vs.showDrafts = opts.Mode, store.DefaultSortFor(opts.Mode), store.DefaultShowDraftsFor(opts.Mode)
-	}
 	vs.filter = cmp.Or(opts.Filter, vs.filter)
 	vs.sort = cmp.Or(opts.Sort, vs.sort)
 	if opts.ShowDrafts != nil {

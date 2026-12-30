@@ -494,15 +494,16 @@ export enum Sort {
     SortNeedsMyAction = "needs_my_action",
 
     /**
+     * Alternative in both modes.
+     * opened, newest first
+     */
+    SortNewest = "newest",
+
+    /**
      * My PRs alternatives.
      * latest activity first, so stale ones come last
      */
     SortRecentlyUpdated = "recently_updated",
-
-    /**
-     * created, newest first
-     */
-    SortNewest = "newest",
 
     /**
      * highest readiness first, then fewest open checks

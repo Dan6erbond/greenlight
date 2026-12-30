@@ -1,12 +1,12 @@
 -- Dashboards, their pinned repos and excluded authors.
 
 -- name: ListDashboards :many
-SELECT id, name, mode, default_filter, default_sort, show_drafts, position
+SELECT id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts
 FROM dashboards
 ORDER BY position, id;
 
 -- name: GetDashboard :one
-SELECT id, name, mode, default_filter, default_sort, show_drafts, position
+SELECT id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts
 FROM dashboards
 WHERE id = ?;
 
@@ -14,17 +14,18 @@ WHERE id = ?;
 SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) AS next_position FROM dashboards;
 
 -- name: InsertDashboard :one
-INSERT INTO dashboards (name, mode, default_filter, default_sort, show_drafts, position)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO dashboards (name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: InsertDashboardWithID :exec
-INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position, other_filter, other_sort, other_show_drafts)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateDashboard :execrows
 UPDATE dashboards
-SET name = ?, mode = ?, default_filter = ?, default_sort = ?, show_drafts = ?
+SET name = ?, mode = ?, default_filter = ?, default_sort = ?, show_drafts = ?,
+    other_filter = ?, other_sort = ?, other_show_drafts = ?
 WHERE id = ?;
 
 -- name: SetDashboardPosition :execrows

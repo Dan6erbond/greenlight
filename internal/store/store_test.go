@@ -112,7 +112,7 @@ func TestOpenMigratesAndIsIdempotent(t *testing.T) {
 	if err := again.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
 		t.Fatalf("journal_mode = %q, %v", mode, err)
 	}
-	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 4 {
+	if err := again.db.QueryRowContext(ctx, "SELECT MAX(version_id) FROM goose_db_version").Scan(&version); err != nil || version != 5 {
 		t.Fatalf("goose version = %d, %v", version, err)
 	}
 }
@@ -276,13 +276,14 @@ func TestDashboardCRUD(t *testing.T) {
 		DefaultSort: domain.SortWaitingLongest, ShowDrafts: ptr(true),
 		Repos:           []PinnedRepo{{ProviderKind: "gitlab", ServerHost: "gitlab.com", AccountLogin: "me", RepoFullPath: "a/b"}},
 		ExcludedAuthors: []string{"bot"},
+		OtherMode:       ModeView{Filter: domain.FilterNotMine, Sort: domain.SortNewest},
 	}
 	updated, err := s.UpdateDashboard(ctx, created.ID, upd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if updated.Name != "Work 2" || updated.DefaultFilter != domain.FilterAllOpen || !updated.ShowDrafts ||
-		len(updated.Repos) != 1 || !slices.Equal(updated.ExcludedAuthors, []string{"bot"}) || updated.Position != 0 {
+		len(updated.Repos) != 1 || !slices.Equal(updated.ExcludedAuthors, []string{"bot"}) || updated.Position != 0 || updated.OtherMode != upd.OtherMode {
 		t.Fatalf("updated = %+v", updated)
 	}
 
@@ -310,7 +311,9 @@ func TestDashboardValidation(t *testing.T) {
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultFilter: "nope"}, "unknown default filter"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultSort: "nope"}, "unknown default sort"},
 		{DashboardInput{Name: "x", Mode: domain.ModeMyPRs, DefaultSort: domain.SortQuickWins}, "cannot sort by"},
-		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultSort: domain.SortNewest}, "cannot sort by"},
+		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, DefaultSort: domain.SortRecentlyUpdated}, "cannot sort by"},
+		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, OtherMode: ModeView{Filter: domain.FilterAllOpen, Sort: domain.SortQuickWins}}, "cannot sort by"},
+		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, OtherMode: ModeView{Filter: "nope", Sort: domain.SortNewest}}, "unknown filter"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, Repos: []PinnedRepo{{ProviderKind: "github", ServerHost: "github.com"}}}, "without provider"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, Repos: []PinnedRepo{repo, {ProviderKind: "GitHub", ServerHost: "GitHub.com", AccountLogin: "b", RepoFullPath: "O/R"}}}, "twice"},
 		{DashboardInput{Name: "x", Mode: domain.ModeReviewing, ExcludedAuthors: []string{"Bot", "bot"}}, "twice"},
@@ -545,7 +548,7 @@ func TestInvalidImportChangesNothing(t *testing.T) {
 		{"bad refresh", "version: 1\nsettings:\n  refreshIntervalMinutes: 1\n", "at least 2 minutes"},
 		{"bad dashboard", "version: 1\ndashboards:\n  - name: ok\n    mode: reviewing\n  - name: bad\n    mode: weird\n", "unknown mode"},
 		{"duplicate id", "version: 1\ndashboards:\n  - id: 3\n    name: a\n    mode: reviewing\n  - id: 3\n    name: b\n    mode: reviewing\n", "used twice"},
-		{"bad repo view", "version: 1\nrepoViews:\n  - providerKind: github\n    serverHost: github.com\n    repoFullPath: a/b\n    mode: reviewing\n    filter: all_open\n    sort: newest\n", "cannot sort"},
+		{"bad repo view", "version: 1\nrepoViews:\n  - providerKind: github\n    serverHost: github.com\n    repoFullPath: a/b\n    mode: reviewing\n    filter: all_open\n    sort: recently_updated\n", "cannot sort"},
 		{"duplicate repo", "version: 1\nrepos:\n  - providerKind: github\n    serverHost: github.com\n    repoFullPath: a/b\n    ignoreGlobs: [x]\n  - providerKind: github\n    serverHost: GitHub.com\n    repoFullPath: A/B\n    ignoreGlobs: [y]\n", "settings twice"},
 	}
 	for _, c := range bad {
@@ -597,6 +600,10 @@ func TestSaveDashboardView(t *testing.T) {
 	got, err = s.SaveDashboardView(ctx, d.ID, DashboardView{})
 	if err != nil || got.DefaultSort != domain.SortNewest || got.ShowDrafts {
 		t.Fatalf("empty view changed the dashboard: %+v, %v", got, err)
+	}
+	// The other mode's choices, not made yet, are its defaults and stay so.
+	if want := (ModeView{Filter: domain.FilterNeedsMyReview, Sort: domain.SortQuickWins}); got.OtherMode != want {
+		t.Fatalf("other mode = %+v, want %+v", got.OtherMode, want)
 	}
 	_, err = s.SaveDashboardView(ctx, d.ID, DashboardView{DefaultSort: domain.SortQuickWins})
 	mustValidation(t, err, "cannot sort by")

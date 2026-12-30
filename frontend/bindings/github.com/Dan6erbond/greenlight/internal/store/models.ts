@@ -87,6 +87,12 @@ export interface Dashboard {
      * app-wide ones.
      */
     "categories": Category[] | null;
+
+    /**
+     * OtherMode is what the dashboard opens with in the mode it is not in,
+     * kept for when its mode changes.
+     */
+    "otherMode": ModeView;
 }
 
 /**
@@ -114,6 +120,12 @@ export interface DashboardInput {
     "repos": PinnedRepo[] | null;
     "excludedAuthors": string[] | null;
     "categories": Category[] | null;
+
+    /**
+     * OtherMode is what the dashboard opens with in the mode it is not in;
+     * without a sort it takes that mode's defaults.
+     */
+    "otherMode": ModeView;
 }
 
 /**
@@ -133,6 +145,15 @@ export interface DashboardView {
     "defaultFilter": domain$0.Filter;
     "defaultSort": domain$0.Sort;
     "showDrafts": boolean | null;
+}
+
+/**
+ * ModeView is the filter, sort and drafts choice of one mode.
+ */
+export interface ModeView {
+    "filter": domain$0.Filter;
+    "sort": domain$0.Sort;
+    "showDrafts": boolean;
 }
 
 /**
@@ -206,12 +227,17 @@ export interface RepoView {
     "filter": domain$0.Filter;
     "sort": domain$0.Sort;
     "showDrafts": boolean;
+
+    /**
+     * OtherMode is what the page opens with in the mode it is not in.
+     */
+    "otherMode": ModeView;
 }
 
 /**
  * RepoViewInput changes what a repo page opens with. Empty values, and a
- * nil ShowDrafts, keep the stored ones. A new mode also resets the sort and
- * the drafts setting to that mode's defaults, unless they are given too.
+ * nil ShowDrafts, keep the stored ones. A new mode brings back the filter,
+ * sort and drafts setting it was left with, unless they are given too.
  */
 export interface RepoViewInput {
     "mode": domain$0.DashboardMode;

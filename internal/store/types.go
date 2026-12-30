@@ -197,6 +197,16 @@ type Dashboard struct {
 	// Categories are the dashboard's own file categories, added to the
 	// app-wide ones.
 	Categories []Category `json:"categories" yaml:"categories"`
+	// OtherMode is what the dashboard opens with in the mode it is not in,
+	// kept for when its mode changes.
+	OtherMode ModeView `json:"otherMode" yaml:"otherMode"`
+}
+
+// ModeView is the filter, sort and drafts choice of one mode.
+type ModeView struct {
+	Filter     domain.Filter `json:"filter" yaml:"filter"`
+	Sort       domain.Sort   `json:"sort" yaml:"sort"`
+	ShowDrafts bool          `json:"showDrafts" yaml:"showDrafts"`
 }
 
 // DashboardInput is what creating or updating a dashboard takes.
@@ -213,6 +223,9 @@ type DashboardInput struct {
 	Repos           []PinnedRepo `json:"repos"`
 	ExcludedAuthors []string     `json:"excludedAuthors"`
 	Categories      []Category   `json:"categories"`
+	// OtherMode is what the dashboard opens with in the mode it is not in;
+	// without a sort it takes that mode's defaults.
+	OtherMode ModeView `json:"otherMode"`
 }
 
 // DashboardView is the filter, sort and drafts setting a dashboard opens
@@ -262,6 +275,37 @@ func DefaultSortFor(mode domain.DashboardMode) domain.Sort {
 // for "My PRs", where drafts are your own work in progress, off for "Reviewing".
 func DefaultShowDraftsFor(mode domain.DashboardMode) bool {
 	return mode == domain.ModeMyPRs
+}
+
+// otherMode is the mode a dashboard or repo page in mode is not in.
+func otherMode(mode domain.DashboardMode) domain.DashboardMode {
+	if mode == domain.ModeMyPRs {
+		return domain.ModeReviewing
+	}
+	return domain.ModeMyPRs
+}
+
+// defaultModeView is what a mode opens with before anything was chosen.
+func defaultModeView(mode domain.DashboardMode) ModeView {
+	return ModeView{
+		Filter: domain.FilterNeedsMyReview, Sort: DefaultSortFor(mode), ShowDrafts: DefaultShowDraftsFor(mode),
+	}
+}
+
+// normalizeOtherMode checks the choices kept for the mode that label (in
+// mode) is not in. Choices without a sort were never made (an older export
+// file leaves them out), so they become that mode's defaults.
+func normalizeOtherMode(p *problems, v ModeView, mode domain.DashboardMode, label string) ModeView {
+	if v.Sort == "" {
+		return defaultModeView(otherMode(mode))
+	}
+	if !v.Filter.Valid() {
+		p.add("%s has an unknown filter %q for its other mode", label, v.Filter)
+	}
+	if mode.Valid() && !sortFitsMode(v.Sort, otherMode(mode)) {
+		p.add("%s cannot sort by %q in mode %q", label, v.Sort, otherMode(mode))
+	}
+	return v
 }
 
 // sortFitsMode reports whether a sort belongs to a mode (see
@@ -364,6 +408,7 @@ func normalizeDashboard(in DashboardInput) (DashboardInput, error) {
 	in.Repos = normalizePinnedRepos(&p, in.Repos, label)
 	in.ExcludedAuthors = normalizeAuthors(&p, in.ExcludedAuthors, label)
 	in.Categories = normalizeCategories(&p, in.Categories, label)
+	in.OtherMode = normalizeOtherMode(&p, in.OtherMode, in.Mode, label)
 	return in, p.err()
 }
 

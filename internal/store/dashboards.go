@@ -130,7 +130,12 @@ func dashboardFromRow(r db.Dashboard, repos []PinnedRepo, authors []string, cats
 		Repos:           repos,
 		ExcludedAuthors: authors,
 		Categories:      cats,
+		OtherMode:       modeViewFromRow(r.OtherFilter, r.OtherSort, r.OtherShowDrafts),
 	}
+}
+
+func modeViewFromRow(filter, sort string, showDrafts int64) ModeView {
+	return ModeView{Filter: domain.Filter(filter), Sort: domain.Sort(sort), ShowDrafts: showDrafts != 0}
 }
 
 // CreateDashboard validates the input, adds the dashboard at the end of the
@@ -149,6 +154,7 @@ func (s *Store) CreateDashboard(ctx context.Context, in DashboardInput) (Dashboa
 		id, err := q.InsertDashboard(ctx, db.InsertDashboardParams{
 			Name: in.Name, Mode: string(in.Mode), DefaultFilter: string(in.DefaultFilter),
 			DefaultSort: string(in.DefaultSort), ShowDrafts: boolInt(*in.ShowDrafts), Position: pos,
+			OtherFilter: string(in.OtherMode.Filter), OtherSort: string(in.OtherMode.Sort), OtherShowDrafts: boolInt(in.OtherMode.ShowDrafts),
 		})
 		if err != nil {
 			return fmt.Errorf("saving the dashboard %q: %w", in.Name, err)
@@ -175,6 +181,7 @@ func (s *Store) UpdateDashboard(ctx context.Context, id int64, in DashboardInput
 		n, err := q.UpdateDashboard(ctx, db.UpdateDashboardParams{
 			Name: in.Name, Mode: string(in.Mode), DefaultFilter: string(in.DefaultFilter),
 			DefaultSort: string(in.DefaultSort), ShowDrafts: boolInt(*in.ShowDrafts), ID: id,
+			OtherFilter: string(in.OtherMode.Filter), OtherSort: string(in.OtherMode.Sort), OtherShowDrafts: boolInt(in.OtherMode.ShowDrafts),
 		})
 		if err != nil {
 			return fmt.Errorf("saving dashboard %d: %w", id, err)
@@ -212,7 +219,7 @@ func (s *Store) SaveDashboardView(ctx context.Context, id int64, v DashboardView
 		in := DashboardInput{
 			Name: d.Name, Mode: d.Mode, DefaultFilter: cmp.Or(v.DefaultFilter, d.DefaultFilter),
 			DefaultSort: cmp.Or(v.DefaultSort, d.DefaultSort), ShowDrafts: cmp.Or(v.ShowDrafts, &d.ShowDrafts),
-			Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors, Categories: d.Categories,
+			Repos: d.Repos, ExcludedAuthors: d.ExcludedAuthors, Categories: d.Categories, OtherMode: d.OtherMode,
 		}
 		if in, err = normalizeDashboard(in); err != nil {
 			return err
@@ -220,6 +227,7 @@ func (s *Store) SaveDashboardView(ctx context.Context, id int64, v DashboardView
 		if _, err := q.UpdateDashboard(ctx, db.UpdateDashboardParams{
 			Name: in.Name, Mode: string(in.Mode), DefaultFilter: string(in.DefaultFilter),
 			DefaultSort: string(in.DefaultSort), ShowDrafts: boolInt(*in.ShowDrafts), ID: id,
+			OtherFilter: string(in.OtherMode.Filter), OtherSort: string(in.OtherMode.Sort), OtherShowDrafts: boolInt(in.OtherMode.ShowDrafts),
 		}); err != nil {
 			return fmt.Errorf("saving dashboard %d: %w", id, err)
 		}

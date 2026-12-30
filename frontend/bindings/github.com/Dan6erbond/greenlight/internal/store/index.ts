@@ -12,6 +12,7 @@ export type {
     DashboardInput,
     DashboardRef,
     DashboardView,
+    ModeView,
     PinnedRepo,
     Provider,
     RepoKey,

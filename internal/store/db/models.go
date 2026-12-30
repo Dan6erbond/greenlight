@@ -31,13 +31,16 @@ type AppSetting struct {
 }
 
 type Dashboard struct {
-	ID            int64
-	Name          string
-	Mode          string
-	DefaultFilter string
-	DefaultSort   string
-	ShowDrafts    int64
-	Position      int64
+	ID              int64
+	Name            string
+	Mode            string
+	DefaultFilter   string
+	DefaultSort     string
+	ShowDrafts      int64
+	Position        int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
 }
 
 type DashboardCategory struct {
@@ -131,13 +134,16 @@ type RepoSync struct {
 }
 
 type RepoView struct {
-	ProviderKind string
-	ServerHost   string
-	RepoFullPath string
-	Mode         string
-	Filter       string
-	Sort         string
-	ShowDrafts   int64
+	ProviderKind    string
+	ServerHost      string
+	RepoFullPath    string
+	Mode            string
+	Filter          string
+	Sort            string
+	ShowDrafts      int64
+	OtherFilter     string
+	OtherSort       string
+	OtherShowDrafts int64
 }
 
 type Server struct {

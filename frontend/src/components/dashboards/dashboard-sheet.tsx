@@ -56,12 +56,17 @@ import { closeDashboardSheet, shellStore } from "@/stores/shell";
 import { escapeClearsSearch, fieldBody, fieldLabel, fieldRow, pinnedRepoOf, RepoPicker } from "@/components/repos/repo-picker";
 import { defaultShowDrafts, defaultSortOf, filterInfo, reviewFilters, sortsByMode } from "@/components/review/options";
 
+const filterSchema = z.enum([domain.Filter.FilterNeedsMyReview, domain.Filter.FilterNotMine, domain.Filter.FilterAllOpen]);
+const sortSchema = z.enum(enumValues(domain.Sort));
+
 const sheetSchema = z.object({
   name: z.string().trim().min(1, "Give the dashboard a name."),
   mode: z.enum([domain.DashboardMode.ModeReviewing, domain.DashboardMode.ModeMyPRs]),
-  defaultFilter: z.enum([domain.Filter.FilterNeedsMyReview, domain.Filter.FilterNotMine, domain.Filter.FilterAllOpen]),
-  defaultSort: z.enum(enumValues(domain.Sort)),
+  defaultFilter: filterSchema,
+  defaultSort: sortSchema,
   showDrafts: z.boolean(),
+  /** The filter, sort and drafts choice kept for the mode not chosen. */
+  otherMode: z.object({ filter: filterSchema, sort: sortSchema, showDrafts: z.boolean() }),
   excludedAuthors: z.array(z.string()),
   categories: categoryDraftsSchema,
   repos: z.array(
@@ -207,12 +212,19 @@ function DashboardForm({
   const update = useMutation(updateDashboardMutation);
   const existing = duplicate ? undefined : source;
   const mode = (source?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing;
+  const otherMode =
+    mode === domain.DashboardMode.ModeReviewing ? domain.DashboardMode.ModeMyPRs : domain.DashboardMode.ModeReviewing;
   const defaultValues: SheetValues = {
     name: source ? (duplicate ? `${source.name} copy` : source.name) : "",
     mode,
     defaultFilter: filterInfo(source?.defaultFilter ?? "").value,
     defaultSort: defaultSortOf(mode, source?.defaultSort),
     showDrafts: source?.showDrafts ?? defaultShowDrafts(mode),
+    otherMode: {
+      filter: filterInfo(source?.otherMode.filter ?? "").value,
+      sort: defaultSortOf(otherMode, source?.otherMode.sort),
+      showDrafts: source?.otherMode.showDrafts ?? defaultShowDrafts(otherMode),
+    },
     excludedAuthors: source?.excludedAuthors ?? [],
     categories: categoryDrafts(source?.categories ?? []),
     repos: source?.repos ?? [],
@@ -227,6 +239,7 @@ function DashboardForm({
         defaultFilter: value.defaultFilter,
         defaultSort: value.defaultSort,
         showDrafts: value.showDrafts,
+        otherMode: value.otherMode,
         repos: value.repos,
         excludedAuthors: value.excludedAuthors,
         categories: categoriesFromDrafts(value.categories),
@@ -270,7 +283,7 @@ function DashboardForm({
               <div className={fieldBody}>
                 <Input
                   id="dashboard-name"
-                  autoFocus={!existing}
+                  autoFocus
                   // A copy's name is meant to be changed, so it starts selected.
                   onFocus={duplicate ? (e) => e.currentTarget.select() : undefined}
                   autoComplete="off"
@@ -303,13 +316,14 @@ function DashboardForm({
                   value={field.state.value}
                   onValueChange={(v) => {
                     if (!v || v === field.state.value) return;
+                    // Each mode keeps its own filter, sort and drafts choice:
+                    // the shown ones trade places with the kept ones.
+                    const { defaultFilter, defaultSort, showDrafts, otherMode } = form.state.values;
                     field.handleChange(v as SheetValues["mode"]);
-                    // Drafts and sort follow the new mode's defaults, as for a
-                    // new dashboard; back in the source's mode they return to
-                    // its stored values.
-                    const back = source !== undefined && v === source.mode;
-                    form.setFieldValue("showDrafts", back ? source.showDrafts : defaultShowDrafts(v));
-                    form.setFieldValue("defaultSort", defaultSortOf(v, back ? source.defaultSort : undefined));
+                    form.setFieldValue("defaultFilter", otherMode.filter);
+                    form.setFieldValue("defaultSort", otherMode.sort);
+                    form.setFieldValue("showDrafts", otherMode.showDrafts);
+                    form.setFieldValue("otherMode", { filter: defaultFilter, sort: defaultSort, showDrafts });
                   }}
                   aria-labelledby="dashboard-mode"
                   className={wrappingGroup}

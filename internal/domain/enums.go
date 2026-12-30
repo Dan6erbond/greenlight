@@ -64,9 +64,11 @@ const (
 	SortWaitingLongest Sort = "waiting_longest" // Reviewing alternative
 	SortNeedsMyAction  Sort = "needs_my_action" // My PRs default
 
+	// Alternative in both modes.
+	SortNewest Sort = "newest" // opened, newest first
+
 	// My PRs alternatives.
 	SortRecentlyUpdated Sort = "recently_updated" // latest activity first, so stale ones come last
-	SortNewest          Sort = "newest"           // created, newest first
 	SortClosestToMerge  Sort = "closest_to_merge" // highest readiness first, then fewest open checks
 )
 
@@ -164,13 +166,13 @@ func (s Sort) Valid() bool {
 	return false
 }
 
-// FitsMode reports whether s is one of mode's sorts: "Quick wins" and
-// "Waiting longest" for "Reviewing"; "Needs my action", "Recently updated",
+// FitsMode reports whether s is one of mode's sorts: "Quick wins", "Waiting
+// longest" and "Newest" for "Reviewing"; "Needs my action", "Recently updated",
 // "Newest" and "Closest to merge" for "My PRs".
 func (s Sort) FitsMode(mode DashboardMode) bool {
 	switch mode {
 	case ModeReviewing:
-		return s == SortQuickWins || s == SortWaitingLongest
+		return s == SortQuickWins || s == SortWaitingLongest || s == SortNewest
 	case ModeMyPRs:
 		return s == SortNeedsMyAction || s == SortRecentlyUpdated || s == SortNewest || s == SortClosestToMerge
 	}

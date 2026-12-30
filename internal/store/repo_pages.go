@@ -50,11 +50,25 @@ type RepoView struct {
 	Filter     domain.Filter        `json:"filter" yaml:"filter"`
 	Sort       domain.Sort          `json:"sort" yaml:"sort"`
 	ShowDrafts bool                 `json:"showDrafts" yaml:"showDrafts"`
+	// OtherMode is what the page opens with in the mode it is not in.
+	OtherMode ModeView `json:"otherMode" yaml:"otherMode"`
+}
+
+// InMode is the view in mode, with the filter, sort and drafts setting kept
+// for it. An empty mode, or the one it is in, changes nothing.
+func (v RepoView) InMode(mode domain.DashboardMode) RepoView {
+	if mode == "" || mode == v.Mode {
+		return v
+	}
+	kept := v.OtherMode
+	v.OtherMode = ModeView{Filter: v.Filter, Sort: v.Sort, ShowDrafts: v.ShowDrafts}
+	v.Mode, v.Filter, v.Sort, v.ShowDrafts = mode, kept.Filter, kept.Sort, kept.ShowDrafts
+	return v
 }
 
 // RepoViewInput changes what a repo page opens with. Empty values, and a
-// nil ShowDrafts, keep the stored ones. A new mode also resets the sort and
-// the drafts setting to that mode's defaults, unless they are given too.
+// nil ShowDrafts, keep the stored ones. A new mode brings back the filter,
+// sort and drafts setting it was left with, unless they are given too.
 type RepoViewInput struct {
 	Mode       domain.DashboardMode `json:"mode"`
 	Filter     domain.Filter        `json:"filter"`
@@ -71,6 +85,7 @@ func defaultRepoView(key RepoKey) RepoView {
 		Filter:     domain.FilterNeedsMyReview,
 		Sort:       DefaultSortFor(domain.ModeReviewing),
 		ShowDrafts: DefaultShowDraftsFor(domain.ModeReviewing),
+		OtherMode:  defaultModeView(domain.ModeMyPRs),
 	}
 }
 
@@ -266,6 +281,7 @@ func repoViewFromRow(r db.RepoView) RepoView {
 		RepoKey: RepoKey{ProviderKind: r.ProviderKind, ServerHost: r.ServerHost, RepoFullPath: r.RepoFullPath},
 		Mode:    domain.DashboardMode(r.Mode), Filter: domain.Filter(r.Filter), Sort: domain.Sort(r.Sort),
 		ShowDrafts: r.ShowDrafts != 0,
+		OtherMode:  modeViewFromRow(r.OtherFilter, r.OtherSort, r.OtherShowDrafts),
 	}
 }
 
@@ -283,12 +299,7 @@ func (s *Store) SaveRepoView(ctx context.Context, key RepoKey, in RepoViewInput)
 		if err != nil {
 			return err
 		}
-		next := cur
-		if in.Mode != "" && in.Mode != cur.Mode {
-			next.Mode = in.Mode
-			next.Sort = DefaultSortFor(in.Mode)
-			next.ShowDrafts = DefaultShowDraftsFor(in.Mode)
-		}
+		next := cur.InMode(in.Mode)
 		next.Filter = cmp.Or(in.Filter, next.Filter)
 		next.Sort = cmp.Or(in.Sort, next.Sort)
 		if in.ShowDrafts != nil {
@@ -315,6 +326,7 @@ func writeRepoView(ctx context.Context, q *db.Queries, v RepoView) error {
 	if err := q.UpsertRepoView(ctx, db.UpsertRepoViewParams{
 		ProviderKind: v.ProviderKind, ServerHost: v.ServerHost, RepoFullPath: v.RepoFullPath,
 		Mode: string(v.Mode), Filter: string(v.Filter), Sort: string(v.Sort), ShowDrafts: boolInt(v.ShowDrafts),
+		OtherFilter: string(v.OtherMode.Filter), OtherSort: string(v.OtherMode.Sort), OtherShowDrafts: boolInt(v.OtherMode.ShowDrafts),
 	}); err != nil {
 		return fmt.Errorf("saving the page choices of %s: %w", v.RepoFullPath, err)
 	}
@@ -337,6 +349,7 @@ func normalizeRepoView(p *problems, v RepoView) RepoView {
 	} else if v.Mode.Valid() && !sortFitsMode(v.Sort, v.Mode) {
 		p.add("%s cannot sort by %q in mode %q", label, v.Sort, v.Mode)
 	}
+	v.OtherMode = normalizeOtherMode(p, v.OtherMode, v.Mode, label)
 	return v
 }
 

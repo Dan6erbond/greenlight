@@ -34,6 +34,7 @@ export const sortsByMode: Record<string, readonly { value: Sort; label: string }
   [domain.DashboardMode.ModeReviewing]: [
     { value: Sort.SortQuickWins, label: "Quick wins" },
     { value: Sort.SortWaitingLongest, label: "Waiting longest" },
+    { value: Sort.SortNewest, label: "Newest" },
   ],
   [domain.DashboardMode.ModeMyPRs]: [
     { value: Sort.SortNeedsMyAction, label: "Needs my action" },
