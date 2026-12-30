@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
@@ -82,6 +83,65 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	lr.LinesChangedSince = &lines
 	for i := range pr.Files {
 		pr.Files[i].Viewed = !changed[pr.Files[i].Path]
+	}
+}
+
+// fillDeleted sets which of the merge request's files are deleted. The
+// diffStats of the detail query do not say, so it asks GitLab's REST list of
+// the merge request's diffs, but only when a file has no added lines, as a
+// deleted one never has. The answers in the snapshot in old are kept while
+// the head commit is the same. When GitLab fails to answer, the files stay
+// unknown and the next refresh tries again; a merge request without diffs
+// (404), and a file GitLab leaves out of the list, count as not deleted.
+func (c *Client) fillDeleted(ctx context.Context, s *repoSync, pr *domain.PullRequest, old *domain.PullRequest) {
+	known := map[string]bool{}
+	if old != nil && old.HeadSHA == pr.HeadSHA {
+		for _, f := range old.Files {
+			if f.Deleted != nil {
+				known[f.Path] = *f.Deleted
+			}
+		}
+	}
+	ask := slices.ContainsFunc(pr.Files, func(f domain.ChangedFile) bool {
+		_, ok := known[f.Path]
+		return !ok && f.Additions == 0
+	})
+	if ask {
+		deleted, err := c.deletedFiles(ctx, s.ref.FullPath, pr.Number)
+		if err != nil && !notFound(err) {
+			c.log.Debug("reading the deleted files failed", "repo", s.ref.Key(), "number", pr.Number, "error", err)
+			return
+		}
+		known = deleted
+	}
+	for i := range pr.Files {
+		d := known[pr.Files[i].Path]
+		pr.Files[i].Deleted = &d
+	}
+}
+
+// deletedFiles returns the paths of the files the merge request deletes.
+func (c *Client) deletedFiles(ctx context.Context, project string, number int) (map[string]bool, error) {
+	out := map[string]bool{}
+	opt := &gl.ListMergeRequestDiffsOptions{ListOptions: gl.ListOptions{PerPage: diffsPage}}
+	for {
+		var next int64
+		err := c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
+			diffs, resp, err := c.api.MergeRequests.ListMergeRequestDiffs(project, int64(number), opt, opts...)
+			for _, d := range diffs {
+				if d.DeletedFile {
+					out[d.OldPath] = true
+				}
+			}
+			if resp != nil {
+				next = resp.NextPage
+			}
+			return resp, err
+		})
+		if err != nil || next == 0 {
+			return out, err
+		}
+		opt.Page = next
 	}
 }
 

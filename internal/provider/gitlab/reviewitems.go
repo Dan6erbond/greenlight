@@ -76,6 +76,9 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included;
+//   - for each merge request whose head moved and that has a file without
+//     added lines: one REST request (per 100 files) that says which of its
+//     files are deleted;
 //   - for each changed merge request by someone else that the account
 //     reviewed: one REST request for its diff versions and, when it changed
 //     since that review, one REST comparison of the two versions;
@@ -662,6 +665,7 @@ func (c *Client) complete(ctx context.Context, s *repoSync, mr *gqlMR) (domain.P
 	if cp, ok := s.cached[pr.Number]; ok {
 		old = &cp.PullRequest
 	}
+	c.fillDeleted(ctx, s, &pr, old)
 	// Only the "Reviewing" view reads the last review and the viewed files,
 	// and only "My PRs" the commits behind.
 	if !pr.AuthoredByMe {

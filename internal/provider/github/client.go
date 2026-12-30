@@ -209,7 +209,7 @@ func (e gqlError) alias() string {
 	return s
 }
 
-// query runs a GraphQL query, adds its cost to the client's total and
+// query runs a GraphQL query (or a mutation that may safely run twice), adds its cost to the client's total and
 // returns the data with the per-field errors. It fails as a whole when
 // GitHub returned no data. Queries are safe to send twice, so the shared
 // client retries them on transient failures.

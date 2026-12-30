@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
+	"github.com/Dan6erbond/greenlight/internal/provider"
 )
 
 // ViewedStates implements provider.Client. Pull requests are fetched by
@@ -97,4 +99,49 @@ func (c *Client) saveViewed(ctx context.Context, prs []domain.PRRef, files map[s
 			c.log.Warn("caching viewed files failed", "repo", repo.Key(), "error", err)
 		}
 	}
+}
+
+var _ provider.ViewedMarker = (*Client)(nil)
+
+// MarkViewed implements provider.ViewedMarker with GitHub's markFileAsViewed
+// mutation, markBatch files per request. Marking a file twice changes
+// nothing, so the shared client may retry a request. When a request fails as
+// a whole (GitHub is not reachable, rejects the token or Greenlight is
+// holding back requests for the rate limit), the files not handled yet all
+// fail with that error and nothing more is sent.
+func (c *Client) MarkViewed(ctx context.Context, files []provider.PRFile, progress func(done int)) []provider.MarkFailure {
+	var failed []provider.MarkFailure
+	done := 0
+	for batch := range slices.Chunk(files, markBatch) {
+		vars := make(map[string]any, 2*len(batch))
+		for i, f := range batch {
+			vars["i"+strconv.Itoa(i)] = f.PR.ID
+			vars["f"+strconv.Itoa(i)] = f.Path
+		}
+		var data map[string]json.RawMessage
+		var msgs map[string]string
+		res, err := c.query(ctx, markViewedMutation(len(batch)), vars)
+		if err == nil {
+			data, msgs, err = aliasData(res)
+		}
+		if err != nil {
+			for _, f := range files[done:] {
+				failed = append(failed, provider.MarkFailure{PRFile: f, Err: err})
+			}
+			return failed
+		}
+		for i, f := range batch {
+			alias := "m" + strconv.Itoa(i)
+			if raw := data[alias]; len(raw) == 0 || string(raw) == "null" {
+				msg := msgs[alias]
+				if msg == "" {
+					msg = "GitHub did not say why"
+				}
+				failed = append(failed, provider.MarkFailure{PRFile: f, Err: errors.New(msg)})
+			}
+		}
+		done += len(batch)
+		progress(done)
+	}
+	return failed
 }

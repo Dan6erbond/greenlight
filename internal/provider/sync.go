@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync/atomic"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -66,17 +67,24 @@ type Listed struct {
 
 // Changed splits the listed open pull requests into those whose cached
 // snapshot is still current (same update time and head commit) and those
-// that must be fetched again. cached is keyed by number.
+// that must be fetched again. A snapshot that does not know which of its
+// files are deleted is fetched again too. cached is keyed by number.
 func Changed(listed []Listed, cached map[int]store.CachedPullRequest) (unchanged, changed []Listed) {
 	for _, l := range listed {
 		c, ok := cached[l.Number]
-		if ok && c.PullRequest.UpdatedAt.UnixMilli() == l.UpdatedAt && c.PullRequest.HeadSHA == l.HeadSHA {
+		if ok && c.PullRequest.UpdatedAt.UnixMilli() == l.UpdatedAt && c.PullRequest.HeadSHA == l.HeadSHA && !unknownDeletions(c.PullRequest) {
 			unchanged = append(unchanged, l)
 		} else {
 			changed = append(changed, l)
 		}
 	}
 	return unchanged, changed
+}
+
+// unknownDeletions reports whether a snapshot has a file that does not say
+// whether it is deleted.
+func unknownDeletions(pr domain.PullRequest) bool {
+	return slices.ContainsFunc(pr.Files, func(f domain.ChangedFile) bool { return f.Deleted == nil })
 }
 
 type tokenGuardKey struct{}

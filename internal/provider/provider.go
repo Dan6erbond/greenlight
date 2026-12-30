@@ -191,6 +191,29 @@ func (d Deps) WithDefaults() Deps {
 	return d
 }
 
+// PRFile is one changed file of a pull request.
+type PRFile struct {
+	PR   domain.PRRef
+	Path string
+}
+
+// MarkFailure is a file the forge did not mark as viewed.
+type MarkFailure struct {
+	PRFile
+	Err error
+}
+
+// ViewedMarker is implemented by the clients of a server that declares
+// domain.Capabilities.MarkViewed.
+type ViewedMarker interface {
+	// MarkViewed marks the files as viewed on the forge for the client's
+	// account, several per request, and returns those it could not mark.
+	// After each request it calls progress with how many files it has
+	// handled so far, failed ones included. It does not change the snapshot
+	// cache; call ViewedStates afterwards.
+	MarkViewed(ctx context.Context, files []PRFile, progress func(done int)) []MarkFailure
+}
+
 // Client reads one forge through one account.
 type Client interface {
 	// SearchRepos finds repos the account can read, for the repo picker.

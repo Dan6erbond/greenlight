@@ -26,6 +26,7 @@ const (
 	discussionsPage  = 100 // the maximum GitLab allows
 	maxExtraPages    = 20  // follow-up pages of discussions per merge request
 	versionsPage     = 100
+	diffsPage        = 100 // the maximum GitLab allows
 	searchResults    = 30
 	listingFragments = `fragment Listed on MergeRequest {
   id iid updatedAt diffHeadSha targetBranch detailedMergeStatus conflicts divergedFromTargetBranch
