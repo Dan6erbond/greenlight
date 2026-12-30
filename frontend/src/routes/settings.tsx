@@ -7,13 +7,17 @@ import { ReviewSection } from "@/components/settings/review-section";
 import { ThemeToggle } from "@/components/shell/theme";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import {
+  autostartQuery,
   clearCacheMutation,
   errorMessage,
   exportSettingsMutation,
   importSettingsMutation,
+  setAutostartMutation,
   storageInfoQuery,
 } from "@/lib/api";
 
@@ -22,7 +26,7 @@ export const Route = createFileRoute("/settings")({
 });
 
 /**
- * The settings: the theme, how dashboards count and refresh (reading pace,
+ * The settings: the theme, the start at login, how dashboards count and refresh (reading pace,
  * refresh interval, app-wide ignore globs), the accounts Greenlight found,
  * and where the settings live with their backup and the cache.
  */
@@ -39,10 +43,48 @@ function SettingsPage() {
           <ThemeToggle />
         </CardContent>
       </Card>
+      <StartupCard />
       <ReviewSection />
       <AccountsSection />
       <DataCard />
     </div>
+  );
+}
+
+/** The start at login; left out where the platform has none. */
+function StartupCard() {
+  const autostart = useQuery(autostartQuery);
+  const setAutostart = useMutation(setAutostartMutation);
+  if (autostart.isPending || autostart.data?.supported === false) return null;
+  return (
+    <Card className="@container">
+      <CardHeader>
+        <CardTitle>Startup</CardTitle>
+      </CardHeader>
+      <CardContent>
+        {autostart.isError ? (
+          <p role="alert" className="text-sm text-danger">
+            Whether Greenlight starts at login could not be read: {errorMessage(autostart.error)}
+          </p>
+        ) : (
+          <SettingRow
+            title={<Label htmlFor="autostart">Start Greenlight at login</Label>}
+            description="It starts in the tray, without opening its window."
+          >
+            <Switch
+              id="autostart"
+              checked={autostart.data.enabled}
+              disabled={setAutostart.isPending}
+              onCheckedChange={(on) =>
+                setAutostart.mutate(on, {
+                  onError: (e) => toast.error("The start at login could not be changed", { description: errorMessage(e) }),
+                })
+              }
+            />
+          </SettingRow>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -137,7 +179,7 @@ function DataCard() {
 }
 
 /** A setting with its explanation; the actions move below it in narrow cards. */
-function SettingRow({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function SettingRow({ title, description, children }: { title: React.ReactNode; description: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between @md:gap-6">
       <div className="flex min-w-0 flex-col gap-1">

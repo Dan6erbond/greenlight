@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/dock"
 
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
@@ -86,10 +86,15 @@ const (
 // single instance, the taskbar or dock badge, the native context menus and
 // the window's own theme. Its exported methods are bound to the frontend.
 type ShellService struct {
-	// dock draws the taskbar overlay badge on Windows and the dock badge on
+	// badge draws the taskbar overlay badge on Windows and the dock badge on
 	// macOS. Its lifecycle runs inside this service's, so the frontend only
 	// sees SetBadgeCount.
-	dock *dock.DockService
+	badge *badge
+	// autostart registers the app to start at login; set by install.
+	autostart autostarter
+	// startHidden keeps the main window in the tray at start, for a start at
+	// login (see startHiddenArg).
+	startHidden bool
 
 	mu     sync.Mutex
 	window *application.WebviewWindow
@@ -104,14 +109,17 @@ type ShellService struct {
 	quitting atomic.Bool
 }
 
-// NewShellService creates the shell. Call install once the app exists.
-func NewShellService() *ShellService {
-	return &ShellService{dock: dock.New()}
+// NewShellService creates the shell; args are the process's arguments. Call
+// install once the app exists.
+func NewShellService(args []string) *ShellService {
+	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg)}
+	s.badge = newBadge(s.mainWindow)
+	return s
 }
 
 // ServiceStartup starts the badge support.
 func (s *ShellService) ServiceStartup(ctx context.Context, opts application.ServiceOptions) error {
-	if err := s.dock.ServiceStartup(ctx, opts); err != nil {
+	if err := s.badge.startup(ctx, opts); err != nil {
 		// A missing badge is no reason to keep the app from starting.
 		application.Get().Logger.Warn("the taskbar badge is not available", "error", err)
 	}
@@ -120,30 +128,33 @@ func (s *ShellService) ServiceStartup(ctx context.Context, opts application.Serv
 
 // ServiceShutdown releases the badge support.
 func (s *ShellService) ServiceShutdown() error {
-	return s.dock.ServiceShutdown()
+	return s.badge.shutdown()
 }
 
 // SetBadgeCount shows count on the taskbar button (Windows) or the dock icon
-// (macOS); zero or less removes the badge. Counts above 99 show as "99+".
+// (macOS); zero or less removes the badge. Counts above 9 show as "9+".
 func (s *ShellService) SetBadgeCount(count int) error {
-	label, ok := badgeLabel(count)
-	if !ok {
-		return s.dock.RemoveBadge()
-	}
-	return s.dock.SetBadge(label)
+	return s.badge.set(badgeLabel(count))
 }
 
-// badgeLabel is the badge text for count; ok is false when there is no badge
-// to show (zero or less). Counts above 99 show as "99+".
-func badgeLabel(count int) (label string, ok bool) {
+// badgeLabel is the badge text for count, empty when there is no badge to
+// show (zero or less). Counts above 9 show as "9+", because two digits are
+// not readable at a taskbar badge's 16 pixels.
+func badgeLabel(count int) string {
 	switch {
 	case count <= 0:
-		return "", false
-	case count > 99:
-		return "99+", true
+		return ""
+	case count > 9:
+		return "9+"
 	default:
-		return strconv.Itoa(count), true
+		return strconv.Itoa(count)
 	}
+}
+
+// Quit ends the app, unlike closing the window, which hides it to the tray.
+func (s *ShellService) Quit() {
+	s.quitting.Store(true)
+	application.Get().Quit()
 }
 
 // BackdropSupported reports whether the main window has a translucent
@@ -173,6 +184,8 @@ func (s *ShellService) singleInstance() *application.SingleInstanceOptions {
 // install adds the tray icon, the native context menus and the listener that
 // keeps the window's frame on the stored theme. It runs before app.Run.
 func (s *ShellService) install(app *application.App) {
+	s.autostart = app.Autostart
+
 	// The main window is always created with an explicit light or dark
 	// Windows theme (see windowThemes), so Wails registers no theme listener
 	// of its own and this one alone decides the frame. With the stored theme
@@ -187,10 +200,7 @@ func (s *ShellService) install(app *application.App) {
 	menu := app.NewMenu()
 	menu.Add("Open Greenlight").OnClick(func(*application.Context) { s.showWindow() })
 	menu.AddSeparator()
-	menu.Add("Quit Greenlight").OnClick(func(*application.Context) {
-		s.quitting.Store(true)
-		app.Quit()
-	})
+	menu.Add("Quit Greenlight").OnClick(func(*application.Context) { s.Quit() })
 	tray.SetMenu(menu)
 	tray.OnClick(s.showWindow)
 
@@ -288,6 +298,7 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 		Frameless:      true,
 		BackgroundType: application.BackgroundTypeTranslucent,
 		URL:            "/",
+		Hidden:         s.startHidden,
 		// The page shows Greenlight's own context menus and hides the
 		// browser's (index.css sets --default-contextmenu), so text fields
 		// still get cut, copy and paste.
@@ -304,8 +315,8 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 			InvisibleTitleBarHeight: 40,
 		},
 	})
-	// Closing the window hides it to the tray; Quit in the tray menu ends
-	// the app.
+	// Closing the window hides it to the tray; Quit in the tray menu, the app
+	// menu and the command palette ends the app.
 	//
 	// On Linux the tray needs a StatusNotifierItem host (KDE, or GNOME with
 	// the AppIndicator extension). Wails v3.1.0 only logs a failed tray
@@ -367,9 +378,7 @@ func frameDark(theme store.Theme, systemDark bool) bool {
 // behind other windows. It does not call Restore, which in Wails v3.1.0 also
 // un-maximises a maximised window.
 func (s *ShellService) showWindow() {
-	s.mu.Lock()
-	w := s.window
-	s.mu.Unlock()
+	w := s.mainWindow()
 	if w == nil {
 		return
 	}
@@ -378,6 +387,13 @@ func (s *ShellService) showWindow() {
 		w.UnMinimise()
 	}
 	w.Focus()
+}
+
+// mainWindow is the main window, nil until openMainWindow created it.
+func (s *ShellService) mainWindow() *application.WebviewWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.window
 }
 
 // applyTheme stores the theme the user picked and gives the open window's

@@ -12,6 +12,10 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
 /**
  * BackdropSupported reports whether the main window has a translucent
  * backdrop the page can show through: Mica on Windows 11 (build 22621 and
@@ -23,8 +27,31 @@ export function BackdropSupported(): $CancellablePromise<boolean> {
 }
 
 /**
+ * GetAutostart reads from the operating system whether Greenlight starts at
+ * login. Nothing is stored, so a change made outside the app shows too.
+ */
+export function GetAutostart(): $CancellablePromise<$models.AutostartState> {
+    return $Call.ByID(2297544198);
+}
+
+/**
+ * Quit ends the app, unlike closing the window, which hides it to the tray.
+ */
+export function Quit(): $CancellablePromise<void> {
+    return $Call.ByID(3900019188);
+}
+
+/**
+ * SetAutostart turns the start at login on or off and returns the state read
+ * back. Started at login, Greenlight stays hidden in the tray.
+ */
+export function SetAutostart(enabled: boolean): $CancellablePromise<$models.AutostartState> {
+    return $Call.ByID(3585464762, enabled);
+}
+
+/**
  * SetBadgeCount shows count on the taskbar button (Windows) or the dock icon
- * (macOS); zero or less removes the badge. Counts above 99 show as "99+".
+ * (macOS); zero or less removes the badge. Counts above 9 show as "9+".
  */
 export function SetBadgeCount(count: number): $CancellablePromise<void> {
     return $Call.ByID(1759105843, count);

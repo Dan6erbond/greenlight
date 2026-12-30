@@ -12,6 +12,7 @@ import {
   SyncState,
 } from "../../bindings/github.com/Dan6erbond/greenlight";
 import type {
+  AutostartState,
   DashboardData as DashboardDataModel,
   DashboardSync as DashboardSyncModel,
   DashboardMenuEvent,
@@ -354,8 +355,8 @@ export const repoPageChoicesQuery = (key: RepoKey) =>
 
 /**
  * Saves what a repo page opens with, as the page changes it; empty values
- * keep the stored ones, and a new mode takes that mode's default sort and
- * drafts setting unless they are given too. Every view of the page is
+ * keep the stored ones, and a new mode brings back the filter, sort and
+ * drafts setting it was left with unless they are given too. Every view of the page is
  * rebuilt: those with an override in their key still take the stored
  * choices the override leaves out.
  */
@@ -922,6 +923,26 @@ export function backdropSupported(): Promise<boolean> {
 export function setBadgeCount(count: number): Promise<void> {
   return ShellService.SetBadgeCount(count);
 }
+
+/** Ends the app, unlike closing the window, which hides it to the tray. */
+export function quitApp(): Promise<void> {
+  return ShellService.Quit();
+}
+
+/**
+ * Whether the app starts at login, read from the operating system;
+ * `supported` is false where it cannot, such as a server build.
+ */
+export const autostartQuery = queryOptions({
+  queryKey: ["autostart"],
+  queryFn: ({ signal }): Promise<AutostartState> => ShellService.GetAutostart().cancelOn(signal),
+});
+
+export const setAutostartMutation = mutationOptions({
+  mutationKey: ["autostart", "set"],
+  mutationFn: (enabled: boolean): Promise<AutostartState> => ShellService.SetAutostart(enabled),
+  onSuccess: (state, _enabled, _result, { client }) => client.setQueryData(autostartQuery.queryKey, state),
+});
 
 /**
  * The native context menus Go registers (see shell_service.go): a

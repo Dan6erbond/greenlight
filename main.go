@@ -18,7 +18,7 @@ func main() {
 	// The settings service creates the main window through the shell once
 	// it has read the stored theme; wiring.go creates the shared registry,
 	// HTTP client and caches.
-	shell := NewShellService()
+	shell := NewShellService(os.Args[1:])
 	b := defaultBackend(shell.openMainWindow)
 	b.settings.onThemeChange = shell.applyTheme
 	app := application.New(application.Options{
@@ -41,8 +41,9 @@ func main() {
 		SingleInstance: shell.singleInstance(),
 		Windows: application.WindowsOptions{
 			// Closing the window hides it to the tray; the app ends through
-			// the tray's Quit.
+			// Quit.
 			DisableQuitOnLastWindowClosed: true,
+			WndProcInterceptor:            shell.badge.windowMessage,
 		},
 	})
 	shell.install(app)

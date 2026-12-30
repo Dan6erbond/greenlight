@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Pin, Plus, Search, Settings, X } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Menu, Pin, Plus, Power, Search, Settings, X } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { toast } from "sonner";
 import { removable, useRemoveSidebarRepo } from "@/components/repos/repo-dialogs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
@@ -44,6 +45,7 @@ import {
   nativeContextMenu,
   type Platform,
   providersQuery,
+  quitApp,
   reorderDashboardsMutation,
   repoParamOf,
   settingsKeys,
@@ -66,15 +68,20 @@ export function AppSidebar({ platform }: { platform: Platform }) {
   return (
     <Sidebar collapsible="icon" className="group-data-[side=left]:border-r-0">
       <SidebarHeader className="gap-1 p-2 pt-0">
-        {/* The window's title area: the app's name, and a drag region. On
-            macOS the traffic lights sit at its start. */}
-        <div
-          className="flex h-10 items-center gap-2 px-2 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:justify-center"
-          style={captionRegion}
-        >
-          {platform === "mac" ? <div className="w-16 shrink-0 group-data-[collapsible=icon]:hidden" /> : null}
-          <CircleCheckBig className="size-4 shrink-0 text-brand" aria-hidden />
-          <span className="truncate text-xs font-medium group-data-[collapsible=icon]:hidden">Greenlight</span>
+        {/* The window's title area: the app menu, then the app's name in a
+            drag region. The menu sits beside the region, because native hit
+            testing works on rectangles. Collapsed, only the menu fits. On
+            macOS the traffic lights sit at the start. */}
+        <div className="flex h-10 items-center">
+          {platform === "mac" ? <div className="h-full w-18 shrink-0" style={captionRegion} /> : null}
+          <AppMenu />
+          <div
+            className="flex h-full min-w-0 flex-1 items-center gap-2 pl-1 group-data-[collapsible=icon]:hidden"
+            style={captionRegion}
+          >
+            <CircleCheckBig className="size-4 shrink-0 text-brand" aria-hidden />
+            <span className="truncate text-xs font-medium">Greenlight</span>
+          </div>
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -98,6 +105,34 @@ export function AppSidebar({ platform }: { platform: Platform }) {
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+/** The app menu: what concerns the app as a whole. */
+function AppMenu() {
+  const formatHotkey = useFormatForDisplay();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label="App menu">
+          <Menu aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-52">
+        <DropdownMenuItem asChild>
+          <Link to="/settings">
+            <Settings aria-hidden />
+            Settings
+            <DropdownMenuShortcut>{formatHotkey("Mod+,")}</DropdownMenuShortcut>
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void quitApp()}>
+          <Power aria-hidden />
+          Quit Greenlight
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
