@@ -1067,10 +1067,16 @@ func TestDeletedFilesComeFromTheDiffsList(t *testing.T) {
 	fake.failDiffs = true
 	h := newHarness(t, fake)
 	ctx := context.Background()
+	// As in the app, every refresh gets a client of its own.
+	p1 := &Provider{}
 	sync := func() []domain.ReviewItem {
 		t.Helper()
 		fake.reset()
-		items, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo})
+		client, err := p1.Client(h.client.server, h.client.account, h.tokens, h.client.deps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := client.ReviewItems(ctx, []domain.RepoRef{h.repo})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1082,8 +1088,26 @@ func TestDeletedFilesComeFromTheDiffsList(t *testing.T) {
 	if pr := findPR(t, sync(), 1); pr.Files[1].Deleted != nil {
 		t.Errorf("files = %+v, want unknown", pr.Files)
 	}
+	// It is tried once more on its own, then only on a manual refresh or for
+	// a new head commit; the details are not fetched again.
+	asked := func(want bool) {
+		t.Helper()
+		if fake.count("details") != 0 || (fake.restCount(diffs) > 0) != want {
+			t.Errorf("queries %v, REST %v; want no details and diffs asked: %v", fake.queries, fake.rest, want)
+		}
+	}
+	sync()
+	asked(true)
+	sync()
+	asked(false)
 	fake.failDiffs = false
+	sync()
+	asked(false)
+	automatic := ctx
+	ctx = provider.WithManualRefresh(ctx)
 	pr := findPR(t, sync(), 1)
+	ctx = automatic
+	asked(true)
 	for i, want := range []bool{false, true, false, false} {
 		if d := pr.Files[i].Deleted; d == nil || *d != want {
 			t.Errorf("%s deleted = %v, want %v", pr.Files[i].Path, d, want)
@@ -1105,7 +1129,7 @@ func TestDeletedFilesComeFromTheDiffsList(t *testing.T) {
 	}
 }
 
-func TestSnapshotsWithoutDeletionsAreFetchedAgain(t *testing.T) {
+func TestSnapshotsWithoutDeletionsAreCompleted(t *testing.T) {
 	fake := newFake(t)
 	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
 	h := newHarness(t, fake)
@@ -1120,13 +1144,16 @@ func TestSnapshotsWithoutDeletionsAreFetchedAgain(t *testing.T) {
 	if err := h.store.SaveCachedPullRequests(ctx, h.repo, []domain.PullRequest{old}, old.UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []int{1, 0} {
-		fake.reset()
-		if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {
-			t.Fatal(err)
-		}
-		if got := fake.count("details"); got != want {
-			t.Errorf("detail queries = %d, want %d", got, want)
-		}
+	fake.reset()
+	items, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its only file has added lines, so no request is needed to know.
+	if d := findPR(t, items, 1).Files[0].Deleted; d == nil || *d || fake.count("details") != 0 || len(fake.rest) != 0 {
+		t.Errorf("deleted = %v, queries %v, REST %v", d, fake.queries, fake.rest)
+	}
+	if cached, _ = h.store.CachedPullRequests(ctx, h.repo); cached[0].PullRequest.Files[0].Deleted == nil {
+		t.Error("the completed snapshot was not saved")
 	}
 }

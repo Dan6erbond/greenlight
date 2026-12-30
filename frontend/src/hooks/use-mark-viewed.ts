@@ -62,7 +62,7 @@ function report(res: MarkViewedResult) {
     const more = res.failures.length - 1;
     details.push(`#${first.number} ${first.path}: ${first.message}${more > 0 ? ` ${plural(more, "more file")} failed too.` : ""}`);
   }
-  if (res.refreshProblem) details.push(`The pull requests could not be read again: ${res.refreshProblem} The next refresh shows the change.`);
+  if (res.refreshProblem) details.push(`The pull requests could not be read again: ${res.refreshProblem} Refresh to see their current state.`);
   const description = details.length > 0 ? details.join(" ") : undefined;
   if (res.marked === 0 && first) {
     toast.error("No file could be marked as viewed", { description });
@@ -71,6 +71,6 @@ function report(res: MarkViewedResult) {
   } else if (description) {
     toast.warning(`${plural(res.marked, "file")} marked as viewed`, { description });
   } else {
-    toast.success(res.marked === 0 ? "Every file was viewed already" : `${plural(res.marked, "file")} marked as viewed`);
+    toast.success(res.marked === 0 ? "No file was left to mark as viewed" : `${plural(res.marked, "file")} marked as viewed`);
   }
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	retryablehttp "github.com/hashicorp/go-retryablehttp"
@@ -41,6 +42,41 @@ type Client struct {
 	// requests counts the requests that reached GitLab (answers from the
 	// HTTP cache that GitLab was not asked about are not counted).
 	requests atomic.Int64
+
+	deletedFailures *failureCounts
+}
+
+// failureCounts counts the failed attempts to read which files a merge
+// request deletes, per merge request and for its latest head commit only
+// (see fillDeleted). The Provider holds one for all its clients, because a
+// client lives for one call.
+type failureCounts struct {
+	mu sync.Mutex
+	m  map[string]headFailures
+}
+
+type headFailures struct {
+	head string
+	n    int
+}
+
+func (f *failureCounts) get(mr, head string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if h := f.m[mr]; h.head == head {
+		return h.n
+	}
+	return 0
+}
+
+func (f *failureCounts) add(mr, head string) {
+	n := f.get(mr, head) + 1
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.m == nil {
+		f.m = map[string]headFailures{}
+	}
+	f.m[mr] = headFailures{head, n}
 }
 
 var _ provider.Client = (*Client)(nil)
@@ -58,12 +94,13 @@ func NewClient(server domain.Server, account domain.Account, tokens provider.Tok
 		return nil, fmt.Errorf("setting up the GitLab client for %s: %w", server.Host, err)
 	}
 	return &Client{
-		server:  server,
-		account: account,
-		tokens:  tokens,
-		deps:    deps,
-		api:     api,
-		log:     slog.Default().With("provider", "gitlab", "host", server.Host),
+		server:          server,
+		account:         account,
+		tokens:          tokens,
+		deps:            deps,
+		api:             api,
+		deletedFailures: &failureCounts{},
+		log:             slog.Default().With("provider", "gitlab", "host", server.Host),
 	}, nil
 }
 

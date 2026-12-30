@@ -1,4 +1,4 @@
-import type { ReviewTotals } from "@/lib/api";
+import type { CategoryTotals, ReviewTotals } from "@/lib/api";
 import { asCategoryColor } from "@/lib/category-colors";
 import { formatCount, plural } from "./format";
 import type { ProgressSegment } from "./progress";
@@ -16,7 +16,7 @@ export function reviewSegments(t: ReviewTotals, unit: "lines" | "files", label: 
   const noun = lines ? "line" : "file";
   const whole = lines ? t.lines : t.files;
   // Nothing to view is complete.
-  if (whole === 0) return [{ value: 1, tone: "success", label, tooltip: `No ${noun}s to review` }];
+  if (whole === 0) return [{ id: "viewed", value: 1, tone: "success", label, tooltip: `No ${noun}s to review` }];
 
   const complete = (lines ? t.remainingLines : t.remainingFiles) === 0;
   const segments: ProgressSegment[] = [];
@@ -24,12 +24,13 @@ export function reviewSegments(t: ReviewTotals, unit: "lines" | "files", label: 
     if (n > 0) segments.push({ ...s, value: n / whole });
   };
   const viewed = lines ? t.viewedLines : t.viewedFiles;
-  add(viewed, { tone: complete ? "success" : "progress", label, tooltip: `${plural(viewed, noun)} viewed` });
+  add(viewed, { id: "viewed", tone: complete ? "success" : "progress", label, tooltip: `${plural(viewed, noun)} viewed` });
 
   const categories = t.categories ?? [];
   for (const c of categories) {
     const n = lines ? c.countedLines : c.countedFiles;
     add(n, {
+      id: categoryId(c, "counted"),
       tone: `category-${asCategoryColor(c.color)}`,
       label: `${c.name}, counted as viewed`,
       tooltip: `${c.name}: ${plural(n, noun)} ${n === 1 ? "counts" : "count"} as viewed`,
@@ -37,6 +38,7 @@ export function reviewSegments(t: ReviewTotals, unit: "lines" | "files", label: 
   }
   const deleted = lines ? t.deletedLines : t.deletedFiles;
   add(deleted, {
+    id: "deleted",
     tone: "deleted",
     label: "Deleted files, counted as viewed",
     tooltip: `Deleted files: ${plural(deleted, noun)} ${deleted === 1 ? "counts" : "count"} as viewed`,
@@ -46,17 +48,22 @@ export function reviewSegments(t: ReviewTotals, unit: "lines" | "files", label: 
   for (const c of categories) {
     const n = lines ? c.remainingLines : c.remainingFiles;
     other -= n;
-    add(n, { tone: "track", label: `${c.name} left`, tooltip: `${c.name}: ${plural(n, noun)} left`, pending: true });
+    add(n, { id: categoryId(c, "left"), tone: "track", label: `${c.name} left`, tooltip: `${c.name}: ${plural(n, noun)} left`, pending: true });
   }
-  add(other, { tone: "track", label: "Other files left", tooltip: `Other files: ${plural(other, noun)} left`, pending: true });
+  add(other, { id: "other", tone: "track", label: "Other files left", tooltip: `Other files: ${plural(other, noun)} left`, pending: true });
   return segments;
 }
 
-/** "a, b and c". */
-function list(parts: string[]): string {
-  const last = parts.at(-1) ?? "";
-  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${last}` : last;
+/**
+ * A segment id that keeps categories of the same name apart, which repos may
+ * give another colour or switch.
+ */
+function categoryId(c: CategoryTotals, part: "counted" | "left"): string {
+  return `category:${c.key}:${c.color}:${c.countsAsProgress}:${part}`;
 }
+
+/** "a, b and c", in English like the texts around it. */
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 /**
  * The lines left and the lines that count as viewed, split by category, for
@@ -68,12 +75,12 @@ export function linesSplit(t: ReviewTotals): string | undefined {
   const categories = t.categories ?? [];
   if (t.remainingLines > 0) {
     const parts = categories.filter((c) => c.remainingLines > 0).map((c) => `${formatCount(c.remainingLines)} in ${c.name}`);
-    out.push(`${plural(t.remainingLines, "line")} left${parts.length > 0 ? `, of which ${list(parts)}` : ""}.`);
+    out.push(`${plural(t.remainingLines, "line")} left${parts.length > 0 ? `, of which ${list.format(parts)}` : ""}.`);
   }
   if (t.countedLines > 0) {
     const parts = categories.filter((c) => c.countedLines > 0).map((c) => `${plural(c.countedLines, "line")} in ${c.name}`);
     if (t.deletedLines > 0) parts.push(`${plural(t.deletedLines, "line")} in deleted files`);
-    out.push(`${list(parts)} ${t.countedLines === 1 ? "counts" : "count"} as viewed.`);
+    out.push(`${list.format(parts)} ${t.countedLines === 1 ? "counts" : "count"} as viewed.`);
   }
   return out.length > 0 ? out.join(" ") : undefined;
 }

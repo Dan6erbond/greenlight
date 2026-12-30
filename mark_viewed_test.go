@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -94,5 +95,47 @@ func TestMarkFilesViewedNeedsTheCapability(t *testing.T) {
 		Repo: store.RepoKey{ProviderKind: "gitlab", ServerHost: "gitlab.example.com", RepoFullPath: "group/tool"}})
 	if err == nil || !strings.Contains(err.Error(), "cannot be marked as viewed") || len(f.gl["me"].marked) != 0 {
 		t.Errorf("err = %v, marked %q", err, f.gl["me"].marked)
+	}
+}
+
+func TestMarkFilesViewedReadsTheFilesFirst(t *testing.T) {
+	f := newDashboardFixture(t)
+	deleted := true
+	fake := &fakeClient{items: map[string][]domain.ReviewItem{"acme/app": {
+		pr(1, file("a_test.go", 20), domain.ChangedFile{Path: "old.go", Deletions: 30, Deleted: &deleted}),
+	}}}
+	f.gh["me"] = fake
+	d := f.dashboard(t, domain.ModeReviewing, pin("github", "github.com", "me", "acme/app"))
+	f.sync(t, d.ID, false)
+	req := MarkViewedRequest{DashboardID: d.ID, Repo: appRepo, Numbers: []int{1}}
+
+	// Without the current files nothing is marked.
+	fake.viewedErr = errors.New("GitHub is not reachable")
+	if _, err := f.b.dashboards.MarkFilesViewed(f.ctx, req); err == nil || len(fake.marked) != 0 {
+		t.Errorf("err = %v, marked %q", err, fake.marked)
+	}
+	fake.viewedErr = nil
+
+	// The author restored the deleted file after the sync, with changes.
+	fake.viewed = map[string][]domain.ChangedFile{"PR_1": {file("a_test.go", 20), file("old.go", 5)}}
+	res, err := f.b.dashboards.MarkFilesViewed(f.ctx, req)
+	if err != nil || res.Marked != 1 || !slices.Equal(fake.marked, []string{"#1 a_test.go"}) {
+		t.Errorf("result = %+v, %v, marked %q; the restored file must stay unviewed", res, err, fake.marked)
+	}
+}
+
+func TestMarkFilesViewedReadsAgainAfterAFailedRequest(t *testing.T) {
+	f := newDashboardFixture(t)
+	fake := &fakeClient{items: map[string][]domain.ReviewItem{"acme/app": {pr(1, file("a_test.go", 20))}}, lose: true}
+	f.gh["me"] = fake
+	d := f.dashboard(t, domain.ModeReviewing, pin("github", "github.com", "me", "acme/app"))
+	f.sync(t, d.ID, false)
+	res, err := f.b.dashboards.MarkFilesViewed(f.ctx, MarkViewedRequest{DashboardID: d.ID, Repo: appRepo, Numbers: []int{1}})
+	if err != nil || res.Marked != 1 || len(res.Failures) != 0 {
+		t.Errorf("result = %+v, %v; the forge did mark the file", res, err)
+	}
+	after, err := f.b.dashboards.DashboardFromCache(f.ctx, d.ID, DashboardViewOptions{})
+	if err != nil || after.View.Items[0].Review.ViewedFiles != 1 {
+		t.Errorf("view = %+v, %v", after.View.Items, err)
 	}
 }

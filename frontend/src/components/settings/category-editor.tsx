@@ -21,11 +21,14 @@ export interface CategoryDraft {
   color: string;
   countsAsProgress: boolean;
   globs: string;
+  /** Whether the user chose the colour or the switch; until then a new entry follows its name (see CategoryEditor). */
+  colorChosen: boolean;
+  switchChosen: boolean;
 }
 
 /** Stored categories as editor drafts. */
 export function categoryDrafts(categories: Category[]): CategoryDraft[] {
-  return categories.map((c) => ({ name: c.name, color: c.color, countsAsProgress: c.countsAsProgress, globs: c.globs.join("\n") }));
+  return categories.map((c) => ({ name: c.name, color: c.color, countsAsProgress: c.countsAsProgress, globs: c.globs.join("\n"), colorChosen: true, switchChosen: true }));
 }
 
 /** Editor drafts as the categories to save. */
@@ -51,7 +54,7 @@ export function categoryProblem(drafts: CategoryDraft[]): string | undefined {
 
 /** The drafts as a form field's schema, reporting categoryProblem. */
 export const categoryDraftsSchema = z
-  .array(z.object({ name: z.string(), color: z.string(), countsAsProgress: z.boolean(), globs: z.string() }))
+  .array(z.object({ name: z.string(), color: z.string(), countsAsProgress: z.boolean(), globs: z.string(), colorChosen: z.boolean(), switchChosen: z.boolean() }))
   .superRefine((drafts, ctx) => {
     const problem = categoryProblem(drafts);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
@@ -61,12 +64,16 @@ export const categoryDraftsSchema = z
  * The editor for one level's file categories (app-wide, a dashboard's or a
  * repo's): each category's name, colour, "Counts as progress" switch and
  * globs, plus adding and removing categories. `description` says how this
- * level adds to the others. Laid out with container queries, so it fits the
+ * level adds to the others. `broader` are the categories of the broader
+ * levels, the most specific first: a new entry with the name of one takes over
+ * its colour and switch until the user changes them, because this level's
+ * would otherwise replace them. Laid out with container queries, so it fits the
  * settings card, the dashboard sheet and the repo settings page alike.
  */
 export function CategoryEditor({
   label,
   description,
+  broader = [],
   value,
   onChange,
   onBlur,
@@ -74,6 +81,7 @@ export function CategoryEditor({
 }: {
   label: string;
   description: string;
+  broader?: Category[];
   value: CategoryDraft[];
   onChange: (next: CategoryDraft[]) => void;
   onBlur?: () => void;
@@ -81,10 +89,22 @@ export function CategoryEditor({
 }) {
   const id = useId();
   const update = (i: number, patch: Partial<CategoryDraft>) => onChange(value.map((d, j) => (j === i ? { ...d, ...patch } : d)));
-  const add = () => {
-    const used = new Set(value.map((d) => d.color));
-    const color = categoryColors.find((c) => !used.has(c)) ?? categoryColors[0];
-    onChange([...value, { name: "", color, countsAsProgress: false, globs: "" }]);
+  const freeColor = (others: CategoryDraft[]) => {
+    const used = new Set(others.map((d) => d.color));
+    return categoryColors.find((c) => !used.has(c)) ?? categoryColors[0];
+  };
+  const add = () =>
+    onChange([
+      ...value,
+      { name: "", color: freeColor(value), countsAsProgress: false, globs: "", colorChosen: false, switchChosen: false },
+    ]);
+  const rename = (i: number, d: CategoryDraft, name: string) => {
+    const same = broader.find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+    update(i, {
+      name,
+      color: d.colorChosen ? d.color : (same?.color ?? freeColor(value.filter((_, j) => j !== i))),
+      countsAsProgress: d.switchChosen ? d.countsAsProgress : (same?.countsAsProgress ?? false),
+    });
   };
 
   return (
@@ -103,7 +123,7 @@ export function CategoryEditor({
                   <Input
                     id={`${id}-${i}-name`}
                     value={d.name}
-                    onChange={(e) => update(i, { name: e.target.value })}
+                    onChange={(e) => rename(i, d, e.target.value)}
                     onBlur={onBlur}
                     autoComplete="off"
                     aria-invalid={d.name.trim() === "" && error ? true : undefined}
@@ -112,7 +132,7 @@ export function CategoryEditor({
                 <ColorPicker
                   label={`Colour of ${d.name.trim() || "the new category"}`}
                   value={d.color}
-                  onChange={(color) => update(i, { color })}
+                  onChange={(color) => update(i, { color, colorChosen: true })}
                 />
               </div>
               <div className="flex flex-col gap-2">
@@ -133,7 +153,7 @@ export function CategoryEditor({
                   <Switch
                     id={`${id}-${i}-progress`}
                     checked={d.countsAsProgress}
-                    onCheckedChange={(on) => update(i, { countsAsProgress: on })}
+                    onCheckedChange={(on) => update(i, { countsAsProgress: on, switchChosen: true })}
                   />
                   <Label htmlFor={`${id}-${i}-progress`}>Counts as progress</Label>
                 </div>

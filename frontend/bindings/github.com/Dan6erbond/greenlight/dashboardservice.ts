@@ -45,8 +45,10 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
 
 /**
  * MarkFilesViewed marks the files of the given pull requests that
- * core.FileRules.ConsideredViewed lists as viewed on the forge, and reads the
- * pull requests' files again, so the view can be rebuilt from the cache.
+ * core.FileRules.ConsideredViewed lists as viewed on the forge. It reads the
+ * files from the forge first, because the author may have changed them since
+ * the last sync (a restored file no longer counts as viewed), and again
+ * afterwards, so the view can be rebuilt from the cache.
  * Files the forge refuses are in the result, not an error. Only servers with
  * domain.Capabilities.MarkViewed can do this. It holds the repo's lock, so no
  * sync overwrites the new states with older ones.

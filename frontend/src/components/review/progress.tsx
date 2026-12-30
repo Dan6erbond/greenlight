@@ -22,7 +22,7 @@ export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info"
 
 /**
  * One part of a progress display. `value` is its share of the whole, from 0
- * to 1; `label` names it for screen readers and `tooltip` (default: the label
+ * to 1; `id` tells it apart from the others of its display; `label` names it for screen readers and `tooltip` (default: the label
  * with its share) is shown on hover. A display is a list of segments so that
  * parts can have their own colours, for example the lines that count as
  * viewed per file category; each segment is drawn after the ones before it.
@@ -30,6 +30,7 @@ export type SegmentTone = "progress" | "success" | "warning" | "danger" | "info"
  * count towards the share done, so it takes the "track" tone.
  */
 export interface ProgressSegment {
+  id: string;
   value: number;
   tone: SegmentTone;
   label: string;
@@ -39,7 +40,7 @@ export interface ProgressSegment {
 
 /** A display with one segment: `ratio` done, in the progress colour (success once complete). */
 export function progressSegments(ratio: number, label: string): ProgressSegment[] {
-  return [{ value: ratio, tone: ratio >= 1 ? "success" : "progress", label }];
+  return [{ id: "done", value: ratio, tone: ratio >= 1 ? "success" : "progress", label }];
 }
 
 const ringTones: Record<string, string> = {
@@ -144,7 +145,7 @@ export function ProgressRing({
       <CircularProgressIndicator>
         <CircularProgressTrack className="text-progress-track" />
         {parts.map((s) => (
-          <WithTooltip key={s.label} segment={s}>
+          <WithTooltip key={s.id} segment={s}>
             <CircularProgressRange
               className={ringTones[s.tone]}
               // One arc per segment: as long as its share, turned to where the
@@ -188,7 +189,7 @@ export function ProgressBar({
       className={cn("relative h-1.5 w-full overflow-hidden rounded-full bg-progress-track", className)}
     >
       {placed(segments).map((s) => (
-        <WithTooltip key={s.label} segment={s}>
+        <WithTooltip key={s.id} segment={s}>
           <ProgressPrimitive.Indicator
             data-slot="progress-indicator"
             className={cn("absolute inset-y-0 transition-all", barTones[s.tone])}

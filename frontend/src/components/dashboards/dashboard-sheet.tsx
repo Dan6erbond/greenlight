@@ -41,6 +41,7 @@ import { Switch } from "@/components/ui/switch";
 import { TagsInput, TagsInputInput, TagsInputItem, TagsInputList } from "@/components/ui/tags-input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  appSettingsQuery,
   createDashboardMutation,
   type Dashboard,
   dashboardQuery,
@@ -205,6 +206,7 @@ function DashboardForm({
   const navigate = useNavigate();
   const create = useMutation(createDashboardMutation);
   const update = useMutation(updateDashboardMutation);
+  const app = useQuery(appSettingsQuery);
   const existing = duplicate ? undefined : source;
   const mode = (source?.mode as SheetValues["mode"]) ?? domain.DashboardMode.ModeReviewing;
   const defaultValues: SheetValues = {
@@ -464,6 +466,7 @@ function DashboardForm({
             <CategoryEditor
               label="File categories"
               description="Added to the app-wide categories on every repo this dashboard pins. Use an existing category's name to add globs to it, or a new name for a category of this dashboard's own."
+              broader={app.data?.categories}
               value={field.state.value}
               onChange={field.handleChange}
               onBlur={field.handleBlur}

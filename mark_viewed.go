@@ -43,13 +43,17 @@ type MarkViewedResult struct {
 	Marked   int                 `json:"marked"`
 	Failures []MarkViewedFailure `json:"failures"`
 	// RefreshProblem says why the pull requests could not be read again
-	// afterwards; empty when they were. The next sync then catches up.
+	// afterwards; empty when they were. An automatic sync does not catch up,
+	// because a "Viewed" tick does not change a pull request's update time;
+	// a manual refresh or the next RefreshViewed does.
 	RefreshProblem string `json:"refreshProblem"`
 }
 
 // MarkFilesViewed marks the files of the given pull requests that
-// core.FileRules.ConsideredViewed lists as viewed on the forge, and reads the
-// pull requests' files again, so the view can be rebuilt from the cache.
+// core.FileRules.ConsideredViewed lists as viewed on the forge. It reads the
+// files from the forge first, because the author may have changed them since
+// the last sync (a restored file no longer counts as viewed), and again
+// afterwards, so the view can be rebuilt from the cache.
 // Files the forge refuses are in the result, not an error. Only servers with
 // domain.Capabilities.MarkViewed can do this. It holds the repo's lock, so no
 // sync overwrites the new states with older ones.
@@ -96,17 +100,25 @@ func (s *DashboardService) MarkFilesViewed(ctx context.Context, req MarkViewedRe
 	}
 	rules := in.FileRules(store.CoreCategories(app.Categories), store.CoreCategories(categories))
 	var prs []domain.PRRef
-	var files []provider.PRFile
 	for _, item := range in.Items {
 		for _, pr := range item.PRs {
-			if !slices.Contains(req.Numbers, pr.Number) {
-				continue
+			if slices.Contains(req.Numbers, pr.Number) {
+				prs = append(prs, domain.PRRef{Repo: ref, Number: pr.Number, ID: pr.ID})
 			}
-			p := domain.PRRef{Repo: ref, Number: pr.Number, ID: pr.ID}
-			prs = append(prs, p)
-			for _, c := range rules.ConsideredViewed(pr.Files) {
-				files = append(files, provider.PRFile{PR: p, Path: c.File.Path})
-			}
+		}
+	}
+	current, err := client.ViewedStates(ctx, prs)
+	if err != nil {
+		return MarkViewedResult{}, fmt.Errorf("nothing was marked, because the files could not be read first: %w", err)
+	}
+	var files []provider.PRFile
+	for _, p := range prs {
+		fresh, ok := current[p.ID]
+		if !ok {
+			return MarkViewedResult{}, fmt.Errorf("nothing was marked, because %s no longer returns pull request #%d", ref.Host, p.Number)
+		}
+		for _, c := range rules.ConsideredViewed(fresh) {
+			files = append(files, provider.PRFile{PR: p, Path: c.File.Path})
 		}
 	}
 	res := MarkViewedResult{Failures: []MarkViewedFailure{}}
@@ -116,15 +128,19 @@ func (s *DashboardService) MarkFilesViewed(ctx context.Context, req MarkViewedRe
 	failed := marker.MarkViewed(ctx, files, func(done int) {
 		s.events.Marking(MarkViewedProgress{ID: req.ID, Done: done, Total: len(files)})
 	})
+	// Read the files again even when every request failed: one that timed
+	// out may have marked its files all the same.
+	after, err := client.ViewedStates(ctx, prs)
+	if err != nil {
+		s.log.Warn("reading the files again after marking them as viewed failed", "repo", key, "error", err)
+		res.RefreshProblem = sentence(err.Error())
+	}
+	failed = slices.DeleteFunc(failed, func(f provider.MarkFailure) bool {
+		return slices.ContainsFunc(after[f.PR.ID], func(c domain.ChangedFile) bool { return c.Path == f.Path && c.Viewed })
+	})
 	for _, f := range failed {
 		res.Failures = append(res.Failures, MarkViewedFailure{Number: f.PR.Number, Path: f.Path, Message: sentence(f.Err.Error())})
 	}
 	res.Marked = len(files) - len(failed)
-	if res.Marked > 0 {
-		if _, err := client.ViewedStates(ctx, prs); err != nil {
-			s.log.Warn("reading the files again after marking them as viewed failed", "repo", key, "error", err)
-			res.RefreshProblem = sentence(err.Error())
-		}
-	}
 	return res, nil
 }

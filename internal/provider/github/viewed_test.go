@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -73,5 +74,48 @@ func TestMarkViewedStopsAtTheRateLimit(t *testing.T) {
 	}
 	if fake.count("mark") != 1 || fake.count("held") != 1 {
 		t.Errorf("queries = %v; want nothing sent after the refusal", fake.queries)
+	}
+}
+
+func TestViewedStatesReportARestoredFile(t *testing.T) {
+	fake := newFake(t)
+	fake.add("o/r", prJSON("PR_1", 1, "h1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake, capabilities("github.com"))
+	ref := withFiles(h, "PR_1", 1, 1)[0].PR
+	for _, change := range []string{"DELETED", "MODIFIED"} {
+		fake.prs["PR_1"]["files"].(map[string]any)["nodes"].([]any)[0].(map[string]any)["changeType"] = change
+		got, err := h.client.ViewedStates(context.Background(), []domain.PRRef{ref})
+		if err != nil || got["PR_1"][0].IsDeleted() != (change == "DELETED") {
+			t.Errorf("%s: %+v, %v", change, got, err)
+		}
+	}
+	if !strings.Contains(viewedQuery, "changeType") {
+		t.Error("the viewed-states query does not ask for the kind of change")
+	}
+}
+
+func TestSnapshotsWithoutDeletionsAreFetchedAgain(t *testing.T) {
+	fake := newFake(t)
+	fake.add("o/r", prJSON("PR_1", 1, "h1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake, capabilities("github.com"))
+	ctx := context.Background()
+	if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {
+		t.Fatal(err)
+	}
+	// A snapshot as an older Greenlight saved it.
+	cached, _ := h.store.CachedPullRequests(ctx, h.repo)
+	old := cached[0].PullRequest
+	old.Files[0].Deleted = nil
+	if err := h.store.SaveCachedPullRequests(ctx, h.repo, []domain.PullRequest{old}, old.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0} {
+		fake.reset()
+		if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {
+			t.Fatal(err)
+		}
+		if got := fake.count("details"); got != want {
+			t.Errorf("detail queries = %d, want %d", got, want)
+		}
 	}
 }

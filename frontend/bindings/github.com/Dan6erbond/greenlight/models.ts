@@ -166,7 +166,9 @@ export interface MarkViewedResult {
 
     /**
      * RefreshProblem says why the pull requests could not be read again
-     * afterwards; empty when they were. The next sync then catches up.
+     * afterwards; empty when they were. An automatic sync does not catch up,
+     * because a "Viewed" tick does not change a pull request's update time;
+     * a manual refresh or the next RefreshViewed does.
      */
     "refreshProblem": string;
 }

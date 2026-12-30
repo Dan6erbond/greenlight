@@ -197,7 +197,10 @@ func TestMigrationTurnsCountsAsProgressOn(t *testing.T) {
 		INSERT INTO app_categories VALUES (0, 'Tests', 'yellow', 0, '["*_test.go"]'), (1, 'Docs', 'blue', 1, '["*.md"]');
 		INSERT INTO dashboards (id, name, mode, default_filter, default_sort, show_drafts, position)
 			VALUES (1, 'Kept', 'reviewing', 'needs_my_review', 'quick_wins', 0, 0);
-		INSERT INTO dashboard_categories VALUES (1, 0, 'E2E', 'pink', 0, '["e2e/"]');`); err != nil {
+		INSERT INTO dashboard_categories VALUES (1, 0, 'E2E', 'pink', 0, '["e2e/"]');
+		INSERT INTO servers (provider_kind, host) VALUES ('github', 'github.com');
+		INSERT INTO repo_settings (id, provider_kind, server_host, repo_full_path) VALUES (1, 'github', 'github.com', 'acme/app');
+		INSERT INTO repo_categories VALUES (1, 0, 'Fixtures', 'gray', 0, '["fixtures/"]');`); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -215,7 +218,11 @@ func TestMigrationTurnsCountsAsProgressOn(t *testing.T) {
 	if err != nil || len(app.Categories) != 2 || len(ds) != 1 || len(ds[0].Categories) != 1 {
 		t.Fatalf("app %+v, dashboards %+v, %v", app.Categories, ds, err)
 	}
-	for _, c := range append(app.Categories, ds[0].Categories...) {
+	rs, err := s.RepoSettings(ctx, RepoKey{ProviderKind: "github", ServerHost: "github.com", RepoFullPath: "acme/app"})
+	if err != nil || len(rs.Categories) != 1 {
+		t.Fatalf("repo settings %+v, %v", rs, err)
+	}
+	for _, c := range slices.Concat(app.Categories, ds[0].Categories, rs.Categories) {
 		if !c.CountsAsProgress {
 			t.Errorf("%s does not count as progress after the migration", c.Name)
 		}
