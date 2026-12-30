@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view is being built.
+**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view is built on a branch but not reviewed or merged. Paused on 2026-12-30 at 80 % of the 5-hour usage limit.
 
-**Next**: the split view and separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
+**Next**: review and merge the split view, finish the separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
 
-**Needs you**: try four things in the new build that only work in the real app: the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
+**Needs you**: say when to continue and up to which usage limit. Try four things in the new build that only work in the real app: the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -414,6 +414,10 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 </details>
 ### 🟡 Several dashboards open at once: split view
 **Status**: in progress
+**Where it stands (2026-12-30)**: the split view is built but not reviewed or merged. It is commit `b268fbb` on the local branch `worktree-agent-ae73d22a6501b3559` (worktree `.claude/worktrees/agent-ae73d22a6501b3559`, not pushed). Opening, focusing, closing, resizing, reordering, stacking in narrow windows, separate filters per pane and restoring after a restart worked in the server build. The separate windows are half built in the commit after it, `51e798f`; don't merge that one yet, because its right-click entry "Open in new window" does nothing.
+**Next steps**: review `b268fbb`, fix what comes up, merge it and rebuild the app. Then finish the windows: handle the menu entry in the frontend, add the action to the chevron menu and the palette (hidden in the server build), tell Go which page a window shows, keep a page that is open in two windows from being fetched twice, limit the badge to the main window, and regenerate the bindings.
+**Decisions made while building**: the main page can be moved but has no close button; layouts are not part of the settings export, so an import resets them; undoing the removal of a repo does not bring its pane back.
+**Not verified**: the native right-click menus, real windows, focusing a pane with the Tab key, and the light theme.
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
