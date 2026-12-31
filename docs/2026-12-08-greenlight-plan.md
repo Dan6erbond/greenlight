@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view was reviewed and merged on 2026-12-31. The detail popovers and sheets followed the same day. The separate windows are built on the branch `separate-windows` and in review.
+**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view was reviewed and merged on 2026-12-31. The detail popovers and sheets followed the same day. The separate windows ("Open in new window") were merged after that.
 
-**Next**: review and merge the separate windows, then the end-to-end check against real repos.
+**Next**: the end-to-end check against real repos.
 
-**Needs you**: try these in the new build, because they only work in the real app: "Open in split view" from the right-click menus, the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
+**Needs you**: try these in the new build, because they only work in the real app: "Open in split view" and "Open in new window" from the right-click menus; extra windows after a restart, on a second display, and while clicking the tray icon as they reopen; the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -412,14 +412,21 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Not verified**: the native right-click menus, GitHub repos, light mode, the focus "Viewed" refresh in the running app (Go tests cover it).
 
 </details>
-### 🟡 Several dashboards open at once: split view
-**Status**: in progress
-**Where it stands (2026-12-31)**: the split view is reviewed, fixed and merged into `main`, and it is in the built app. The separate windows ("Open in new window") are finished on the local branch `separate-windows` and in review; until that is merged, the app has no such menu entry.
+### ✅ ~~Several dashboards open at once: split view and separate windows~~
+**Status**: done
+**Notes**: both reviewed and merged on 2026-12-31. Real windows could not be tried by the agents, so the list under "Needs you" at the top covers them.
+
+<details><summary>Scope, decisions and what is not verified</summary>
+
 **Decisions made while building**: the main page can be moved but has no close button. Layouts are not part of the settings export, and an import keeps the existing ones for the pages that are still there. Removing a repo hides its pane, and adding it back or pressing "Undo" restores it.
 **Not verified**: the native right-click menus, the real Import button, and panes with real pull requests on GitHub.
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
+
+**Decisions about the windows**: "Open in new window" brings an extra window that already shows the page to the front instead of opening a second one. Closing an extra window forgets it; quitting keeps the open ones for the next start, with page, position and maximised state. After a hidden start at login they wait until the main window is shown. Two windows on the same dashboard share its filter, sort and split, because those are saved per dashboard. A window lying across two displays with different scaling can come back slightly smaller or shifted. A settings form saves only the fields changed in it, so two windows don't undo each other; a list such as the ignore globs counts as one field.
+
+</details>
 
 ### ✅ ~~One function decides which files count as viewed~~
 **Status**: done
