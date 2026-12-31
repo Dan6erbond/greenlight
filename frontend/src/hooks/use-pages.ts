@@ -27,12 +27,14 @@ export function pageRoute(page: Page) {
     : ({ to: "/dashboards/$dashboardId", params: { dashboardId: String(page.dashboardId) } } as const);
 }
 
-/** A page's name and icon. */
-export function usePageInfo(page: Page): { name: string; icon: LucideIcon } {
+/** Looks up a page's name and icon. */
+export function usePageInfo(): (page: Page) => { name: string; icon: LucideIcon } {
   const dashboards = useQuery(dashboardsQuery);
-  if (page.repo) return { name: page.repo.repoFullPath, icon: FolderGit2 };
-  const d = dashboards.data?.find((x) => x.id === page.dashboardId);
-  return { name: d?.name ?? "Dashboard", icon: d ? modeInfo(d.mode).icon : LayoutDashboard };
+  return (page) => {
+    if (page.repo) return { name: page.repo.repoFullPath, icon: FolderGit2 };
+    const d = dashboards.data?.find((x) => x.id === page.dashboardId);
+    return { name: d?.name ?? "Dashboard", icon: d ? modeInfo(d.mode).icon : LayoutDashboard };
+  };
 }
 
 /** The page the route shows, or null on the start page and in the settings. */
@@ -49,6 +51,12 @@ export function panesOf(main: Page, layout: SplitPane[] | undefined): SplitPane[
   return layout && layout.length > 1 ? layout : [{ page: main, size: 1 }];
 }
 
+/** The focused page of a split: the main page unless another open pane has the focus. */
+export function useFocusedPage(main: Page, panes: SplitPane[]): Page {
+  const focusedKey = useSelector(shellStore, (s) => s.focusedPane);
+  return panes.find((p) => pageKeyOf(p.page) === focusedKey)?.page ?? main;
+}
+
 /**
  * The open pages: the route's page and the ones split beside it, and which
  * of them is focused. All are empty on the start page and in the settings.
@@ -56,10 +64,9 @@ export function panesOf(main: Page, layout: SplitPane[] | undefined): SplitPane[
 export function useOpenPages(): { main: Page | null; panes: SplitPane[]; focused: Page | null } {
   const main = useMainPage();
   const layout = useQuery({ ...splitLayoutQuery(main ?? dashboardPage(0)), enabled: main !== null });
-  const focusedKey = useSelector(shellStore, (s) => s.focusedPane);
-  if (!main) return { main, panes: [], focused: null };
-  const panes = panesOf(main, layout.data);
-  return { main, panes, focused: panes.find((p) => pageKeyOf(p.page) === focusedKey)?.page ?? main };
+  const panes = main ? panesOf(main, layout.data) : [];
+  const focused = useFocusedPage(main ?? dashboardPage(0), panes);
+  return { main, panes, focused: main && focused };
 }
 
 /** Saves a main page's panes, showing them at once. */

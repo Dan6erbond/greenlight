@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
-import { Link, useParams } from "@tanstack/react-router";
+import { createLink, Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Menu, Pin, Plus, Power, Search, Settings, X } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { toast } from "sonner";
@@ -126,6 +126,14 @@ const pageButton =
   "hover:bg-sidebar-accent/25 active:bg-sidebar-accent/25 data-open:bg-sidebar-accent/40 data-open:hover:bg-sidebar-accent/40 data-active:bg-sidebar-accent/80 data-active:hover:bg-sidebar-accent/80";
 
 /**
+ * A sidebar link to a page. The router marks the main page's link as the
+ * current page; `current` says so of the focused pane's page instead.
+ */
+const PageLink = createLink(({ current, ...props }: React.ComponentProps<"a"> & { current?: "page" | true }) => (
+  <a {...props} aria-current={current} />
+));
+
+/**
  * Marks the links of the open pages, for pageButton and screen readers. The
  * main page's link focuses its pane, as there is nowhere to navigate.
  */
@@ -143,8 +151,8 @@ function useOpenMark() {
       e.preventDefault();
       revealPane(key);
     };
-    if (key === active) return { onClick, "data-active": true, "aria-current": "page" as const };
-    return open.has(key) ? { onClick, "data-open": true, "aria-current": true } : { onClick };
+    if (key === active) return { onClick, "data-active": true, current: "page" as const };
+    return open.has(key) ? { onClick, "data-open": true, current: true as const } : { onClick };
   };
 }
 
@@ -252,14 +260,14 @@ function DashboardsGroup() {
                           tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}
                           className={pageButton}
                         >
-                          <Link
+                          <PageLink
                             to="/dashboards/$dashboardId"
                             params={{ dashboardId: String(d.id) }}
                             {...openMark(dashboardPage(d.id))}
                           >
                             <mode.icon role="img" aria-label={mode.label} />
                             <span>{d.name}</span>
-                          </Link>
+                          </PageLink>
                         </SidebarMenuButton>
                         <SortableItemHandle asChild>
                           <SidebarMenuAction showOnHover aria-label={`Move ${d.name}`}>
@@ -358,14 +366,14 @@ function RepositoriesGroup() {
                         tooltip={`${r.repo.repoFullPath} on ${r.repo.serverHost}`}
                         className={pageButton}
                       >
-                        <Link
+                        <PageLink
                           to="/repos/$repoKey"
                           params={{ repoKey: param }}
                           {...openMark(repoPage(r.repo))}
                         >
                           <FolderGit2 aria-hidden />
                           <span>{r.repo.repoFullPath}</span>
-                        </Link>
+                        </PageLink>
                       </SidebarMenuButton>
                       {canRemove ? (
                         <SidebarMenuAction

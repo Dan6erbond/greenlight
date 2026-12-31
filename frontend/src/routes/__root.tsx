@@ -12,10 +12,10 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useQuery } from "@tanstack/react-query";
-import { NuqsAdapter } from "nuqs/adapters/tanstack-router";
 import { useSyncExternalStore } from "react";
 import { useNeedsYouBadge } from "@/components/dashboards/headlines";
 import { dashboardsQuery, onPlatformKnown, platform } from "@/lib/api";
+import { NuqsAdapter } from "@/lib/nuqs-adapter";
 
 export interface RouterContext {
   queryClient: QueryClient;

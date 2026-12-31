@@ -8,13 +8,13 @@ import { useResizeObserver } from "usehooks-ts";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
-import { panesOf, usePageInfo, useSaveSplit } from "@/hooks/use-pages";
+import { panesOf, useFocusedPage, usePageInfo, useSaveSplit } from "@/hooks/use-pages";
 import { type Page, pageKeyOf, type SplitPane, splitLayoutQuery } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { focusPane, paneRevealed, shellStore } from "@/stores/shell";
+import { focusPane, paneRevealed, revealPane, shellStore } from "@/stores/shell";
 import { DashboardPage } from "./dashboard-page";
 import { RepoPage } from "./repo-page";
-import { ParamPrefix } from "./view-params";
+import { ParamPrefix, paramPrefixOf, useDropClosedPaneParams } from "./view-params";
 
 /** The narrowest a pane gets, in pixels. Narrower, the panes stack. */
 const minPaneWidth = 320;
@@ -47,6 +47,9 @@ export function SplitView({ main }: { main: Page }) {
   const total = panes.reduce((sum, p) => sum + p.size, 0);
   const sizes = Object.fromEntries(panes.map((p) => [pageKeyOf(p.page), (p.size / total) * 100]));
   const setPanes = (next: SplitPane[]) => save({ main, panes: next });
+  const focusedKey = pageKeyOf(useFocusedPage(main, panes));
+  const pageInfo = usePageInfo();
+  useDropClosedPaneParams(layout.isPending ? null : panes.map((p) => pageKeyOf(p.page)).filter((k) => k !== mainKey));
 
   // The focus belongs to the split it was set in.
   useEffect(() => () => focusPane(null), [mainKey]);
@@ -67,13 +70,20 @@ export function SplitView({ main }: { main: Page }) {
   // only to be mounted again elsewhere.
   const ready = width !== undefined && !layout.isPending;
   const stacked = panes.length > 1 && (width ?? 0) < panes.length * minPaneWidth;
-  const pane = (p: SplitPane) => (
+  const close = (i: number) => {
+    // The keyboard goes to a neighbour, or it would fall back to the document.
+    const next = panes[i + 1] ?? panes[i - 1];
+    if (next && pageKeyOf(panes[i]!.page) === focusedKey) revealPane(pageKeyOf(next.page));
+    setPanes(panes.filter((_, j) => j !== i));
+  };
+  const pane = (p: SplitPane, i: number) => (
     <Pane
       page={p.page}
+      focused={pageKeyOf(p.page) === focusedKey}
       isMain={pageKeyOf(p.page) === mainKey}
       split={panes.length > 1}
       stacked={stacked}
-      onClose={() => setPanes(panes.filter((x) => x !== p))}
+      onClose={() => close(i)}
     />
   );
   return (
@@ -82,46 +92,51 @@ export function SplitView({ main }: { main: Page }) {
         <Sortable
           value={panes}
           getItemValue={(p) => pageKeyOf(p.page)}
+          getItemLabel={(p) => pageInfo(p.page).name}
           onValueChange={setPanes}
           orientation={stacked ? "vertical" : "horizontal"}
           modifiers={stacked ? undefined : [restrictToHorizontalAxis]}
           flatCursor
         >
           <SortableContent withoutSlot>
-            {stacked ? (
-              <div data-scroll-restoration-id="stack" className="relative h-full divide-y overflow-auto">
-                {panes.map((p) => (
-                  <Fragment key={pageKeyOf(p.page)}>{pane(p)}</Fragment>
-                ))}
-              </div>
-            ) : (
-              <ResizablePanelGroup
-                groupRef={group}
-                defaultLayout={sizes}
-                onLayoutChanged={(layout, { isUserInteraction, requestedLayout = layout }) => {
-                  if (isUserInteraction) {
-                    setPanes(panes.map((p) => ({ ...p, size: requestedLayout[pageKeyOf(p.page)] ?? p.size })));
-                  }
-                }}
-              >
-                {panes.map((p, i) => (
-                  <Fragment key={pageKeyOf(p.page)}>
-                    {/* The key names both neighbours, so a handle is registered anew when they change. */}
-                    {i > 0 ? (
-                      <ResizableHandle
-                        key={`${pageKeyOf(panes[i - 1]!.page)} ${pageKeyOf(p.page)}`}
-                        withHandle
-                        aria-label="Resize the panes"
-                      />
-                    ) : null}
-                    {/* The pane scrolls itself, and shows outside its panel while it is dragged. */}
-                    <ResizablePanel id={pageKeyOf(p.page)} minSize={minPaneWidth} style={{ overflow: "visible" }}>
-                      {pane(p)}
-                    </ResizablePanel>
-                  </Fragment>
-                ))}
-              </ResizablePanelGroup>
-            )}
+            {/* Stacked, the same group becomes one scrolling column of panels as
+                tall as their pages, so crossing the threshold keeps the panes
+                mounted. The library sets its layout inline, hence the "!". */}
+            <ResizablePanelGroup
+              groupRef={group}
+              defaultLayout={sizes}
+              disabled={stacked}
+              onLayoutChanged={(layout, { isUserInteraction, requestedLayout = layout }) => {
+                if (isUserInteraction) {
+                  setPanes(panes.map((p) => ({ ...p, size: requestedLayout[pageKeyOf(p.page)] ?? p.size })));
+                }
+              }}
+              data-scroll-restoration-id={stacked ? "stack" : undefined}
+              className={stacked ? "relative flex-col! *:data-panel:max-h-none! *:data-panel:flex-none!" : undefined}
+              style={{ overflow: stacked ? "auto" : "hidden" }}
+            >
+              {panes.map((p, i) => (
+                <Fragment key={pageKeyOf(p.page)}>
+                  {/* The key names both neighbours, so a handle is registered anew when they change. */}
+                  {i > 0 && !stacked ? (
+                    <ResizableHandle
+                      key={`${pageKeyOf(panes[i - 1]!.page)} ${pageKeyOf(p.page)}`}
+                      withHandle
+                      aria-label="Resize the panes"
+                    />
+                  ) : null}
+                  {/* The pane scrolls itself, and shows outside its panel while it is dragged. */}
+                  <ResizablePanel
+                    id={pageKeyOf(p.page)}
+                    minSize={minPaneWidth}
+                    className={stacked && i > 0 ? "border-t" : undefined}
+                    style={{ overflow: "visible" }}
+                  >
+                    {pane(p, i)}
+                  </ResizablePanel>
+                </Fragment>
+              ))}
+            </ResizablePanelGroup>
           </SortableContent>
         </Sortable>
       ) : null}
@@ -136,22 +151,22 @@ export function SplitView({ main }: { main: Page }) {
  */
 function Pane({
   page,
+  focused,
   isMain,
   split,
   stacked,
   onClose,
 }: {
   page: Page;
+  focused: boolean;
   isMain: boolean;
   split: boolean;
   stacked: boolean;
   onClose: () => void;
 }) {
   const key = pageKeyOf(page);
-  const { name, icon: Icon } = usePageInfo(page);
-  const focusedPane = useSelector(shellStore, (s) => s.focusedPane);
+  const { name, icon: Icon } = usePageInfo()(page);
   const ref = useRef<HTMLElement>(null);
-  const focused = focusedPane === key || (focusedPane === null && isMain);
 
   const reveal = useSelector(shellStore, (s) => s.revealPane === key);
   useEffect(() => {
@@ -208,7 +223,7 @@ function Pane({
           className={cn("@container relative", !stacked && "min-h-0 flex-1 overflow-auto")}
         >
           <div className="p-4 @lg:p-6">
-            <ParamPrefix value={isMain ? "" : `${key}.`}>
+            <ParamPrefix value={isMain ? "" : paramPrefixOf(key)}>
               {page.repo ? <RepoPage repo={page.repo} /> : <DashboardPage id={page.dashboardId} />}
             </ParamPrefix>
           </div>

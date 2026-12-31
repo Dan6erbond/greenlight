@@ -1,5 +1,6 @@
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { parseAsBoolean, parseAsStringLiteral, type UseQueryStatesKeysMap, useQueryStates } from "nuqs";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { domain, enumValues } from "@/lib/api";
 
 /**
@@ -27,6 +28,41 @@ export const repoParams = {
  * split share the URL without clashing.
  */
 export const ParamPrefix = createContext("");
+
+/** The prefix of a side pane, by its page's key. */
+export function paramPrefixOf(key: string): string {
+  return `${key}.`;
+}
+
+/**
+ * Takes the search parameters of side panes that are not open out of the
+ * URL, however a pane was closed. panes are the open side panes' keys; null
+ * while they are not known.
+ */
+export function useDropClosedPaneParams(panes: string[] | null): void {
+  const navigate = useNavigate();
+  // The page's own search, not the location's: that is already the next
+  // page's while the router leaves this one.
+  const closed = useSearch({
+    strict: false,
+    select: (search) =>
+      panes === null
+        ? ""
+        : Object.keys(search)
+            .filter((name) => name.includes(".") && !panes.some((key) => name.startsWith(paramPrefixOf(key))))
+            .join("&"),
+  });
+  useEffect(() => {
+    if (!closed) return;
+    const names = closed.split("&");
+    void navigate({
+      to: ".",
+      search: ((prev: object) => Object.fromEntries(Object.entries(prev).filter(([name]) => !names.includes(name)))) as never,
+      replace: true,
+      resetScroll: false,
+    });
+  }, [closed, navigate]);
+}
 
 /** The search parameters of the page this runs in. */
 export function useViewParams<T extends UseQueryStatesKeysMap>(params: T) {
