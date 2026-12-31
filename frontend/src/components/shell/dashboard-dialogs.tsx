@@ -69,7 +69,7 @@ export function DeleteDashboardDialog() {
 
 /** Acts on the entries picked in a dashboard's native context menu. */
 export function useDashboardMenu(): void {
-  const { open, openInSplit } = usePageActions();
+  const { open, openInSplit, openInWindow } = usePageActions();
   useEffect(
     () =>
       onDashboardMenu((event) => {
@@ -77,6 +77,8 @@ export function useDashboardMenu(): void {
           open(dashboardPage(event.dashboardId));
         } else if (event.action === "split") {
           void openInSplit(dashboardPage(event.dashboardId));
+        } else if (event.action === "window") {
+          openInWindow(dashboardPage(event.dashboardId));
         } else if (event.action === "edit") {
           openEditDashboard(event.dashboardId);
         } else if (event.action === "duplicate") {
@@ -85,6 +87,6 @@ export function useDashboardMenu(): void {
           setDeleteDashboardId(event.dashboardId);
         }
       }),
-    [open, openInSplit],
+    [open, openInSplit, openInWindow],
   );
 }

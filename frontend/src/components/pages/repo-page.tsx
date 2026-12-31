@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate as useAppNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { ChevronDown, FolderGit2, Settings2, TriangleAlert } from "lucide-react";
@@ -26,6 +26,7 @@ import {
   type RepoPageChoices,
   type RepoPageData,
   repoKeyOf,
+  repoPage,
   repoPageChoicesQuery,
   repoPageSyncQuery,
   repoPageViewedQuery,
@@ -41,6 +42,7 @@ import { setAddRepoOpen } from "@/stores/shell";
 import { refreshRateLimits, repoSyncKey, syncStatusStore } from "@/stores/sync-status";
 import { SplitMenuItem } from "./split-menu-item";
 import { repoParams, useViewParams } from "./view-params";
+import { WindowMenuItem } from "./window-menu-item";
 
 /** The shipped background refresh interval, until the app settings load. */
 const defaultRefreshMinutes = 5;
@@ -121,18 +123,19 @@ function RepoPageContent({ repo, entry }: { repo: RepoKey; entry: SidebarRepo })
     ...repoPageViewQuery(repo, options),
     placeholderData: (previous, query) => (query?.queryKey[1] === repoKey ? previous : undefined),
   });
-  const sync = useQuery(
-    repoPageSyncQuery(repo, app.data?.refreshIntervalMinutes ?? defaultRefreshMinutes, offsetMs, visible),
-  );
+  const sync = useQuery({
+    ...repoPageSyncQuery(repo, app.data?.refreshIntervalMinutes ?? defaultRefreshMinutes, offsetMs, visible, view.data?.syncedAt),
+    enabled: !view.isPending,
+  });
   // "Viewed" states are refreshed for the stored mode, which Go reads.
   useQuery({ ...repoPageViewedQuery(repo), enabled: choices.data?.mode === domain.DashboardMode.ModeReviewing });
-  const client = useQueryClient();
-  const syncing = useSelector(syncStatusStore, (s) => s.syncing[repoSyncKey(repoKey)] ?? false);
+  // Go only reports a sync's start as it happens, so a window that joins a running one knows it from its query.
+  const syncing = useSelector(syncStatusStore, (s) => s.syncing[repoSyncKey(repoKey)] ?? false) || sync.isFetching;
   const lastError = useSelector(syncStatusStore, (s) => s.lastError[repoSyncKey(repoKey)]);
   const allRateLimits = useSelector(syncStatusStore, (s) => s.rateLimit);
 
   const refresh = () =>
-    void refreshRepoPage(client, repo).catch((e) =>
+    void refreshRepoPage(repo).catch((e) =>
       toast.error("The repo could not be refreshed", { description: errorMessage(e) }),
     );
   return (
@@ -216,6 +219,7 @@ function RepoHeader({ entry, syncing, onRefresh }: { entry: SidebarRepo; syncing
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-52">
               <SplitMenuItem />
+              <WindowMenuItem page={repoPage(r)} />
             </DropdownMenuContent>
           </DropdownMenu>
         </ButtonGroup>

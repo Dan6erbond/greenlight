@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate as useAppNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { ChevronDown, Copy, FolderGit2, Pencil, TriangleAlert } from "lucide-react";
@@ -21,6 +21,7 @@ import {
   appSettingsQuery,
   type Dashboard,
   type DashboardData,
+  dashboardPage,
   dashboardQuery,
   dashboardSyncQuery,
   dashboardViewedQuery,
@@ -38,6 +39,7 @@ import { openDuplicateDashboard, openEditDashboard } from "@/stores/shell";
 import { refreshRateLimits, syncStatusStore } from "@/stores/sync-status";
 import { SplitMenuItem } from "./split-menu-item";
 import { dashboardParams, useViewParams } from "./view-params";
+import { WindowMenuItem } from "./window-menu-item";
 
 /** The shipped background refresh interval, until the app settings load. */
 const defaultRefreshMinutes = 5;
@@ -72,15 +74,15 @@ export function DashboardPage({ id }: { id: number }) {
   });
   const hasRepos = (dashboard.data?.repos.length ?? 0) > 0;
   const sync = useQuery({
-    ...dashboardSyncQuery(id, app.data?.refreshIntervalMinutes ?? defaultRefreshMinutes, offsetMs, visible),
-    enabled: hasRepos,
+    ...dashboardSyncQuery(id, app.data?.refreshIntervalMinutes ?? defaultRefreshMinutes, offsetMs, visible, view.data?.syncedAt),
+    enabled: hasRepos && !view.isPending,
   });
   useQuery({
     ...dashboardViewedQuery(id),
     enabled: hasRepos && dashboard.data?.mode === domain.DashboardMode.ModeReviewing,
   });
-  const client = useQueryClient();
-  const syncing = useSelector(syncStatusStore, (s) => s.syncing[String(id)] ?? false);
+  // Go only reports a sync's start as it happens, so a window that joins a running one knows it from its query.
+  const syncing = useSelector(syncStatusStore, (s) => s.syncing[String(id)] ?? false) || sync.isFetching;
   const lastError = useSelector(syncStatusStore, (s) => s.lastError[String(id)]);
   const allRateLimits = useSelector(syncStatusStore, (s) => s.rateLimit);
 
@@ -105,7 +107,7 @@ export function DashboardPage({ id }: { id: number }) {
   const d = dashboard.data;
   const mode = modeInfo(d.mode);
   const refresh = () =>
-    void refreshDashboard(client, d.id).catch((e) =>
+    void refreshDashboard(d.id).catch((e) =>
       toast.error("The dashboard could not be refreshed", { description: errorMessage(e) }),
     );
   return (
@@ -263,6 +265,7 @@ function DashboardActions({ id }: { id: number }) {
             Duplicate…
           </DropdownMenuItem>
           <SplitMenuItem />
+          <WindowMenuItem page={dashboardPage(id)} />
         </DropdownMenuContent>
       </DropdownMenu>
     </ButtonGroup>

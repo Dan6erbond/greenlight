@@ -128,9 +128,8 @@ func readAllSplits(ctx context.Context, q *db.Queries) ([]savedSplit, error) {
 	return out, nil
 }
 
-// restoreSplits writes back the splits whose main page is in the imported
-// snapshot, with those of their panes that are.
-func restoreSplits(ctx context.Context, q *db.Queries, splits []savedSplit, snap Snapshot) error {
+// pagesIn holds the keys of the pages a snapshot has.
+func pagesIn(snap Snapshot) map[string]bool {
 	exists := map[string]bool{}
 	repo := func(r PinnedRepo) {
 		exists[repoKeyString(r.ProviderKind, r.ServerHost, r.RepoFullPath)] = true
@@ -144,6 +143,12 @@ func restoreSplits(ctx context.Context, q *db.Queries, splits []savedSplit, snap
 	for _, r := range snap.SidebarRepos {
 		repo(r)
 	}
+	return exists
+}
+
+// restoreSplits writes back the splits whose main page exists after an
+// import, with those of their panes that do.
+func restoreSplits(ctx context.Context, q *db.Queries, splits []savedSplit, exists map[string]bool) error {
 	for _, s := range splits {
 		if !exists[s.main.key()] {
 			continue

@@ -58,7 +58,7 @@ type DashboardService struct {
 	clock    clockwork.Clock
 	log      *slog.Logger
 
-	// mu guards problems, rounds, repoLocks, fetches and fetched.
+	// mu guards problems, rounds, repoLocks, fetches, fetched and viewedAt.
 	mu sync.Mutex
 	// problems are the problems of each repo's last sync by problemKey, so a
 	// view read from the cache later still says which repos could not be
@@ -87,7 +87,16 @@ type DashboardService struct {
 	// rather than a time, so two fetches never look simultaneous.
 	fetches uint64
 	fetched map[string]uint64
+	// viewedAt is when the "Viewed" states of a dashboard or repo page were
+	// last asked for outside a sync (by syncTarget.key). Every window asks
+	// when it gets the focus, so moving between windows on one page would
+	// otherwise fetch them each time.
+	viewedAt map[string]time.Time
 }
+
+// viewedMaxAge is how old the "Viewed" states get before a window that gets
+// the focus fetches them again, the same as in the frontend's queries.
+const viewedMaxAge = time.Minute
 
 // syncTarget is what a sync round brings up to date: the pinned repos of a
 // dashboard, or the one repo of a repo page. Exactly one field is set.
@@ -143,7 +152,7 @@ func NewDashboardService(settings *SettingsService, cache provider.SnapshotCache
 	return &DashboardService{
 		settings: settings, cache: cache, registry: registry, events: events, clock: clock, log: log,
 		problems: map[string]RepoProblem{}, rounds: map[string]*targetRounds{}, repoLocks: map[string]*sync.Mutex{},
-		fetched: map[string]uint64{},
+		fetched: map[string]uint64{}, viewedAt: map[string]time.Time{},
 	}
 }
 
@@ -502,9 +511,10 @@ func (s *DashboardService) endEvent(t syncTarget, repos []repoData, err error) {
 		if t.isRepo() {
 			what = "repo"
 		}
-		s.events.Failed(t, "The "+what+" could not be read: "+err.Error())
+		s.events.Failed(t, "The "+what+" could not be read: "+err.Error(), nil)
 		return
 	}
+	keys := repoKeysOf(repos)
 	failed := 0
 	var first string
 	for _, r := range repos {
@@ -517,14 +527,22 @@ func (s *DashboardService) endEvent(t syncTarget, repos []repoData, err error) {
 	}
 	switch {
 	case failed == 0:
-		s.events.Succeeded(t)
+		s.events.Succeeded(t, keys)
 	case t.isRepo():
-		s.events.Failed(t, "The repo could not be synced. "+first)
+		s.events.Failed(t, "The repo could not be synced. "+first, keys)
 	case failed == 1:
-		s.events.Failed(t, "1 of "+strconv.Itoa(len(repos))+" repos could not be synced. "+first)
+		s.events.Failed(t, "1 of "+strconv.Itoa(len(repos))+" repos could not be synced. "+first, keys)
 	default:
-		s.events.Failed(t, fmt.Sprintf("%d of %d repos could not be synced. %s", failed, len(repos), first))
+		s.events.Failed(t, fmt.Sprintf("%d of %d repos could not be synced. %s", failed, len(repos), first), keys)
 	}
+}
+
+func repoKeysOf(repos []repoData) []string {
+	keys := make([]string, len(repos))
+	for i, r := range repos {
+		keys[i] = r.ref.Key()
+	}
+	return keys
 }
 
 // targetRepos returns the mode and the repos of a dashboard or repo page,
@@ -608,8 +626,9 @@ func byAccount(repos []repoData) [][]int {
 // dashboard's cached pull requests, which change detection cannot see, so
 // ticks made in the browser show up when the user comes back to Greenlight.
 // The clients store them in the snapshot cache; the view is then read with
-// DashboardFromCache. It does nothing for other modes. A failure only
-// leaves the older states in place.
+// DashboardFromCache. It does nothing for other modes, or when it ran within
+// the last minute, for whichever window. A failure only leaves the older
+// states in place.
 func (s *DashboardService) RefreshViewed(ctx context.Context, id int64) error {
 	return s.refreshTargetViewed(ctx, dashboardTarget(id))
 }
@@ -630,6 +649,15 @@ func (s *DashboardService) refreshTargetViewed(ctx context.Context, t syncTarget
 	if mode != domain.ModeReviewing {
 		return nil
 	}
+	k, now := t.key(), s.clock.Now()
+	s.mu.Lock()
+	last, asked := s.viewedAt[k]
+	if asked && now.Sub(last) < viewedMaxAge {
+		s.mu.Unlock()
+		return nil
+	}
+	s.viewedAt[k] = now
+	s.mu.Unlock()
 	g := new(errgroup.Group)
 	g.SetLimit(accountSyncs)
 	for _, idx := range byAccount(repos) {
@@ -664,7 +692,16 @@ func (s *DashboardService) refreshTargetViewed(ctx context.Context, t syncTarget
 			return nil
 		})
 	}
-	return g.Wait()
+	_ = g.Wait()
+	if err := ctx.Err(); err != nil {
+		// The page was left before the states arrived; the next one asks again.
+		s.mu.Lock()
+		delete(s.viewedAt, k)
+		s.mu.Unlock()
+		return err
+	}
+	s.events.ViewedRefreshed(t, repoKeysOf(repos))
+	return nil
 }
 
 // syncAccount syncs the repos at idx, which all share one account, through

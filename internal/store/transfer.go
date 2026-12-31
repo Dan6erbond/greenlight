@@ -173,16 +173,21 @@ func (s *Store) ImportYAML(ctx context.Context, r io.Reader) (Snapshot, error) {
 // Import replaces every setting with the snapshot: app settings, providers,
 // servers, dashboards and repo settings. It validates the whole snapshot
 // first and writes it in one transaction, so an invalid snapshot changes
-// nothing. The split views stay for the pages the snapshot still has. It returns the settings as stored.
+// nothing. The split views and open windows stay for the pages the snapshot
+// still has. It returns the settings as stored.
 func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 	snap, err := normalizeSnapshot(snap)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	err = s.tx(ctx, func(q *db.Queries) error {
-		// The split views are not in the file, and go with the dashboards and
-		// servers deleted here.
+		// The split views and open windows are not in the file, and go with
+		// the dashboards and servers deleted here.
 		splits, err := readAllSplits(ctx, q)
+		if err != nil {
+			return err
+		}
+		windows, err := listPageWindows(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -278,7 +283,18 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 				return err
 			}
 		}
-		return restoreSplits(ctx, q, splits, snap)
+		exists := pagesIn(snap)
+		if err := restoreSplits(ctx, q, splits, exists); err != nil {
+			return err
+		}
+		for _, w := range windows {
+			if exists[w.Page.key()] {
+				if _, err := writePageWindow(ctx, q, w); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Snapshot{}, err

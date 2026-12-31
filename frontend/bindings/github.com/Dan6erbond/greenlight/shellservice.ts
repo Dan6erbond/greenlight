@@ -14,6 +14,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as store$0 from "./internal/store/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -35,6 +39,14 @@ export function GetAutostart(): $CancellablePromise<$models.AutostartState> {
 }
 
 /**
+ * OpenWindow opens a page in a window of its own, or focuses the extra
+ * window that already shows it.
+ */
+export function OpenWindow(page: store$0.Page): $CancellablePromise<void> {
+    return $Call.ByID(533601015, page);
+}
+
+/**
  * Quit ends the app, unlike closing the window, which hides it to the tray.
  */
 export function Quit(): $CancellablePromise<void> {
@@ -51,8 +63,26 @@ export function SetAutostart(enabled: boolean): $CancellablePromise<$models.Auto
 
 /**
  * SetBadgeCount shows count on the taskbar button (Windows) or the dock icon
- * (macOS); zero or less removes the badge. Counts above 9 show as "9+".
+ * (macOS); zero or less removes the badge. Counts above 9 show as "9+". Only
+ * the main window has a badge; calls from the others are ignored.
  */
 export function SetBadgeCount(count: number): $CancellablePromise<void> {
     return $Call.ByID(1759105843, count);
+}
+
+/**
+ * ShowPage tells which page the calling window shows, nil on the start page
+ * and in the settings, and what its taskbar button should say. An extra
+ * window opens on that page again after a restart; the main window always
+ * starts on the start page.
+ */
+export function ShowPage(page: store$0.Page | null, title: string): $CancellablePromise<void> {
+    return $Call.ByID(2256207829, page, title);
+}
+
+/**
+ * SupportsWindows reports whether pages can open in windows of their own.
+ */
+export function SupportsWindows(): $CancellablePromise<boolean> {
+    return $Call.ByID(1382752180);
 }

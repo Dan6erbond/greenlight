@@ -114,8 +114,8 @@ type ShellService struct {
 
 	mu     sync.Mutex
 	window *application.WebviewWindow
-	// pageWindows are the open extra windows, by their stored id.
-	pageWindows map[int64]*application.WebviewWindow
+	// pageWindows are the open extra windows, by their Wails window id.
+	pageWindows map[uint]*pageWindow
 	// theme is the stored theme, which the windows' frames follow.
 	theme store.Theme
 	// frameDark is whether the frames were last set dark, so they are only
@@ -131,7 +131,7 @@ type ShellService struct {
 // NewShellService creates the shell; args are the process's arguments. Call
 // install once the app exists.
 func NewShellService(args []string) *ShellService {
-	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg), startupDisabled: startupDisabled, pageWindows: map[int64]*application.WebviewWindow{}}
+	s := &ShellService{startHidden: slices.Contains(args, startHiddenArg), startupDisabled: startupDisabled, pageWindows: map[uint]*pageWindow{}}
 	s.badge = newBadge(s.mainWindow)
 	return s
 }
@@ -151,8 +151,12 @@ func (s *ShellService) ServiceShutdown() error {
 }
 
 // SetBadgeCount shows count on the taskbar button (Windows) or the dock icon
-// (macOS); zero or less removes the badge. Counts above 9 show as "9+".
-func (s *ShellService) SetBadgeCount(count int) error {
+// (macOS); zero or less removes the badge. Counts above 9 show as "9+". Only
+// the main window has a badge; calls from the others are ignored.
+func (s *ShellService) SetBadgeCount(ctx context.Context, count int) error {
+	if s.callingPageWindow(ctx) != nil {
+		return nil
+	}
 	return s.badge.set(badgeLabel(count))
 }
 
@@ -215,6 +219,13 @@ func (s *ShellService) install(app *application.App) {
 	// on "system", it follows the new Windows setting.
 	app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) {
 		application.InvokeAsync(s.syncFrameTheme)
+	})
+
+	// The windows of the last run open once Wails knows the screens.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if !s.startHidden {
+			s.restorePageWindows()
+		}
 	})
 
 	tray := app.SystemTray.New()
@@ -339,10 +350,10 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 	s.theme = theme
 	s.frameDark, s.frameKnown = opts.Windows.Theme == application.Dark, true
 	s.mu.Unlock()
-	if !s.startHidden {
-		s.restorePageWindows()
-	}
 }
+
+// titleBarHeight is the height of the title bar the page draws.
+const titleBarHeight = 40
 
 // windowOptions are the options of a Greenlight window, the main one and the
 // extra ones alike.
@@ -371,7 +382,7 @@ func windowOptions(name, url string, theme store.Theme) application.WebviewWindo
 			Appearance:              macAppearance,
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
-			InvisibleTitleBarHeight: 40,
+			InvisibleTitleBarHeight: titleBarHeight,
 		},
 	}
 }
@@ -463,8 +474,8 @@ func (s *ShellService) syncFrameTheme() {
 	if s.frameKnown && s.frameDark == dark {
 		return
 	}
-	for _, w := range s.pageWindows {
-		setFrameDark(w, dark)
+	for _, p := range s.pageWindows {
+		setFrameDark(p.win, dark)
 	}
 	if setFrameDark(s.window, dark) {
 		s.frameDark, s.frameKnown = dark, true

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -26,11 +28,26 @@ import (
 //   - The badge sits on the main window's taskbar button and is counted by
 //     that window.
 //   - Every window has the same title bar, whose buttons act on their own
-//     window, and is named after its page in the taskbar.
+//     window. The extra ones are named after their page in the taskbar.
 
-// pageWindowName is the Wails name of an extra window, "page-" and its id.
-// The frontend reads the id from it.
-func pageWindowName(id int64) string { return "page-" + strconv.FormatInt(id, 10) }
+// pageWindow is an open extra window.
+type pageWindow struct {
+	win *application.WebviewWindow
+	// saved is the window as the database has it.
+	saved store.PageWindow
+	// page is the page the window shows; nil on the start page and in the
+	// settings, where saved keeps the page before.
+	page *store.Page
+	// settled records the window's place once it stopped moving.
+	settled *time.Timer
+}
+
+// settleTime is how long a window must keep its place before it is saved.
+const settleTime = 500 * time.Millisecond
+
+// cascadeStep is how far a new window sits below and beside the window it was
+// opened from, so it does not cover it, in display-independent pixels.
+const cascadeStep = 32
 
 // pageURL is where the frontend shows a page: its router's hash route.
 func pageURL(p store.Page) string {
@@ -44,90 +61,196 @@ func pageURL(p store.Page) string {
 func (s *ShellService) SupportsWindows() bool { return multiWindow }
 
 // OpenWindow opens a page in a window of its own, or focuses the extra
-// window that already shows it.
+// window that already shows it, unless that is the one asking.
 func (s *ShellService) OpenWindow(ctx context.Context, page store.Page) error {
-	var id int64
-	err := s.settings.withStore(func(st *store.Store) error {
-		open, err := st.PageWindows(ctx)
-		if err != nil {
-			return err
+	if !multiWindow {
+		return errors.New("Greenlight runs in a browser here and cannot open windows.")
+	}
+	caller := s.callingPageWindow(ctx)
+	s.mu.Lock()
+	open := len(s.pageWindows)
+	var shown *application.WebviewWindow
+	for _, p := range s.pageWindows {
+		if p != caller && p.page != nil && p.page.Same(page) {
+			shown = p.win
 		}
-		for _, w := range open {
-			if w.Page.Same(page) && s.pageWindow(w.ID) != nil {
-				id = w.ID
-				return nil
-			}
+	}
+	s.mu.Unlock()
+	if shown != nil {
+		bringToFront(shown)
+		return nil
+	}
+
+	pw := store.PageWindow{Page: page}
+	var screen *application.Screen
+	if from, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		if from.IsMaximised() || from.IsFullscreen() {
+			screen, _ = from.GetScreen()
+		} else {
+			pw.Bounds = store.WindowBounds(from.Bounds())
+			pw.Bounds.X += cascadeStep * (open + 1)
+			pw.Bounds.Y += cascadeStep * (open + 1)
 		}
-		id, err = st.AddPageWindow(ctx, page)
+	}
+	err := s.settings.withStore(func(st *store.Store) (err error) {
+		pw.ID, err = st.SavePageWindow(ctx, pw)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	if w := s.pageWindow(id); w != nil {
-		bringToFront(w)
-		return nil
-	}
-	s.openPageWindow(store.PageWindow{ID: id, Page: page})
+	s.openPageWindow(pw, screen)
 	return nil
 }
 
-// SetWindowPage records the page an extra window went to, so it opens there
-// again after a restart.
-func (s *ShellService) SetWindowPage(ctx context.Context, id int64, page store.Page) error {
-	if s.pageWindow(id) == nil {
-		return nil
+// ShowPage tells which page the calling window shows, nil on the start page
+// and in the settings, and what its taskbar button should say. An extra
+// window opens on that page again after a restart; the main window always
+// starts on the start page.
+func (s *ShellService) ShowPage(ctx context.Context, page *store.Page, title string) {
+	p := s.callingPageWindow(ctx)
+	if p == nil {
+		return
 	}
-	return s.settings.withStore(func(st *store.Store) error {
-		return st.SetPageWindow(ctx, store.PageWindow{ID: id, Page: page})
-	})
+	p.win.SetTitle(title)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p.page = page
+	if page != nil && !page.Same(p.saved.Page) {
+		p.saved.Page = *page
+		s.savePageWindow(p)
+	}
 }
 
 // restorePageWindows opens the extra windows that were open at the end of
 // the last run. It runs once, when the main window is first shown.
 func (s *ShellService) restorePageWindows() {
+	if !multiWindow {
+		return
+	}
 	s.restore.Do(func() {
 		var open []store.PageWindow
 		err := s.settings.withStore(func(st *store.Store) (err error) {
-			open, err = st.PageWindows(context.Background())
+			open, err = st.RestorePageWindows(context.Background())
 			return err
 		})
 		if err != nil {
 			application.Get().Logger.Error("reopening the windows", "error", err)
 		}
 		for _, w := range open {
-			s.openPageWindow(w)
+			s.openPageWindow(w, nil)
 		}
 	})
 }
 
-func (s *ShellService) openPageWindow(pw store.PageWindow) {
+// openPageWindow opens a stored window in its place, or centred on screen
+// when it has none yet.
+func (s *ShellService) openPageWindow(pw store.PageWindow, screen *application.Screen) {
+	app := application.Get()
 	s.mu.Lock()
 	theme := s.theme
 	s.mu.Unlock()
-	w := application.Get().Window.NewWithOptions(windowOptions(pageWindowName(pw.ID), pageURL(pw.Page), theme))
+	opts := windowOptions("page-"+strconv.FormatInt(pw.ID, 10), pageURL(pw.Page), theme)
+	opts.Screen = screen
+	placeWindow(&opts, pw.Bounds, app.Screen.GetAll())
+	w := app.Window.NewWithOptions(opts)
+	if pw.Maximised {
+		// Not through the options: Wails v3.1.0 maximises before it applies
+		// the position, which then moves the maximised window.
+		w.Maximise()
+	}
+
+	p := &pageWindow{win: w, saved: pw, page: &pw.Page}
+	p.settled = time.AfterFunc(settleTime, func() { s.recordPlace(p) })
 	s.mu.Lock()
-	s.pageWindows[pw.ID] = w
+	s.pageWindows[w.ID()] = p
 	s.mu.Unlock()
+	for _, moved := range []events.WindowEventType{events.Common.WindowDidMove, events.Common.WindowDidResize} {
+		w.OnWindowEvent(moved, func(*application.WindowEvent) { p.settled.Reset(settleTime) })
+	}
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		if s.quitting.Load() {
 			return
 		}
 		s.mu.Lock()
-		delete(s.pageWindows, pw.ID)
-		s.mu.Unlock()
+		defer s.mu.Unlock()
+		delete(s.pageWindows, w.ID())
 		err := s.settings.withStore(func(st *store.Store) error { return st.RemovePageWindow(context.Background(), pw.ID) })
 		if err != nil {
-			application.Get().Logger.Error("forgetting a closed window", "error", err)
+			app.Logger.Error("forgetting a closed window", "error", err)
 		}
 	})
 }
 
-// pageWindow is an open extra window, nil when it is closed.
-func (s *ShellService) pageWindow(id int64) *application.WebviewWindow {
+// placeWindow puts a window where it was. When its title bar is on none of
+// the screens any more, so it could not be moved back, it goes to the middle
+// of the primary one.
+func placeWindow(opts *application.WebviewWindowOptions, b store.WindowBounds, screens []*application.Screen) {
+	if b == (store.WindowBounds{}) {
+		return
+	}
+	opts.InitialPosition = application.WindowXY
+	opts.X, opts.Y, opts.Width, opts.Height = b.X, b.Y, b.Width, b.Height
+	titleBar := application.Rect{X: b.X, Y: b.Y, Width: b.Width, Height: titleBarHeight}
+	for _, screen := range screens {
+		if in := titleBar.Intersect(screen.WorkArea); in.Width >= 100 && in.Height >= titleBarHeight/2 {
+			return
+		}
+	}
+	for _, screen := range screens {
+		if screen.IsPrimary {
+			opts.InitialPosition = application.WindowCentered
+			opts.Screen = screen
+			opts.X, opts.Y = 0, 0
+			opts.Width = min(b.Width, screen.WorkArea.Width)
+			opts.Height = min(b.Height, screen.WorkArea.Height)
+		}
+	}
+}
+
+// recordPlace saves where an extra window is, after it was moved, resized or
+// maximised.
+func (s *ShellService) recordPlace(p *pageWindow) {
+	if s.quitting.Load() || p.win.IsMinimised() || p.win.IsFullscreen() {
+		return
+	}
+	maximised, bounds := p.win.IsMaximised(), p.win.Bounds()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.pageWindows[id]
+	if s.pageWindows[p.win.ID()] != p {
+		return // closed meanwhile
+	}
+	p.saved.Maximised = maximised
+	if !maximised {
+		p.saved.Bounds = store.WindowBounds(bounds)
+	}
+	s.savePageWindow(p)
+}
+
+// savePageWindow writes an extra window to the database. The caller holds
+// s.mu, so a closed window is not written again.
+func (s *ShellService) savePageWindow(p *pageWindow) {
+	err := s.settings.withStore(func(st *store.Store) error {
+		_, err := st.SavePageWindow(context.Background(), p.saved)
+		return err
+	})
+	// Off its page, that page may have been deleted, which leaves nothing to
+	// open again.
+	if err != nil && p.page != nil {
+		application.Get().Logger.Error("saving an open window", "error", err)
+	}
+}
+
+// callingPageWindow is the extra window a bound method was called from, nil
+// for the main window.
+func (s *ShellService) callingPageWindow(ctx context.Context) *pageWindow {
+	w, ok := ctx.Value(application.WindowKey).(application.Window)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pageWindows[w.ID()]
 }
 
 // emitToCurrent sends an event to the active window alone, for the native

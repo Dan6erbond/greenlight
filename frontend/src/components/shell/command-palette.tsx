@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-import { Columns2, Copy, FolderGit2, FolderPlus, PanelLeft, Plus, Power, RefreshCw, Settings } from "lucide-react";
+import { AppWindow, Columns2, Copy, FolderGit2, FolderPlus, PanelLeft, Plus, Power, RefreshCw, Settings } from "lucide-react";
 import { useRef } from "react";
 import { focusPaneElement } from "@/components/pages/split-view";
 import {
@@ -17,7 +17,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { useSidebar } from "@/components/ui/sidebar";
-import { usePageActions, useOpenPages } from "@/hooks/use-pages";
+import { useOpenPages, usePageActions, usePageInfo } from "@/hooks/use-pages";
 import {
   dashboardPage,
   dashboardsQuery,
@@ -27,6 +27,7 @@ import {
   repoPage,
   repoParamOf,
   sidebarReposQuery,
+  supportsWindowsQuery,
 } from "@/lib/api";
 import { openDuplicateDashboard, openNewDashboard, openPalette, setAddRepoOpen, closePalette, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
@@ -51,6 +52,8 @@ export function CommandPalette() {
   const formatHotkey = useFormatForDisplay();
   const { main, focused } = useOpenPages();
   const actions = usePageActions();
+  const pageInfo = usePageInfo();
+  const supportsWindows = useQuery(supportsWindowsQuery);
   // The focused dashboard, if any, for the commands that act on it.
   const current = dashboards.data?.find((d) => d.id === focused?.dashboardId);
   // Whether the closing palette hands the keyboard to a pane instead of back
@@ -154,6 +157,16 @@ export function CommandPalette() {
                   <CommandItem keywords={["pane", "side by side", "beside"]} onSelect={() => openPalette("split")}>
                     <Columns2 aria-hidden />
                     Open in split view…
+                  </CommandItem>
+                ) : null}
+                {focused && supportsWindows.data ? (
+                  <CommandItem
+                    value={`open in new window ${pageInfo(focused).name}`}
+                    keywords={["separate", "own", "detach"]}
+                    onSelect={run(() => actions.openInWindow(focused))}
+                  >
+                    <AppWindow aria-hidden />
+                    <span className="truncate">Open “{pageInfo(focused).name}” in new window</span>
                   </CommandItem>
                 ) : null}
                 {current ? (

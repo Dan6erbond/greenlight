@@ -31,6 +31,7 @@ export type {
     MarkViewedProgress,
     MarkViewedRequest,
     MarkViewedResult,
+    MutationEvent,
     RepoMenuEvent,
     RepoPageData,
     RepoPageSync,
@@ -39,5 +40,6 @@ export type {
     RepoViewOptions,
     RestoreResult,
     StorageInfo,
-    SyncStatusEvent
+    SyncStatusEvent,
+    ViewedRefreshedEvent
 } from "./models.js";

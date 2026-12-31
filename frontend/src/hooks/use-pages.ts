@@ -1,20 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouter, useRouterState } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { FolderGit2, LayoutDashboard, type LucideIcon } from "lucide-react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { modeInfo } from "@/components/shell/dashboard-mode";
 import {
   dashboardPage,
   dashboardsQuery,
   errorMessage,
+  onSharedMutation,
+  openWindow,
   type Page,
+  pageExists,
   pageKeyOf,
   parseRepoKey,
   repoPage,
   repoParamOf,
   saveSplitLayoutMutation,
+  showPage,
   type SplitPane,
   splitLayoutQuery,
 } from "@/lib/api";
@@ -81,7 +85,7 @@ export function useSaveSplit() {
   return mutate;
 }
 
-/** Opening pages, as the main page or beside it. */
+/** Opening pages, as the main page, beside it or in a window of their own. */
 export function usePageActions() {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -115,5 +119,35 @@ export function usePageActions() {
     // The key stands for main, which is a new object on every render.
     [client, mainKey, open, save],
   );
-  return { open, openInSplit };
+  return { open, openInSplit, openInWindow };
+}
+
+/** Opens a page in a window of its own, or focuses the other window that shows it. */
+function openInWindow(page: Page): void {
+  openWindow(page).catch((e) => toast.error("The window could not be opened", { description: errorMessage(e) }));
+}
+
+/**
+ * Ties this window to the other ones: it applies the changes made in them,
+ * leaves for the start page when they removed the page it shows, and tells Go
+ * which page it shows.
+ */
+export function useWindowSync(): void {
+  const client = useQueryClient();
+  const router = useRouter();
+  const main = useMainPage();
+  const mainKey = main && pageKeyOf(main);
+  const { name } = usePageInfo()(main ?? dashboardPage(0));
+  useEffect(
+    () =>
+      onSharedMutation(client, async () => {
+        if (main && !(await pageExists(client, main).catch(() => true))) await router.navigate({ to: "/" });
+      }),
+    // The key stands for main, which is a new object on every render.
+    [client, router, mainKey],
+  );
+  useEffect(() => {
+    // Outside the app (a plain browser) there is no Go side.
+    showPage(main, main ? `${name} – Greenlight` : "Greenlight").catch(() => {});
+  }, [mainKey, name]);
 }

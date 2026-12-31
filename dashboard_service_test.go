@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -255,6 +256,7 @@ type dashboardFixture struct {
 	events []SyncStatusEvent
 	// marking is the progress of marking files as viewed.
 	marking []MarkViewedProgress
+	viewed  []ViewedRefreshedEvent
 	gh      map[string]*fakeClient
 	gl      map[string]*fakeClient
 }
@@ -288,6 +290,8 @@ func newDashboardFixture(t *testing.T) *dashboardFixture {
 			f.events = append(f.events, d)
 		case MarkViewedProgress:
 			f.marking = append(f.marking, d)
+		case ViewedRefreshedEvent:
+			f.viewed = append(f.viewed, d)
 		}
 		mu.Unlock()
 	}}
@@ -547,6 +551,35 @@ func TestRefreshViewedOnlyFetchesViewedStatesOfReviewingDashboards(t *testing.T)
 	}
 	if len(f.events) != events {
 		t.Fatalf("the viewed refresh sent sync events: %+v", f.events[events:])
+	}
+	if want := []ViewedRefreshedEvent{{DashboardID: d.ID, RepoKeys: []string{"github:github.com/acme/app"}}}; !reflect.DeepEqual(f.viewed, want) {
+		t.Fatalf("viewed events = %+v; want %+v", f.viewed, want)
+	}
+
+	// Another window with the same page asks within the minute, then later.
+	for i, step := range []time.Duration{30 * time.Second, 30 * time.Second} {
+		f.clock.Advance(step)
+		if err := f.b.dashboards.RefreshViewed(f.ctx, d.ID); err != nil {
+			t.Fatal(err)
+		}
+		if c := f.gh["me"]; c.viewedCalls != 1+i {
+			t.Fatalf("viewed calls %d after %v; want %d", c.viewedCalls, step*time.Duration(i+1), 1+i)
+		}
+	}
+
+	// A window that left the page before the states arrived does not count.
+	f.clock.Advance(time.Minute)
+	left, cancel := context.WithCancel(f.ctx)
+	cancel()
+	if err := f.b.dashboards.RefreshViewed(left, d.ID); err == nil {
+		t.Fatal("a cancelled viewed refresh succeeded")
+	}
+	calls := f.gh["me"].viewedCalls
+	if err := f.b.dashboards.RefreshViewed(f.ctx, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.gh["me"].viewedCalls; got != calls+1 {
+		t.Fatalf("viewed calls %d; want %d", got, calls+1)
 	}
 }
 

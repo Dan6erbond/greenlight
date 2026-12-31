@@ -19,20 +19,31 @@ func (q *Queries) DeletePageWindow(ctx context.Context, id int64) error {
 	return err
 }
 
-const insertPageWindow = `-- name: InsertPageWindow :one
-INSERT INTO page_windows (page_id) VALUES (?) RETURNING id
+const deleteUnlistedPageWindows = `-- name: DeleteUnlistedPageWindows :exec
+DELETE FROM page_windows WHERE page_id IN (
+    SELECT pages.id FROM pages
+    WHERE pages.dashboard_id IS NULL
+        AND NOT EXISTS (
+            SELECT 1 FROM sidebar_repos s
+            WHERE s.provider_kind = pages.provider_kind AND s.server_host = pages.server_host AND s.repo_full_path = pages.repo_full_path
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM dashboard_repos d
+            WHERE d.provider_kind = pages.provider_kind AND d.server_host = pages.server_host AND d.repo_full_path = pages.repo_full_path
+        )
+)
 `
 
-func (q *Queries) InsertPageWindow(ctx context.Context, pageID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, insertPageWindow, pageID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+// The windows of repos that have left the sidebar (see ListSplitPanes).
+func (q *Queries) DeleteUnlistedPageWindows(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteUnlistedPageWindows)
+	return err
 }
 
 const listPageWindows = `-- name: ListPageWindows :many
 
-SELECT page_windows.id, pages.dashboard_id, pages.provider_kind, pages.server_host, pages.repo_full_path
+SELECT page_windows.id, pages.dashboard_id, pages.provider_kind, pages.server_host, pages.repo_full_path,
+    page_windows.x, page_windows.y, page_windows.width, page_windows.height, page_windows.maximised
 FROM page_windows JOIN pages ON pages.id = page_windows.page_id
 ORDER BY page_windows.id
 `
@@ -43,6 +54,11 @@ type ListPageWindowsRow struct {
 	ProviderKind sql.NullString
 	ServerHost   sql.NullString
 	RepoFullPath sql.NullString
+	X            int64
+	Y            int64
+	Width        int64
+	Height       int64
+	Maximised    int64
 }
 
 // The windows opened beside the main one.
@@ -61,6 +77,11 @@ func (q *Queries) ListPageWindows(ctx context.Context) ([]ListPageWindowsRow, er
 			&i.ProviderKind,
 			&i.ServerHost,
 			&i.RepoFullPath,
+			&i.X,
+			&i.Y,
+			&i.Width,
+			&i.Height,
+			&i.Maximised,
 		); err != nil {
 			return nil, err
 		}
@@ -75,17 +96,36 @@ func (q *Queries) ListPageWindows(ctx context.Context) ([]ListPageWindowsRow, er
 	return items, nil
 }
 
-const upsertPageWindow = `-- name: UpsertPageWindow :exec
-INSERT INTO page_windows (id, page_id) VALUES (?, ?)
-ON CONFLICT (id) DO UPDATE SET page_id = excluded.page_id
+const savePageWindow = `-- name: SavePageWindow :one
+INSERT INTO page_windows (id, page_id, x, y, width, height, maximised)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+ON CONFLICT (id) DO UPDATE SET page_id = excluded.page_id,
+    x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height, maximised = excluded.maximised
+RETURNING id
 `
 
-type UpsertPageWindowParams struct {
-	ID     int64
-	PageID int64
+type SavePageWindowParams struct {
+	ID        sql.NullInt64
+	PageID    int64
+	X         int64
+	Y         int64
+	Width     int64
+	Height    int64
+	Maximised int64
 }
 
-func (q *Queries) UpsertPageWindow(ctx context.Context, arg UpsertPageWindowParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPageWindow, arg.ID, arg.PageID)
-	return err
+// A NULL id adds a window.
+func (q *Queries) SavePageWindow(ctx context.Context, arg SavePageWindowParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, savePageWindow,
+		arg.ID,
+		arg.PageID,
+		arg.X,
+		arg.Y,
+		arg.Width,
+		arg.Height,
+		arg.Maximised,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
