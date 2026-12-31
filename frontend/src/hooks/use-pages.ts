@@ -18,7 +18,7 @@ import {
   type SplitPane,
   splitLayoutQuery,
 } from "@/lib/api";
-import { focusPane, shellStore } from "@/stores/shell";
+import { focusPane, revealPane, shellStore } from "@/stores/shell";
 
 /** The route of a page, for navigate and Link. */
 export function pageRoute(page: Page) {
@@ -82,13 +82,14 @@ export function usePageActions() {
   const mainKey = main && pageKeyOf(main);
   const save = useSaveSplit();
 
-  /** Shows a page as the main page. */
+  /** Shows a page as the main page, or focuses its pane when it is that already. */
   const open = useCallback(
     (page: Page) => {
+      if (pageKeyOf(page) === mainKey) return revealPane(mainKey);
       focusPane(null);
       void navigate(pageRoute(page));
     },
-    [navigate],
+    [navigate, mainKey],
   );
   /**
    * Shows a page beside the main one, or focuses its pane when it is open
@@ -102,7 +103,7 @@ export function usePageActions() {
         const size = panes.reduce((sum, p) => sum + p.size, 0) / panes.length;
         save({ main, panes: [...panes, { page, size }] });
       }
-      focusPane(pageKeyOf(page));
+      revealPane(pageKeyOf(page));
     },
     // The key stands for main, which is a new object on every render.
     [client, mainKey, open, save],

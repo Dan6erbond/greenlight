@@ -18,6 +18,11 @@ export interface ShellState {
    */
   focusedPane: string | null;
   /**
+   * The key of the pane that still has to take the keyboard and scroll into
+   * view, because it was focused from outside it; the pane clears it.
+   */
+  revealPane: string | null;
+  /**
    * The dashboard sheet: "new" while creating a dashboard, the id of the
    * dashboard being edited, `{ duplicateOf }` while creating a copy of a
    * dashboard, or null when the sheet is closed.
@@ -33,6 +38,7 @@ export const shellStore = new Store<ShellState>({
   paletteOpen: false,
   paletteMode: "commands",
   focusedPane: null,
+  revealPane: null,
   dashboardSheet: null,
   deleteDashboardId: null,
   addRepoOpen: false,
@@ -46,9 +52,26 @@ export function closePalette(): void {
   shellStore.setState((s) => ({ ...s, paletteOpen: false }));
 }
 
-/** Focuses a pane of the split view by its page's key, or the main page with null. */
+/**
+ * Marks a pane of the split view as focused by its page's key, or the main
+ * page with null. It moves nothing: a press or Tab inside the pane has
+ * already put the keyboard where it belongs.
+ */
 export function focusPane(key: string | null): void {
-  shellStore.setState((s) => (s.focusedPane === key ? s : { ...s, focusedPane: key }));
+  shellStore.setState((s) => (s.focusedPane === key && s.revealPane === null ? s : { ...s, focusedPane: key, revealPane: null }));
+}
+
+/**
+ * Focuses a pane from outside it, such as from the sidebar: the pane takes
+ * the keyboard and scrolls into view, once it is there when it just opened.
+ */
+export function revealPane(key: string): void {
+  shellStore.setState((s) => ({ ...s, focusedPane: key, revealPane: key }));
+}
+
+/** The revealed pane has the keyboard and is in view. */
+export function paneRevealed(): void {
+  shellStore.setState((s) => ({ ...s, revealPane: null }));
 }
 
 /** Opens the dashboard sheet to create a dashboard. */

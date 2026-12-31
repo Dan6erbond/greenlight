@@ -11,7 +11,7 @@ import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/c
 import { panesOf, usePageInfo, useSaveSplit } from "@/hooks/use-pages";
 import { type Page, pageKeyOf, type SplitPane, splitLayoutQuery } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { focusPane, shellStore } from "@/stores/shell";
+import { focusPane, paneRevealed, shellStore } from "@/stores/shell";
 import { DashboardPage } from "./dashboard-page";
 import { RepoPage } from "./repo-page";
 import { ParamPrefix } from "./view-params";
@@ -153,14 +153,14 @@ function Pane({
   const ref = useRef<HTMLElement>(null);
   const focused = focusedPane === key || (focusedPane === null && isMain);
 
-  // The keyboard follows a pane that was focused from elsewhere, such as the
-  // sidebar.
+  const reveal = useSelector(shellStore, (s) => s.revealPane === key);
   useEffect(() => {
     const el = ref.current;
-    if (focusedPane !== key || !el || el.contains(document.activeElement)) return;
-    el.focus({ preventScroll: true });
+    if (!reveal || !el) return;
+    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "start" });
-  }, [focusedPane, key]);
+    paneRevealed();
+  }, [reveal]);
 
   return (
     <SortableItem value={key} asChild>

@@ -57,7 +57,7 @@ import {
   sidebarReposQuery,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { focusPane, openNewDashboard, setAddRepoOpen, openPalette } from "@/stores/shell";
+import { focusPane, openNewDashboard, setAddRepoOpen, openPalette, revealPane } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
@@ -125,17 +125,26 @@ export function AppSidebar({ platform }: { platform: Platform }) {
 const pageButton =
   "hover:bg-sidebar-accent/25 active:bg-sidebar-accent/25 data-open:bg-sidebar-accent/40 data-open:hover:bg-sidebar-accent/40 data-active:bg-sidebar-accent/80 data-active:hover:bg-sidebar-accent/80";
 
-/** Marks the links of the open pages, for pageButton and screen readers. */
+/**
+ * Marks the links of the open pages, for pageButton and screen readers. The
+ * main page's link focuses its pane, as there is nowhere to navigate.
+ */
 function useOpenMark() {
-  const { panes, focused } = useOpenPages();
+  const { main, panes, focused } = useOpenPages();
+  const mainKey = main && pageKeyOf(main);
   const { repoKey } = useParams({ strict: false });
   // A repo's settings page counts as its page.
   const active = focused ? pageKeyOf(focused) : repoKey?.toLowerCase();
   const open = new Set(panes.map((p) => pageKeyOf(p.page)));
   return (page: Page) => {
     const key = pageKeyOf(page);
-    if (key === active) return { "data-active": true, "aria-current": "page" as const };
-    return open.has(key) ? { "data-open": true, "aria-current": true } : { "aria-current": undefined };
+    const onClick = (e: React.MouseEvent) => {
+      if (key !== mainKey) return focusPane(null);
+      e.preventDefault();
+      revealPane(key);
+    };
+    if (key === active) return { onClick, "data-active": true, "aria-current": "page" as const };
+    return open.has(key) ? { onClick, "data-open": true, "aria-current": true } : { onClick };
   };
 }
 
@@ -246,7 +255,6 @@ function DashboardsGroup() {
                           <Link
                             to="/dashboards/$dashboardId"
                             params={{ dashboardId: String(d.id) }}
-                            onClick={() => focusPane(null)}
                             {...openMark(dashboardPage(d.id))}
                           >
                             <mode.icon role="img" aria-label={mode.label} />
@@ -353,7 +361,6 @@ function RepositoriesGroup() {
                         <Link
                           to="/repos/$repoKey"
                           params={{ repoKey: param }}
-                          onClick={() => focusPane(null)}
                           {...openMark(repoPage(r.repo))}
                         >
                           <FolderGit2 aria-hidden />
