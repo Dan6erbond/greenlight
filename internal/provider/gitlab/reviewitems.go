@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -16,6 +17,14 @@ import (
 	"github.com/Dan6erbond/greenlight/internal/provider"
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
+
+// settleTime is how long after a merge request's updatedAt its snapshot must
+// have been fetched to be trusted while updatedAt stays the same. GitLab does
+// not move updatedAt again for a comment, a review or approvals reset by a
+// push that follows the last change within a minute, so a snapshot fetched in
+// that minute may lack them. The second minute leaves room for clocks that
+// differ and for a long sync, which records its end as the fetch time.
+const settleTime = 2 * time.Minute
 
 // repoSync is one project's state during a ReviewItems call.
 type repoSync struct {
@@ -75,7 +84,8 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     they diverged from the target branch) and the heads of the target
 //     branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
-//     their details, discussions included;
+//     their details, discussions included; one fetched right after its last
+//     change counts as changed once more (see settleTime);
 //   - for each merge request whose head moved and that has a file without
 //     added lines: one REST request (per 100 files) that says which of its
 //     files are deleted, and once more when that failed;
@@ -118,6 +128,10 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 		unchanged, changed := provider.Changed(s.listed, s.cached)
 		for _, l := range unchanged {
 			t := target{s, l}
+			if cp := s.cached[l.Number]; cp.FetchedAt.Before(cp.PullRequest.UpdatedAt.Add(settleTime)) {
+				details = append(details, t)
+				continue
+			}
 			again, job := c.patchVolatile(t)
 			if again {
 				details = append(details, t)
