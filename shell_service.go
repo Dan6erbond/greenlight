@@ -109,8 +109,8 @@ type ShellService struct {
 
 	// settings reaches the database, which keeps the extra windows.
 	settings *SettingsService
-	// restore opens the extra windows of the last run once.
-	restore sync.Once
+	// restored is set once the extra windows of the last run are being opened.
+	restored atomic.Bool
 
 	mu     sync.Mutex
 	window *application.WebviewWindow
@@ -224,7 +224,7 @@ func (s *ShellService) install(app *application.App) {
 	// The windows of the last run open once Wails knows the screens.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		if !s.startHidden {
-			s.restorePageWindows()
+			s.restorePageWindows(s.reopenPageWindow)
 		}
 	})
 
@@ -236,7 +236,9 @@ func (s *ShellService) install(app *application.App) {
 	menu.AddSeparator()
 	menu.Add("Quit Greenlight").OnClick(func(*application.Context) { s.Quit() })
 	tray.SetMenu(menu)
-	tray.OnClick(s.showWindow)
+	// Wails calls this on the main thread, which has to stay free while
+	// showWindow opens windows; it runs the menu's callbacks on their own.
+	tray.OnClick(func() { go s.showWindow() })
 
 	dashboard := app.ContextMenu.New()
 	dashboard.Add("Open").OnClick(dashboardAction(DashboardMenuOpen))
@@ -428,7 +430,7 @@ func frameDark(theme store.Theme, systemDark bool) bool {
 // run come with it.
 func (s *ShellService) showWindow() {
 	if w := s.mainWindow(); w != nil {
-		s.restorePageWindows()
+		s.restorePageWindows(s.reopenPageWindow)
 		bringToFront(w)
 	}
 }

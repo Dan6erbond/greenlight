@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/store"
 )
 
@@ -46,5 +49,56 @@ func TestPlaceWindow(t *testing.T) {
 		if (opts.InitialPosition == application.WindowCentered) != c.centred || opts.Screen != c.on || got != c.position {
 			t.Errorf("%s: centred %v on %v at %+v", c.name, opts.InitialPosition == application.WindowCentered, opts.Screen, got)
 		}
+	}
+}
+
+// A click on the tray icon while the windows are being reopened runs on the
+// thread that opens them, so it must not wait for them.
+func TestRestorePageWindowsDuringARestore(t *testing.T) {
+	if !multiWindow {
+		t.Skip("this build has one window")
+	}
+	t.Setenv(store.DataDirEnv, t.TempDir())
+	settings := NewSettingsService(nil)
+	if err := settings.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = settings.ServiceShutdown() })
+	err := settings.withStore(func(st *store.Store) error {
+		d, err := st.CreateDashboard(context.Background(), store.DashboardInput{Name: "Team", Mode: domain.ModeReviewing})
+		if err != nil {
+			return err
+		}
+		for range 2 {
+			if _, err := st.SavePageWindow(context.Background(), store.PageWindow{Page: store.Page{DashboardID: d.ID}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := NewShellService(nil)
+	s.settings = settings
+	opened := 0
+	var open func(store.PageWindow)
+	open = func(store.PageWindow) {
+		opened++
+		s.restorePageWindows(open)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.restorePageWindows(open)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second call waits for the first")
+	}
+	if opened != 2 {
+		t.Errorf("opened %d windows, want 2", opened)
 	}
 }

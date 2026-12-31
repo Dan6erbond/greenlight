@@ -123,25 +123,29 @@ func (s *ShellService) ShowPage(ctx context.Context, page *store.Page, title str
 }
 
 // restorePageWindows opens the extra windows that were open at the end of
-// the last run. It runs once, when the main window is first shown.
-func (s *ShellService) restorePageWindows() {
-	if !multiWindow {
+// the last run. It runs once, when the main window is first shown. A call
+// that comes while the windows are still being opened returns at once: Wails
+// handles clicks while it creates a window, so waiting for the first call
+// could wait on the same thread, forever.
+func (s *ShellService) restorePageWindows(open func(store.PageWindow)) {
+	if !multiWindow || !s.restored.CompareAndSwap(false, true) {
 		return
 	}
-	s.restore.Do(func() {
-		var open []store.PageWindow
-		err := s.settings.withStore(func(st *store.Store) (err error) {
-			open, err = st.RestorePageWindows(context.Background())
-			return err
-		})
-		if err != nil {
-			application.Get().Logger.Error("reopening the windows", "error", err)
-		}
-		for _, w := range open {
-			s.openPageWindow(w, nil)
-		}
+	var windows []store.PageWindow
+	err := s.settings.withStore(func(st *store.Store) (err error) {
+		windows, err = st.RestorePageWindows(context.Background())
+		return err
 	})
+	if err != nil {
+		application.Get().Logger.Error("reopening the windows", "error", err)
+	}
+	for _, w := range windows {
+		open(w)
+	}
 }
+
+// reopenPageWindow opens a window of the last run.
+func (s *ShellService) reopenPageWindow(w store.PageWindow) { s.openPageWindow(w, nil) }
 
 // openPageWindow opens a stored window in its place, or centred on screen
 // when it has none yet.
