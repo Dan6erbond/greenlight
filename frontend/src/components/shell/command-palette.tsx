@@ -30,7 +30,7 @@ import {
   sidebarReposQuery,
   supportsWindowsQuery,
 } from "@/lib/api";
-import { openDuplicateDashboard, openNewDashboard, openPalette, setAddRepoOpen, closePalette, shellStore } from "@/stores/shell";
+import { closePalette, focusBeforePalette, openDuplicateDashboard, openNewDashboard, openPalette, setAddRepoOpen, shellStore } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { themes, useSetTheme } from "./theme";
 
@@ -82,6 +82,8 @@ export function CommandPalette() {
       }}
       onCloseAutoFocus={(e) => {
         if (toPane.current && focusPaneElement()) e.preventDefault();
+        // The palette has no trigger that Radix could give the focus back to.
+        else if (document.activeElement === document.body && focusBeforePalette()) e.preventDefault();
         toPane.current = false;
       }}
       title={splitting ? "Open in split view" : "Commands"}

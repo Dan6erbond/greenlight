@@ -64,6 +64,10 @@ export function RowList({
       onCurrentTabStopIdChange={(id) => {
         current.current = id;
       }}
+      onKeyDownCapture={(e) => {
+        // Radix would jump to the first or last row; these keys scroll.
+        if (["PageUp", "PageDown", "Home", "End"].includes(e.key)) e.stopPropagation();
+      }}
       onFocus={() => {
         hasFocus.current = true;
       }}

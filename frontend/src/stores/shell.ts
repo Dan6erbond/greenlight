@@ -44,12 +44,23 @@ export const shellStore = new Store<ShellState>({
   addRepoOpen: false,
 });
 
+let beforePalette: Element | null = null;
+
 export function openPalette(mode: ShellState["paletteMode"]): void {
+  // Switching the mode of the open palette keeps what it was opened from.
+  if (!shellStore.state.paletteOpen) beforePalette = document.activeElement;
   shellStore.setState((s) => ({ ...s, paletteOpen: true, paletteMode: mode }));
 }
 
 export function closePalette(): void {
   shellStore.setState((s) => ({ ...s, paletteOpen: false }));
+}
+
+/** Gives the focus back to what had it when the palette opened; false when that is gone. */
+export function focusBeforePalette(): boolean {
+  if (!(beforePalette instanceof HTMLElement) || !beforePalette.isConnected) return false;
+  beforePalette.focus({ preventScroll: true });
+  return true;
 }
 
 /**
