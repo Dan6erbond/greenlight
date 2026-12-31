@@ -82,7 +82,8 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     requests of a project) that lists the open merge requests with what
 //     changes without changing their updatedAt (pipeline, conflicts, whether
 //     they diverged from the target branch, what blocks them) and the heads
-//     of the target branches;
+//     of the target branches and of the default branch, which
+//     GeneratedPatterns uses;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included; one fetched right after its last
 //     change counts as changed once more (see settleTime), and so does one
@@ -311,12 +312,21 @@ func (c *Client) listChunk(ctx context.Context, syncs []*repoSync) {
 			continue
 		}
 		_ = json.Unmarshal(p.Repository["rootRef"], &s.defaultBranch)
-		for j, b := range s.branches {
+		head := func(alias string) (string, bool) {
 			var h *struct {
 				SHA string `json:"sha"`
 			}
-			if json.Unmarshal(p.Repository["h"+strconv.Itoa(j)], &h) == nil && h != nil {
-				s.heads[b] = h.SHA
+			if json.Unmarshal(p.Repository[alias], &h) != nil || h == nil {
+				return "", false
+			}
+			return h.SHA, true
+		}
+		if sha, ok := head("lastCommit"); ok {
+			c.defaultHeads.Store(s.ref.Key(), sha)
+		}
+		for j, b := range s.branches {
+			if sha, ok := head("h" + strconv.Itoa(j)); ok {
+				s.heads[b] = sha
 			}
 		}
 		c.addListed(s, p.MergeRequests.Nodes)

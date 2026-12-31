@@ -277,7 +277,10 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 			proj := map[string]any{"mergeRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes}}
-			repo := map[string]any{"rootRef": "main"}
+			repo := map[string]any{"rootRef": "main", "lastCommit": nil}
+			if p.defaultHead != "" {
+				repo["lastCommit"] = map[string]any{"sha": p.defaultHead}
+			}
 			for j := 0; ; j++ {
 				b, ok := vars["b"+i+"_"+strconv.Itoa(j)].(string)
 				if !ok {
@@ -338,7 +341,7 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 		p := f.projects[vars["p"].(string)]
 		page := p.discussionPages[vars["iid"].(string)+"/"+vars["after"].(string)]
 		data["project"] = map[string]any{"mergeRequest": map[string]any{"discussions": page}}
-	case strings.Contains(q, "rootRef"):
+	case strings.Contains(q, "repository { lastCommit"):
 		kind = "head"
 		p := f.projects[vars["p"].(string)]
 		if p == nil {
@@ -918,6 +921,35 @@ func TestSearchReposAndGeneratedPatterns(t *testing.T) {
 	}
 }
 
+// The listing reads the default branch's head, so after a sync the
+// .gitattributes cost a request only when that branch moved.
+func TestGeneratedPatternsUseTheHeadFromTheListing(t *testing.T) {
+	fake := newFake(t)
+	attrs := "gen/** linguist-generated\n"
+	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
+	p := fake.project("g/r")
+	p.attributes = &attrs
+	h := newHarness(t, fake)
+	ctx := context.Background()
+	for _, step := range []struct {
+		head  string
+		reads int
+	}{{"d1", 1}, {"d1", 0}, {"d2", 1}} {
+		p.defaultHead = step.head
+		fake.reset()
+		if _, err := h.client.ReviewItems(ctx, []domain.RepoRef{h.repo}); err != nil {
+			t.Fatal(err)
+		}
+		gp, err := h.client.GeneratedPatterns(ctx, h.repo)
+		if err != nil || len(gp) != 1 {
+			t.Errorf("patterns = %+v, %v", gp, err)
+		}
+		if fake.count("head") != 0 || fake.restCount("projects/g/r/repository/files") != step.reads {
+			t.Errorf("head %s: queries %v, REST %v; want %d reads of the file and no query for the head", step.head, fake.queries, fake.rest, step.reads)
+		}
+	}
+}
+
 func TestViewedStatesComeFromTheCache(t *testing.T) {
 	fake := newFake(t)
 	fake.add("g/r", mrJSON(1, "h1", "2026-12-08T10:00:00Z"))
@@ -948,7 +980,7 @@ func TestListingQueryPacksProjectsByComplexity(t *testing.T) {
 	if vars["p1"] != "c/d" || vars["b0_1"] != "dev" {
 		t.Errorf("vars = %v", vars)
 	}
-	if !strings.Contains(q, "r1: project(fullPath: $p1) {\n    mergeRequests(state: opened, first: 100) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n    repository { rootRef }\n") {
+	if !strings.Contains(q, "r1: project(fullPath: $p1) {\n    mergeRequests(state: opened, first: 100) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n    repository { rootRef lastCommit { sha } }\n") {
 		t.Errorf("a project without branches must read only the default branch:\n%s", q)
 	}
 }

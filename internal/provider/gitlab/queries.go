@@ -44,7 +44,7 @@ type listProject struct {
 
 // listingQuery reads the open merge requests of several projects, with what
 // changes without changing a merge request's updatedAt, plus the default
-// branch (rootRef) and the heads of the given target branches, one alias per
+// branch (rootRef) with its head (lastCommit) and the heads of the given target branches, one alias per
 // project (r0, r1, ...) with one alias per branch head (h0, h1, ...).
 func listingQuery(projects []listProject) (string, map[string]any) {
 	var b strings.Builder
@@ -64,7 +64,7 @@ func listingQuery(projects []listProject) (string, map[string]any) {
 	for i, p := range projects {
 		fmt.Fprintf(&b, "  r%d: project(fullPath: $p%d) {\n", i, i)
 		fmt.Fprintf(&b, "    mergeRequests(state: opened, first: %d) { pageInfo { hasNextPage endCursor } nodes { ...Listed } }\n", listPage)
-		b.WriteString("    repository { rootRef")
+		b.WriteString("    repository { rootRef lastCommit { sha }")
 		for j := range p.branches {
 			fmt.Fprintf(&b, " h%d: lastCommit(ref: $b%d_%d) { sha }", j, i, j)
 		}
@@ -141,7 +141,7 @@ var discussionsPageQuery = `query($p: ID!, $iid: String!, $after: String!) {
 
 // defaultHeadQuery reads the head commit of a project's default branch.
 const defaultHeadQuery = `query($p: ID!) {
-  project(fullPath: $p) { repository { rootRef lastCommit { sha } } }
+  project(fullPath: $p) { repository { lastCommit { sha } } }
 }`
 
 // The response shapes.
@@ -204,7 +204,8 @@ type mrConn[T any] struct {
 }
 
 // gqlListProject is one project alias of the listing query. Repository
-// holds rootRef, the default branch, and the branch heads by alias.
+// holds rootRef, the default branch, its head as lastCommit, and the branch
+// heads by alias.
 type gqlListProject struct {
 	MergeRequests mrConn[gqlListed]          `json:"mergeRequests"`
 	Repository    map[string]json.RawMessage `json:"repository"`

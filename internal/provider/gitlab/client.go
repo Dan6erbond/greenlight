@@ -44,6 +44,10 @@ type Client struct {
 	requests atomic.Int64
 
 	deletedFailures *failureCounts
+
+	// defaultHeads are the head commits (string) of the default branches the
+	// last listing read, by repo key, until GeneratedPatterns uses them.
+	defaultHeads sync.Map
 }
 
 // failureCounts counts the failed attempts to read which files a merge
