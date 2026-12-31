@@ -26,14 +26,32 @@ var (
 	_ provider.ActivityReader     = (*Client)(nil)
 )
 
-// FilesSinceReview implements provider.RangeReader with the comparison the
-// sync makes for the count of lines since the review: one REST request.
+// FilesSinceReview implements provider.RangeReader with the changes the sync
+// found, without a request. A snapshot without them (their comparison failed,
+// or an older build saved it) has them read now.
 func (c *Client) FilesSinceReview(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.FileRange, error) {
 	if !provider.Comparable(pr) {
 		return domain.FileRange{}, provider.ErrNotComparable
 	}
-	r, _, err := c.compare(ctx, repo.FullPath, pr.LastReview.CommitSHA, pr.HeadSHA, pr.Files)
-	return r, err
+	if pr.ChangesSinceReview != nil {
+		return *pr.ChangesSinceReview, nil
+	}
+	versions, err := c.diffVersions(ctx, repo, pr.Number)
+	if err != nil {
+		return domain.FileRange{}, fmt.Errorf("reading the diff versions: %w", err)
+	}
+	version := func(head string) *gl.MergeRequestDiffVersion {
+		i := slices.IndexFunc(versions, func(v *gl.MergeRequestDiffVersion) bool { return v.HeadCommitSHA == head })
+		if i < 0 {
+			return nil
+		}
+		return versions[i]
+	}
+	reviewed, latest := version(pr.LastReview.CommitSHA), version(pr.HeadSHA)
+	if reviewed == nil || latest == nil {
+		return domain.FileRange{}, provider.ErrNotComparable
+	}
+	return c.changesSince(ctx, repo.FullPath, pr.Number, reviewed, latest, pr.Files)
 }
 
 // mergeRequest reads fields of one merge request into out with one GraphQL

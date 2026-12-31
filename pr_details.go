@@ -105,8 +105,8 @@ func (s *DashboardService) GetPullRequestFiles(ctx context.Context, key PullRequ
 }
 
 // GetFilesSinceReview returns the files that changed between the commit you
-// last reviewed and the head, with the lines changed in between. It costs
-// one comparison.
+// last reviewed and the head, with the lines changed in between. On GitHub it
+// costs one comparison; on GitLab the sync already made it.
 func (s *DashboardService) GetFilesSinceReview(ctx context.Context, key PullRequestKey) (PullRequestFiles, error) {
 	ref, pr, err := s.cachedPR(ctx, key)
 	if err != nil {

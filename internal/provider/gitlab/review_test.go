@@ -2,6 +2,8 @@ package gitlab
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -23,61 +25,195 @@ func (h *harness) pr1(t *testing.T) (domain.PullRequest, error) {
 	return domain.PullRequest{}, err
 }
 
-func TestLinesSinceReviewAfterARebaseWithCollapsedDiffs(t *testing.T) {
+// rebasedReview is a merge request that was rebased onto main2 after my
+// comment on version 10. The rebase only moved the lines of moved.go.
+func rebasedReview(t *testing.T) *fakeGitLab {
 	fake := newFake(t)
 	m := mrJSON(1, "head2", "2026-12-08T10:00:00Z")
-	m["diffStats"] = []any{
-		map[string]any{"path": "main.go", "additions": 10, "deletions": 2},
-		map[string]any{"path": "big.go", "additions": 7, "deletions": 3},
-		map[string]any{"path": "same.go", "additions": 1, "deletions": 0},
+	stat := func(path string, add, del int) map[string]any {
+		return map[string]any{"path": path, "additions": add, "deletions": del}
 	}
-	// My comment on a line of version 10, left after version 20 existed:
-	// the note's head commit picks the version, not its time.
+	m["diffStats"] = []any{stat("edited.go", 3, 1), stat("moved.go", 1, 1), stat("new.go", 4, 0), stat("renamed.go", 1, 0)}
+	// My comment was left after version 20 existed: the note's head commit
+	// picks the version, not its time.
 	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
 		discussion("D1", true, false, diffNote("me", "2026-12-07T12:00:00Z", "head1")),
 	}}
 	fake.add("g/r", m)
 	p := fake.project("g/r")
-	p.versions["1"] = []map[string]any{version(20, "head2", "2026-12-07T10:00:00Z"), version(10, "head1", "2026-12-05T10:00:00Z")}
-	p.compares["head1..head2"] = []map[string]any{
-		{"old_path": "main.go", "new_path": "main.go", "diff": "@@ -1 +1 @@\n-a\n+b\n"},
-		// Past the first 100 files GitLab leaves the diff text out: the
-		// file counts with its lines in the merge request.
-		{"old_path": "big.go", "new_path": "big.go", "diff": "", "collapsed": true},
-		// The rebase brought in the target branch's own changes.
-		{"old_path": "upstream.go", "new_path": "upstream.go", "diff": "@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n"},
-		{"old_path": "vendor.go", "new_path": "vendor.go", "diff": "", "collapsed": true},
+	p.versions["1"] = []map[string]any{
+		rebased(version(20, "head2", "2026-12-07T10:00:00Z"), "main2"),
+		rebased(version(10, "head1", "2026-12-05T10:00:00Z"), "main1"),
 	}
-	fake.compareTimeout = true
-	h := newHarness(t, fake)
+	p.versionDiffs = map[string][]map[string]any{
+		"10": {
+			fileDiffJSON("edited.go", "edited.go", "@@ -1,2 +1,3 @@\n-a\n-b\n+c\n+d\n x\n"),
+			fileDiffJSON("moved.go", "moved.go", "@@ -5,2 +5,2 @@\n before\n-a\n+b\n"),
+			fileDiffJSON("before.go", "before.go", "@@ -1 +1,2 @@\n+a\n"),
+			fileDiffJSON("dropped.go", "dropped.go", "@@ -1 +1,2 @@\n+a\n"),
+		},
+		"20": {
+			// Without the -b, with one more line, and +c in another place.
+			fileDiffJSON("edited.go", "edited.go", "@@ -9,2 +9,3 @@\n+c\n-a\n+d\n+e\n x\n"),
+			fileDiffJSON("moved.go", "moved.go", "@@ -95,2 +95,2 @@\n after\n-a\n+b\n"),
+			fileDiffJSON("new.go", "new.go", "@@ -0,0 +1,4 @@\n+a\n+b\n+c\n+d\n"),
+			fileDiffJSON("before.go", "renamed.go", "@@ -1 +1,2 @@\n+a\n"),
+		},
+	}
+	return fake
+}
 
+func unviewed(pr domain.PullRequest) []string {
+	var out []string
+	for _, f := range pr.Files {
+		if !f.Viewed {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+func TestChangesSinceReviewAfterARebaseCompareTheVersionsDiffs(t *testing.T) {
+	fake := rebasedReview(t)
+	h := newHarness(t, fake)
 	pr, err := h.pr1(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lr := pr.LastReview; lr == nil || lr.CommitSHA != "head1" || lr.LinesChangedSince != nil || lr.ChangesSinceURL == "" {
-		t.Fatalf("after a timed-out comparison: %+v, want version 10 with an unknown count and the link", lr)
+	want := []domain.RangeFile{
+		{Path: "edited.go", Additions: 2},
+		{Path: "new.go", Additions: 4},
+		{Path: "renamed.go"},
+	}
+	if pr.ChangesSinceReview == nil || !reflect.DeepEqual(pr.ChangesSinceReview.Files, want) {
+		t.Fatalf("changes = %+v, want %+v", pr.ChangesSinceReview, want)
+	}
+	if n := pr.LastReview.LinesChangedSince; n == nil || *n != 6 {
+		t.Errorf("last review = %+v, want 6 lines", pr.LastReview)
+	}
+	if got := unviewed(pr); !slices.Equal(got, []string{"edited.go", "new.go", "renamed.go"}) {
+		t.Errorf("not viewed = %v; the lines of moved.go only moved", got)
+	}
+	if n := fake.restCount("projects/g/r/repository/compare"); n != 0 {
+		t.Errorf("comparisons = %d, want 0", n)
 	}
 
-	// The next refresh compares again and counts.
-	fake.compareTimeout = false
+	// Two fixed versions are compared once: neither the next refresh nor the
+	// sheet asks again.
 	fake.reset()
-	pr, err = h.pr1(t)
+	if pr, err = h.pr1(t); err != nil {
+		t.Fatal(err)
+	}
+	since, err := h.client.FilesSinceReview(context.Background(), h.repo, pr)
+	if err != nil || !reflect.DeepEqual(since.Files, want) {
+		t.Errorf("sheet = %+v, %v; want %+v", since, err, want)
+	}
+	if len(fake.rest) != 0 {
+		t.Errorf("REST %v, want none", fake.rest)
+	}
+}
+
+func TestChangesSinceReviewAskTheComparisonAboutFilesGitLabLeavesOut(t *testing.T) {
+	fake := rebasedReview(t)
+	p := fake.project("g/r")
+	var stats []any
+	for _, path := range []string{"same.sql", "edited.sql", "huge.sql", "logo.png"} {
+		stats = append(stats, map[string]any{"path": path, "additions": 9000, "deletions": 0})
+		d := fileDiffJSON(path, path, "")
+		if path == "logo.png" {
+			d["diff"] = "Binary files a/logo.png and b/logo.png differ\n"
+		} else {
+			d["too_large"] = true
+		}
+		p.versionDiffs["10"], p.versionDiffs["20"] = append(p.versionDiffs["10"], d), append(p.versionDiffs["20"], d)
+	}
+	p.mrs["1"]["diffStats"] = stats
+	huge := fileDiffJSON("huge.sql", "huge.sql", "")
+	huge["too_large"] = true
+	p.compares["head1..head2"] = []map[string]any{
+		fileDiffJSON("edited.sql", "edited.sql", "@@ -1 +1 @@\n-a\n+b\n"), huge,
+		fileDiffJSON("upstream.go", "upstream.go", "@@ -1 +1 @@\n-a\n+b\n"),
+	}
+	h := newHarness(t, fake)
+	pr, err := h.pr1(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lr := pr.LastReview; lr.LinesChangedSince == nil || *lr.LinesChangedSince != 12 {
-		t.Fatalf("last review = %+v, want 2 lines of main.go plus 10 of the collapsed big.go", lr)
-	}
-	viewed := map[string]bool{}
-	for _, f := range pr.Files {
-		viewed[f.Path] = f.Viewed
-	}
-	if viewed["main.go"] || viewed["big.go"] || !viewed["same.go"] || len(viewed) != 3 {
-		t.Errorf("viewed = %v, want only same.go", viewed)
+	want := []domain.RangeFile{{Path: "edited.sql", Additions: 1, Deletions: 1}, {Path: "huge.sql", Additions: 9000, WholeFile: true}}
+	if pr.ChangesSinceReview == nil || !reflect.DeepEqual(pr.ChangesSinceReview.Files, want) {
+		t.Errorf("changes = %+v, want %+v", pr.ChangesSinceReview, want)
 	}
 	if n := fake.restCount("projects/g/r/repository/compare"); n != 1 {
-		t.Errorf("comparisons = %d, want 1", n)
+		t.Errorf("comparisons = %d, want 1 for all the files", n)
+	}
+}
+
+// Without a rebase one comparison says it all, unless GitLab leaves some of
+// it out.
+func TestChangesSinceReviewOnTheSameBase(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		fake := rebasedReview(t)
+		p := fake.project("g/r")
+		p.versions["1"][0]["base_commit_sha"] = "main1"
+		p.compares["head1..head2"] = []map[string]any{fileDiffJSON("moved.go", "moved.go", "@@ -1 +1 @@\n-a\n+b\n")}
+		fake.compareTimeout = timeout
+		h := newHarness(t, fake)
+		pr, err := h.pr1(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, stored := []string{"moved.go"}, 0
+		if timeout {
+			want, stored = []string{"edited.go", "new.go", "renamed.go"}, 2
+		}
+		if got := unviewed(pr); !slices.Equal(got, want) {
+			t.Errorf("timeout %v: not viewed = %v, want %v", timeout, got, want)
+		}
+		if n := fake.restCount("projects/g/r/merge_requests/1/versions/"); n != stored {
+			t.Errorf("timeout %v: %d versions read, want %d", timeout, n, stored)
+		}
+	}
+}
+
+func TestComparisonCountsAMovedFileOnce(t *testing.T) {
+	c := comparison{files: byPath([]fileDiff{{OldPath: "from.go", NewPath: "to.go", Diff: "@@ -1 +1 @@\n-a\n+b\n"}})}
+	to, _ := c.file(domain.ChangedFile{Path: "to.go", Additions: 50})
+	from, changed := c.file(domain.ChangedFile{Path: "from.go", Deletions: 50})
+	if to.Additions+to.Deletions != 2 || !changed || from != (domain.RangeFile{Path: "from.go"}) {
+		t.Errorf("to.go = %+v, from.go = %+v (changed %v)", to, from, changed)
+	}
+}
+
+// Older builds compared the head commits after a rebase too, and did not
+// keep what changed.
+func TestSnapshotOfAnOlderBuildIsComparedAgainOnce(t *testing.T) {
+	fake := rebasedReview(t)
+	h := newHarness(t, fake)
+	pr, err := h.pr1(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := 570
+	pr.ChangesSinceReview, pr.LastReview.LinesChangedSince = nil, &wrong
+	for i := range pr.Files {
+		pr.Files[i].Viewed = false
+	}
+	if err := h.store.SaveCachedPullRequests(context.Background(), h.repo, []domain.PullRequest{pr}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fake.reset()
+	if pr, err = h.pr1(t); err != nil {
+		t.Fatal(err)
+	}
+	if n := pr.LastReview.LinesChangedSince; n == nil || *n != 6 || !slices.Equal(unviewed(pr), []string{"edited.go", "new.go", "renamed.go"}) {
+		t.Errorf("last review = %+v, not viewed %v", pr.LastReview, unviewed(pr))
+	}
+	if fake.count("details") != 0 {
+		t.Errorf("queries = %v; correcting it needs no details", fake.queries)
+	}
+	fake.reset()
+	if _, err = h.pr1(t); err != nil || len(fake.rest) != 0 {
+		t.Errorf("REST %v, error %v; want no more requests once corrected", fake.rest, err)
 	}
 }
 

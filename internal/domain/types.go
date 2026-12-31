@@ -142,7 +142,14 @@ type PullRequest struct {
 
 	Files []ChangedFile `json:"files"`
 	// LastReview is the account's own last review; nil if it never reviewed.
-	LastReview  *LastReview `json:"lastReview"`
+	LastReview *LastReview `json:"lastReview"`
+	// ChangesSinceReview is what changed between the commit of LastReview and
+	// the head, for a provider that infers the viewed files from it (see
+	// ViewedFilesInferred): those files are the ones not viewed, and
+	// LastReview.LinesChangedSince is the sum of its lines. Nil when it is not
+	// known or nothing was pushed since the review.
+	ChangesSinceReview *FileRange `json:"changesSinceReview"`
+
 	Reviewers   []Reviewer  `json:"reviewers"`
 	Threads     []Thread    `json:"threads"`
 	CheckStatus CheckStatus `json:"checkStatus"`

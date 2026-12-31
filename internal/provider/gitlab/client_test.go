@@ -41,6 +41,8 @@ type fakeProject struct {
 	attributes  *string
 	// versions are the diff versions by iid, newest first.
 	versions map[string][]map[string]any
+	// versionDiffs are the diffs stored with a version by its id.
+	versionDiffs map[string][]map[string]any
 	// diverged are the commits behind by iid.
 	diverged map[string]int
 	// compares are the diffs of a straight comparison by "from..to".
@@ -159,6 +161,8 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.writeJSON(w, r, f.approvalState)
 	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "versions":
 		f.writeJSON(w, r, p.versions[rest[1]])
+	case len(rest) == 4 && rest[0] == "merge_requests" && rest[2] == "versions":
+		f.writeJSON(w, r, map[string]any{"diffs": p.versionDiffs[rest[3]]})
 	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "diffs":
 		if f.failDiffs {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -459,6 +463,17 @@ func discussion(id string, resolvable, resolved bool, notes ...map[string]any) m
 
 func version(id int, head, created string) map[string]any {
 	return map[string]any{"id": id, "head_commit_sha": head, "created_at": created, "state": "collected"}
+}
+
+// rebased is a version that starts from the given commit of the target
+// branch.
+func rebased(v map[string]any, base string) map[string]any {
+	v["base_commit_sha"] = base
+	return v
+}
+
+func fileDiffJSON(oldPath, newPath, diff string) map[string]any {
+	return map[string]any{"old_path": oldPath, "new_path": newPath, "diff": diff}
 }
 
 type staticTokens struct {
@@ -939,8 +954,9 @@ func TestListingQueryPacksProjectsByComplexity(t *testing.T) {
 }
 
 func TestCountDiffLines(t *testing.T) {
-	if add, del := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); add != 1 || del != 2 {
-		t.Errorf("countDiffLines = %d added, %d deleted, want 1 and 2", add, del)
+	d := fileDiff{Diff: "@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"}
+	if add, del := d.countLines(); add != 1 || del != 2 {
+		t.Errorf("countLines = %d added, %d deleted, want 1 and 2", add, del)
 	}
 }
 

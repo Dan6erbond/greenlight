@@ -91,7 +91,8 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     files are deleted, and once more when that failed;
 //   - for each changed merge request by someone else that the account
 //     reviewed: one REST request for its diff versions and, when it changed
-//     since that review, one REST comparison of the two versions;
+//     since that review, one to three for the changes between the two
+//     versions (see changesSince), whose result the snapshot keeps;
 //   - one REST request per merge request of the account's whose commits
 //     behind the target branch went stale (it diverged, and it or its
 //     target branch moved, or its target branch is not tracked and the
@@ -140,7 +141,7 @@ func (c *Client) ReviewItems(ctx context.Context, repos []domain.RepoRef) ([]dom
 			if job != nil {
 				behind = append(behind, *job)
 			}
-			if cp := s.cached[l.Number].PullRequest; !cp.AuthoredByMe && incompleteReview(cp.LastReview) {
+			if cp := s.cached[l.Number].PullRequest; !cp.AuthoredByMe && incompleteReview(cp) {
 				recount = append(recount, t)
 			}
 			if provider.UnknownDeletions(s.cached[l.Number].PullRequest) {
@@ -619,13 +620,13 @@ func (c *Client) retryLastReviews(ctx context.Context, ts []target) {
 		pr := s.prs[t.l.Number]
 		s.mu.Unlock()
 		g.Go(func() error {
-			before := *pr.LastReview
+			before, since := *pr.LastReview, pr.ChangesSinceReview
 			pr.Files = slices.Clone(pr.Files)
 			// The snapshot does not keep the diff note's head commit, only
 			// the version it was mapped to; without one the review is
 			// mapped by time.
 			c.fillLastReview(gctx, s, &pr, ownReview{At: before.At, SHA: before.CommitSHA}, nil)
-			if !reflect.DeepEqual(*pr.LastReview, before) {
+			if !reflect.DeepEqual(*pr.LastReview, before) || pr.ChangesSinceReview != since {
 				s.set(pr)
 			}
 			return nil

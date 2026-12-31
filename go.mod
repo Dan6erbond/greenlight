@@ -10,6 +10,7 @@ require (
 	github.com/jonboulle/clockwork v0.5.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/sandrolain/httpcache v1.4.4
+	github.com/sergi/go-diff v1.4.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	gitlab.com/gitlab-org/api/client-go v1.46.0
 	go.yaml.in/yaml/v3 v3.0.6

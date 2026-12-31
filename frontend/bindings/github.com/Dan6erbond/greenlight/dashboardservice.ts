@@ -93,8 +93,8 @@ export function GetDiscussions(key: $models.PullRequestKey): $CancellablePromise
 
 /**
  * GetFilesSinceReview returns the files that changed between the commit you
- * last reviewed and the head, with the lines changed in between. It costs
- * one comparison.
+ * last reviewed and the head, with the lines changed in between. On GitHub it
+ * costs one comparison; on GitLab the sync already made it.
  */
 export function GetFilesSinceReview(key: $models.PullRequestKey): $CancellablePromise<$models.PullRequestFiles> {
     return $Call.ByID(3734639052, key);
