@@ -90,6 +90,33 @@ export interface CategoryTotals {
 }
 
 /**
+ * ConsideredReason says why a file you have not viewed counts as viewed.
+ */
+export enum ConsideredReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ConsideredIgnored: an ignore glob or a linguist-generated line matches
+     * the file. Ignored files are also left out of the totals.
+     */
+    ConsideredIgnored = "ignored",
+
+    /**
+     * ConsideredDeleted: the pull request deletes the file.
+     */
+    ConsideredDeleted = "deleted",
+
+    /**
+     * ConsideredCategory: the file is in a category whose "Counts as
+     * progress" switch is on.
+     */
+    ConsideredCategory = "category",
+};
+
+/**
  * DashboardView is the whole dashboard for one mode.
  */
 export interface DashboardView {
@@ -131,6 +158,47 @@ export interface DashboardView {
      * like InvalidIgnoreGlobs.
      */
     "invalidCategoryGlobs": { [_ in string]?: InvalidGlob[] | null } | null;
+}
+
+/**
+ * FileCategory names a file's category and its colour.
+ */
+export interface FileCategory {
+    "name": string;
+    "color": string;
+}
+
+/**
+ * FileView is one changed file as the files list shows it: its size, whether
+ * it is viewed or counts as viewed, and its category.
+ */
+export interface FileView {
+    "path": string;
+    "additions": number;
+    "deletions": number;
+    "deleted": boolean;
+    "viewed": boolean;
+
+    /**
+     * Considered is why a file that is not viewed counts as viewed (see
+     * FileRules.ConsideredViewed); empty when it is viewed or left to view.
+     */
+    "considered": ConsideredReason;
+
+    /**
+     * Ignored is true for a file left out of the totals, viewed or not.
+     */
+    "ignored": boolean;
+
+    /**
+     * Category is the file's category; nil when it is in none.
+     */
+    "category": FileCategory | null;
+
+    /**
+     * URL is the file's place in the pull request's diff; empty when not known.
+     */
+    "url": string;
 }
 
 /**
@@ -302,6 +370,7 @@ export interface PRReview {
      * as in "My PRs" mode.
      */
     "approval": ApprovalStatus;
+    "reviewers": domain$0.Reviewer[] | null;
 
     /**
      * LastReview is your last review (time, reviewed commit, "changes since"

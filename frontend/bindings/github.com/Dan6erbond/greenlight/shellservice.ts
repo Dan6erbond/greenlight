@@ -40,7 +40,7 @@ export function GetAutostart(): $CancellablePromise<$models.AutostartState> {
 
 /**
  * OpenWindow opens a page in a window of its own, or focuses the extra
- * window that already shows it.
+ * window that already shows it, unless that is the one asking.
  */
 export function OpenWindow(page: store$0.Page): $CancellablePromise<void> {
     return $Call.ByID(533601015, page);

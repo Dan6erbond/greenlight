@@ -21,16 +21,20 @@ func loginOf(l *login) string {
 	return l.Login
 }
 
-// changesSinceURL is the pull request's view of the changes between two
-// commits: /changes/<from>..<to> on github.com and GitHub Enterprise Cloud
-// with data residency, and the older /files/<from>..<to> on GitHub
-// Enterprise Server, which lacks the /changes/ page.
-func (c *Client) changesSinceURL(prURL, from, to string) string {
-	page := "/changes/"
-	if !isCloud(c.server.Host) {
-		page = "/files/"
+// changesPage is the path of a pull request's diff page: /changes on
+// github.com and GitHub Enterprise Cloud with data residency, and the older
+// /files on GitHub Enterprise Server, which lacks the /changes page.
+func changesPage(host string) string {
+	if isCloud(host) {
+		return "/changes"
 	}
-	return strings.TrimRight(prURL, "/") + page + from + ".." + to
+	return "/files"
+}
+
+// changesSinceURL is the pull request's view of the changes between two
+// commits: its diff page followed by /<from>..<to>.
+func (c *Client) changesSinceURL(prURL, from, to string) string {
+	return strings.TrimRight(prURL, "/") + changesPage(c.server.Host) + "/" + from + ".." + to
 }
 
 // toPullRequest turns a pull request as prFragment selects it into the

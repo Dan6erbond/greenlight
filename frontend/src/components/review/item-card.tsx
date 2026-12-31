@@ -1,21 +1,31 @@
 import { ChevronRight, ExternalLink, Layers } from "lucide-react";
+import { useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type DashboardItem, type DashboardPR, domain } from "@/lib/api";
+import { useDetailKeys } from "./detail-button";
 import { formatCount, plural } from "./format";
 import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
 import { linesSplit, reviewSegments } from "./lines-progress";
 import { type MarkViewed, MarkViewedButton } from "./mark-viewed-button";
 import { ProgressRing, progressSegments } from "./progress";
+import type { RowDetails } from "./row-details";
+import { StackCard } from "./stack-card";
+
+/** What the rows of a list open (see RowDetails), per pull request. */
+type DetailsOf = (item: DashboardItem, pr: DashboardPR) => RowDetails;
 
 /**
  * A list of review items in the order given. `showRepo` names each item's
- * repo, for lists that mix repos. `markViewed` runs the buttons that mark the
- * counted files as viewed.
+ * repo, for lists that mix repos. `details` is what the figures of each pull
+ * request open. `markViewed` runs the buttons that mark the counted files as
+ * viewed.
  */
-export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; markViewed: MarkViewed }) {
+export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; details: DetailsOf; markViewed: MarkViewed }) {
+  const list = useRef<HTMLUListElement>(null);
+  useDetailKeys(list);
   return (
-    <ul className="flex flex-col gap-3">
+    <ul ref={list} className="flex flex-col gap-3">
       {items.map((it) => (
         <li key={it.key}>
           <ItemCard item={it} {...rest} />
@@ -35,22 +45,25 @@ export function ItemCard({
   item,
   mode,
   showRepo,
+  details,
   markViewed,
 }: {
   item: DashboardItem;
   mode: string;
   showRepo: boolean;
+  details: DetailsOf;
   markViewed: MarkViewed;
 }) {
   const caps = item.repo.capabilities;
   const row = (pr: DashboardPR, repo?: { name: string; url: string }) =>
     mode === domain.DashboardMode.ModeMyPRs ? (
-      <MyPRRow pr={pr} caps={caps} repo={repo} />
+      <MyPRRow pr={pr} caps={caps} repo={repo} details={details(item, pr)} />
     ) : (
       <ReviewingRow
         pr={pr}
         caps={caps}
         repo={repo}
+        details={details(item, pr)}
         action={
           <MarkViewedButton item={item} numbers={[pr.number]} files={pr.review?.totals.markableFiles ?? 0} markViewed={markViewed} />
         }
@@ -72,26 +85,33 @@ export function ItemCard({
       <Card className="@container gap-0 py-0" aria-label={`Stack of ${plural(item.prs.length, "pull request")}`}>
         <div className="flex flex-col gap-2 bg-muted/40 px-3 py-2.5 group-data-[state=open]/stack:border-b @3xl:flex-row @3xl:items-center @3xl:justify-between">
           <div className="flex min-w-0 items-center gap-2">
-            <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-              <ChevronRight
-                className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/stack:rotate-90"
-                aria-hidden
-              />
-              <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium">
-                  {s.native && s.number > 0 ? `Stack #${s.number}` : "Stack"} of {plural(item.prs.length, "pull request")}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  onto {s.baseBranch}
-                  {s.native ? "" : ", inferred from the branches"}
-                </span>
-              </span>
-            </CollapsibleTrigger>
-            {showRepo ? (
-              <MaybeLink url={item.repo.url} className="shrink-0 text-xs text-muted-foreground">
-                {item.repo.fullPath}
-              </MaybeLink>
+            <StackCard
+              item={item}
+              trigger={
+                <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                  <ChevronRight
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/stack:rotate-90"
+                    aria-hidden
+                  />
+                  <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-sm font-medium">
+                      {s.native && s.number > 0 ? `Stack #${s.number}` : "Stack"} of {plural(item.prs.length, "pull request")}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      onto {s.baseBranch}
+                      {s.native ? "" : ", inferred from the branches"}
+                    </span>
+                  </span>
+                </CollapsibleTrigger>
+              }
+            />
+            {showRepo && item.prs[0] ? (
+              details(item, item.prs[0]).repo(
+                <MaybeLink url={item.repo.url} className="shrink-0 text-xs text-muted-foreground">
+                  {item.repo.fullPath}
+                </MaybeLink>,
+              )
             ) : null}
             {s.url ? (
               <BrowserLink url={s.url} className="ml-1 shrink-0 text-xs">

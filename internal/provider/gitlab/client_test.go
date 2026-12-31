@@ -52,9 +52,14 @@ type fakeProject struct {
 
 // fakeGitLab answers the GraphQL and REST requests the client sends.
 type fakeGitLab struct {
-	t        *testing.T
-	mu       sync.Mutex
-	projects map[string]*fakeProject
+	// details are the projects that the popovers' and sheets' queries
+	// return, by query name.
+	details map[string]map[string]any
+	// approvalState is the answer to approval_state; nil answers 404.
+	approvalState map[string]any
+	t             *testing.T
+	mu            sync.Mutex
+	projects      map[string]*fakeProject
 	// token is the only token accepted; empty accepts any.
 	token string
 	// failDetailsOver makes a detail query for more merge requests fail
@@ -148,6 +153,8 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Errorf("a merge request was read without include_diverged_commits_count")
 		}
 		f.writeJSON(w, r, map[string]any{"diverged_commits_count": p.diverged[rest[1]]})
+	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "approval_state" && f.approvalState != nil:
+		f.writeJSON(w, r, f.approvalState)
 	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "versions":
 		f.writeJSON(w, r, p.versions[rest[1]])
 	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "diffs":
@@ -222,7 +229,11 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 	q, vars := req.Query, req.Variables
 	data := map[string]any{}
 	var kind string
+	name, _, _ := strings.Cut(strings.TrimPrefix(q, "query "), "(")
 	switch {
+	case f.details[name] != nil:
+		kind = name
+		data["project"] = f.details[name]
 	case strings.Contains(q, "fragment Listed") && strings.Contains(q, "after: $after"):
 		kind = "listing-page"
 		data["project"] = nil
@@ -926,8 +937,8 @@ func TestListingQueryPacksProjectsByComplexity(t *testing.T) {
 }
 
 func TestCountDiffLines(t *testing.T) {
-	if n := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); n != 3 {
-		t.Errorf("countDiffLines = %d, want 3", n)
+	if add, del := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); add != 1 || del != 2 {
+		t.Errorf("countDiffLines = %d added, %d deleted, want 1 and 2", add, del)
 	}
 }
 

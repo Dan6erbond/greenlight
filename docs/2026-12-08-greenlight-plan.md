@@ -2,11 +2,11 @@
 
 **Goal**: Greenlight is a desktop app (Wails, Go and React) that turns open GitHub pull requests and GitLab merge requests into motivating dashboards. A dashboard pins repos and works in one of two modes. "Reviewing" shows others' pull requests with progress for files viewed and lines reviewed. "My PRs" shows your own pull requests with their merge readiness. Both show progress at three levels: dashboard total, stack and single pull request.
 
-**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view is built on a branch but not reviewed or merged. Paused on 2026-12-30 at 80 % of the 5-hour usage limit.
+**State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view was reviewed and merged on 2026-12-31. The detail popovers and sheets followed the same day. The separate windows are built on the branch `separate-windows` and in review.
 
-**Next**: review and merge the split view, finish the separate windows, then the detail popovers and sheets, then the end-to-end check against real repos.
+**Next**: review and merge the separate windows, then the end-to-end check against real repos.
 
-**Needs you**: say when to continue and up to which usage limit. Try four things in the new build that only work in the real app: the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
+**Needs you**: try these in the new build, because they only work in the real app: "Open in split view" from the right-click menus, the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -414,10 +414,9 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 </details>
 ### 🟡 Several dashboards open at once: split view
 **Status**: in progress
-**Where it stands (2026-12-30)**: the split view is built but not reviewed or merged. It is commit `b268fbb` on the local branch `worktree-agent-ae73d22a6501b3559` (worktree `.claude/worktrees/agent-ae73d22a6501b3559`, not pushed). Opening, focusing, closing, resizing, reordering, stacking in narrow windows, separate filters per pane and restoring after a restart worked in the server build. The separate windows are half built in the commit after it, `51e798f`; don't merge that one yet, because its right-click entry "Open in new window" does nothing.
-**Next steps**: review `b268fbb`, fix what comes up, merge it and rebuild the app. Then finish the windows: handle the menu entry in the frontend, add the action to the chevron menu and the palette (hidden in the server build), tell Go which page a window shows, keep a page that is open in two windows from being fetched twice, limit the badge to the main window, and regenerate the bindings.
-**Decisions made while building**: the main page can be moved but has no close button; layouts are not part of the settings export, so an import resets them; undoing the removal of a repo does not bring its pane back.
-**Not verified**: the native right-click menus, real windows, focusing a pane with the Tab key, and the light theme.
+**Where it stands (2026-12-31)**: the split view is reviewed, fixed and merged into `main`, and it is in the built app. The separate windows ("Open in new window") are finished on the local branch `separate-windows` and in review; until that is merged, the app has no such menu entry.
+**Decisions made while building**: the main page can be moved but has no close button. Layouts are not part of the settings export, and an import keeps the existing ones for the pages that are still there. Removing a repo hides its pane, and adding it back or pressing "Undo" restores it.
+**Not verified**: the native right-click menus, the real Import button, and panes with real pull requests on GitHub.
 **Notes**: your request, 2026-12-10. Comes after repo pages, because a split pane shows a dashboard or a repo page with the same components.
 **Scope**: the main dashboard route stays as it is. A context action "Open in split view" (in the sidebar's right-click menu, the page's chevron menu and the command palette) opens another dashboard or repo next to the current one in a draggable, resizable layout built on shadcn's Resizable component; panes can be closed and their sizes are remembered. Every open dashboard is highlighted in the sidebar, the focused one strongest. You want separate windows too (2026-12-11): add "Open in new window" next to "Open in split view", using Wails' support for several windows.
 **Layout model (agreed 2026-12-11)**: the route keeps the main dashboard's or repo's key, and the split layout belongs to that main page: the other panes, their order and sizes are saved in the database per main page, the way Claude Desktop keeps its splits. Leaving for another dashboard and coming back restores the split, and so does restarting the app. Open windows and their pages are restored on restart as well.
@@ -564,10 +563,18 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 
 </details>
 
-### 🟡 Detail popovers and sheets on the dashboard items
-**Status**: open
+### ✅ ~~Detail popovers and sheets on the dashboard items~~
+**Status**: done
+**Notes**: reviewed and merged on 2026-12-31. Conflicting files are left out, because neither GitHub nor GitLab documents an API for them. The GitHub requests were checked against GitHub's documentation and mocked responses only; the end-to-end check has to cover them.
+
+<details><summary>Scope and decisions</summary>
+
 **Scope**: popovers on click for "1 of 2 approvals" (who approved, who is still required, approval rules) and "Checks pass/fail" (the pipelines or workflow runs with their jobs, status, duration and links). Sheets for "2 open, 4 resolved" (the discussions with their comments, open ones first, links to the provider) and "3 of 30 files viewed" (the changed files with added and removed lines per file, their category color and viewed state). "1'967 lines since your review" opens the same files sheet for the commit range from your last reviewed commit to the head. Hover cards (shadcn HoverCard) for the author (name, avatar, their open PRs here), the repo (description, default branch, open PR count) and branches (latest commit, ahead and behind the target).
 **Ideas, all agreed on 2026-12-11**: a hover card on the stack indicator showing the whole stack with each PR's state; a popover on the "updated" time with the recent activity (pushes, comments, approvals); a popover on labels and milestones; a popover on merge conflicts naming the conflicting files where the provider reports them; keyboard shortcuts to open the sheets from a focused item. Each needs a check of what the providers return and what it costs in rate limit before building.
+
+**Decisions made while building**: extra data loads only when a popover, sheet or card opens, never in the regular sync, and an open one reloads after a sync. The checks text opens the popover, where the failing job comes first with its link. The discussions sheet shows only threads that can be resolved. Images in comments appear as links, so opening a comment loads nothing from outside. Avatars that a GitLab server only serves to a signed-in session fall back to initials.
+
+</details>
 
 ### 🟡 End-to-end check against real repos
 **Status**: open

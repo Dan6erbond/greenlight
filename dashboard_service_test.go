@@ -42,6 +42,9 @@ type forgeProvider struct {
 	kind    domain.ProviderKind
 	source  forgeSource
 	clients map[string]*fakeClient
+	// details, when it returns a client, is handed out in place of the
+	// login's.
+	details func() provider.Client
 }
 
 func (p forgeProvider) Kind() domain.ProviderKind { return p.kind }
@@ -56,6 +59,11 @@ func (p forgeProvider) Client(_ domain.Server, acc domain.Account, _ provider.To
 		return nil, provider.ErrNoClient
 	}
 	c.cache = deps.Cache
+	if p.details != nil {
+		if d := p.details(); d != nil {
+			return d, nil
+		}
+	}
 	return c, nil
 }
 
@@ -76,9 +84,10 @@ func (forgeProvider) Links(server domain.Server) provider.Links {
 
 type fakeLinks struct{ root string }
 
-func (l fakeLinks) User(login string) string     { return l.root + "/" + login }
-func (l fakeLinks) Repo(path string) string      { return l.root + "/" + path }
-func (l fakeLinks) Branch(path, b string) string { return l.root + "/" + path + "/tree/" + b }
+func (l fakeLinks) User(login string) string      { return l.root + "/" + login }
+func (l fakeLinks) Repo(path string) string       { return l.root + "/" + path }
+func (l fakeLinks) DiffFile(url, p string) string { return url + "#" + p }
+func (l fakeLinks) Branch(path, b string) string  { return l.root + "/" + path + "/tree/" + b }
 
 // fakeClient returns canned review items, stores them in the snapshot cache
 // as the real clients do, and records what it was asked.
@@ -259,6 +268,9 @@ type dashboardFixture struct {
 	viewed  []ViewedRefreshedEvent
 	gh      map[string]*fakeClient
 	gl      map[string]*fakeClient
+	// details, when set, replaces GitHub's clients with one that answers
+	// the popovers and sheets.
+	details provider.Client
 }
 
 // newDashboardFixture starts a backend whose GitHub knows the logins "me"
@@ -270,7 +282,8 @@ func newDashboardFixture(t *testing.T) *dashboardFixture {
 	f := &dashboardFixture{ctx: context.Background(), clock: clockwork.NewFakeClockAt(dashT0),
 		gh: map[string]*fakeClient{}, gl: map[string]*fakeClient{}}
 	reg, err := provider.NewRegistry(
-		markingProvider{forgeProvider{kind: domain.ProviderGitHub, source: forgeSource{host: "github.com", logins: []string{"me", "work"}}, clients: f.gh}},
+		markingProvider{forgeProvider{kind: domain.ProviderGitHub, source: forgeSource{host: "github.com", logins: []string{"me", "work"}}, clients: f.gh,
+			details: func() provider.Client { return f.details }}},
 		forgeProvider{kind: domain.ProviderGitLab, source: forgeSource{host: "gitlab.example.com", logins: []string{"me"}}, clients: f.gl},
 	)
 	if err != nil {

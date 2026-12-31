@@ -1,6 +1,8 @@
 package gitlab
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"strings"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -38,4 +40,14 @@ func (l links) Branch(fullPath, branch string) string {
 		return ""
 	}
 	return l.Repo(fullPath) + "/-/tree/" + provider.EscapePath(branch)
+}
+
+// DiffFile is the merge request's diff page at the file's anchor, which is
+// the SHA-1 of its path.
+func (l links) DiffFile(mrURL, path string) string {
+	if mrURL == "" || path == "" {
+		return ""
+	}
+	sum := sha1.Sum([]byte(path))
+	return strings.TrimRight(mrURL, "/") + "/diffs#" + hex.EncodeToString(sum[:])
 }

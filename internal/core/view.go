@@ -226,7 +226,8 @@ type PRReview struct {
 	Assigned        bool         `json:"assigned"`
 	// Approval is the approvals against the effective requirement, the same
 	// as in "My PRs" mode.
-	Approval ApprovalStatus `json:"approval"`
+	Approval  ApprovalStatus    `json:"approval"`
+	Reviewers []domain.Reviewer `json:"reviewers"`
 	// LastReview is your last review (time, reviewed commit, "changes since"
 	// link, lines changed since); nil if you never reviewed.
 	LastReview *domain.LastReview `json:"lastReview"`

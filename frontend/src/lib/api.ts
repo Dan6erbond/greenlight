@@ -28,7 +28,10 @@ import type {
   MarkViewedFailure,
   MarkViewedProgress,
   MarkViewedRequest,
+  AuthorCard as AuthorCardModel,
   MarkViewedResult as MarkViewedResultModel,
+  PullRequestFiles as PullRequestFilesModel,
+  PullRequestKey,
   RepoMenuEvent,
   RepoPageData as RepoPageDataModel,
   RepoProblem,
@@ -705,7 +708,11 @@ function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], 
   const isOwn = (q: { queryKey: readonly unknown[] }) => target.every((part, i) => q.queryKey[i] === part);
   const synced = new Set(repoKeys);
   return client.invalidateQueries({
-    predicate: (q) => isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k))),
+    predicate: (q) =>
+      (isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k)))) ||
+      // A pull request's details belong to the state just synced. Only open
+      // ones load again now. The author and repo cards keep their own time.
+      (q.queryKey[0] === detailKeys.all[0] && typeof q.queryKey[2] === "number" && synced.has(String(q.queryKey[1]))),
   });
 }
 
@@ -918,6 +925,124 @@ export const markViewedMutation = mutationOptions({
   onSuccess: (_res, req, _result, { client }) =>
     invalidateSyncedViews(client, repoDataKeys.repo(req.repo), [repoKeyOf(req.repo)]),
 });
+
+/**
+ * The details behind a row's figures. Each query runs only while its popover
+ * or sheet is open. Go retries transient failures itself and holds requests
+ * back when the rate limit is low, so a failed one is shown rather than
+ * retried here.
+ */
+export type { PullRequestKey };
+export type FileView = core.FileView;
+export type PullRequestFiles = Omit<PullRequestFilesModel, "files" | "wholeFiles"> & { files: FileView[]; wholeFiles: string[] };
+
+export const detailKeys = {
+  all: ["pr-details"] as const,
+  of: (t: PullRequestKey, kind: string, ...rest: unknown[]) =>
+    ["pr-details", repoKeyOf(t.repo), t.number, kind, ...rest] as const,
+};
+
+function pullRequestFiles(f: PullRequestFilesModel): PullRequestFiles {
+  return { ...f, files: f.files ?? [], wholeFiles: f.wholeFiles ?? [] };
+}
+
+export type ApprovalRules = { rules: domain.ApprovalRule[]; conditions: domain.ApprovalCondition[] };
+export type Job = domain.Job;
+export type Discussion = domain.Discussion;
+export type Commit = domain.Commit;
+export type Activity = Omit<domain.Activity, "events" | "labels"> & { events: domain.ActivityEvent[]; labels: string[] };
+export type AuthorCard = Omit<AuthorCardModel, "openPrs"> & { openPrs: string[] };
+export type CheckRuns = Omit<domain.CheckRuns, "runs"> & { runs: domain.CheckRun[] };
+
+/** The changed files of a pull request, from Go's cache. */
+export const pullRequestFilesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "files", t.dashboardId),
+    queryFn: async ({ signal }) => pullRequestFiles(await DashboardService.GetPullRequestFiles(t).cancelOn(signal)),
+    // Settings change how the files count, and reading them again is free.
+    staleTime: 0,
+    retry: false,
+  });
+
+/** The files changed since your last review of a pull request: one comparison by the forge. */
+export const filesSinceReviewQuery = (t: PullRequestKey, pr: DashboardPR) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "files-since-review", t.dashboardId, pr.review?.lastReview?.changesSinceUrl),
+    queryFn: async ({ signal }) => pullRequestFiles(await DashboardService.GetFilesSinceReview(t).cancelOn(signal)),
+    retry: false,
+  });
+
+/** The approval rules of a pull request: one request. */
+export const approvalRulesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "approval-rules"),
+    queryFn: async ({ signal }): Promise<ApprovalRules> => {
+      const r = await DashboardService.GetApprovalRules(t).cancelOn(signal);
+      return { rules: r.rules ?? [], conditions: r.conditions ?? [] };
+    },
+    retry: false,
+  });
+
+/** The runs and jobs behind a pull request's check status: one request. */
+export const checksQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "checks"),
+    queryFn: async ({ signal }): Promise<CheckRuns> => {
+      const c = await DashboardService.GetChecks(t).cancelOn(signal);
+      return { ...c, runs: c.runs ?? [] };
+    },
+    // Jobs move quickly while they run.
+    staleTime: 10_000,
+    retry: false,
+  });
+
+/** The review threads of a pull request with their comments: usually one request. */
+export const discussionsQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "discussions"),
+    queryFn: async ({ signal }) => (await DashboardService.GetDiscussions(t).cancelOn(signal)) ?? [],
+    retry: false,
+  });
+
+/** An author's name, avatar and open pull requests in the repo: one request for all their pull requests there. */
+export const authorCardQuery = (t: PullRequestKey, author: string) =>
+  queryOptions({
+    queryKey: ["pr-details", repoKeyOf(t.repo), "author", author] as const,
+    queryFn: async ({ signal }): Promise<AuthorCard> => {
+      const a = await DashboardService.GetAuthorCard(t).cancelOn(signal);
+      return { ...a, openPrs: a.openPrs ?? [] };
+    },
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+
+/** A repo's description, default branch and number of open pull requests: one request per repo. */
+export const repoCardQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: ["pr-details", repoKeyOf(t.repo), "repo"] as const,
+    queryFn: ({ signal }) => DashboardService.GetRepoCard(t).cancelOn(signal),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+
+/** The latest commits of a pull request's branches and how far apart they are: one request, two on GitLab. */
+export const branchesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "branches"),
+    queryFn: ({ signal }) => DashboardService.GetBranches(t).cancelOn(signal),
+    retry: false,
+  });
+
+/** What happened lately on a pull request, with its labels and milestone: one request. */
+export const activityQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "activity"),
+    queryFn: async ({ signal }): Promise<Activity> => {
+      const a = await DashboardService.GetActivity(t).cancelOn(signal);
+      return { ...a, events: a.events ?? [], labels: a.labels ?? [] };
+    },
+    retry: false,
+  });
 
 /** Opens a link in the system's browser. */
 export function openInBrowser(url: string): Promise<void> {

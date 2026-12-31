@@ -29,6 +29,77 @@ export interface Account {
 }
 
 /**
+ * Activity is what happened lately on a pull request, with its labels and
+ * milestone.
+ */
+export interface Activity {
+    /**
+     * Events are the latest first; runs of the same kind by the same person
+     * are one event, at the time of the last.
+     */
+    "events": ActivityEvent[] | null;
+    "labels": string[] | null;
+
+    /**
+     * Milestone is nil when the pull request has none.
+     */
+    "milestone": Milestone | null;
+}
+
+/**
+ * ActivityEvent is one thing someone did on a pull request.
+ */
+export interface ActivityEvent {
+    "kind": ActivityKind;
+    "author": string;
+    "at": string;
+    "url": string;
+}
+
+/**
+ * ActivityKind says what someone did.
+ */
+export enum ActivityKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ActivityPushed = "pushed",
+    ActivityCommented = "commented",
+    ActivityReviewed = "reviewed",
+    ActivityApproved = "approved",
+    ActivityUnapproved = "unapproved",
+    ActivityChangesRequested = "changes_requested",
+};
+
+/**
+ * ApprovalCondition is something the base branch's rules ask of approvals.
+ */
+export enum ApprovalCondition {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ApprovalCodeOwners needs an approval by an owner of the changed files.
+     */
+    ApprovalCodeOwners = "code_owners",
+
+    /**
+     * ApprovalLastPush needs an approval by someone other than the last
+     * person to push.
+     */
+    ApprovalLastPush = "last_push",
+
+    /**
+     * ApprovalStaleDismissed drops approvals when new commits are pushed.
+     */
+    ApprovalStaleDismissed = "stale_dismissed",
+};
+
+/**
  * ApprovalRequirement is what a forge reports about the approvals a pull
  * request needs. The zero value (an empty Kind) means the provider did not
  * say, and counts as no approval required.
@@ -85,6 +156,62 @@ export enum ApprovalRequirementKind {
 };
 
 /**
+ * ApprovalRule is a named rule that asks a group of people for approvals.
+ */
+export interface ApprovalRule {
+    "name": string;
+
+    /**
+     * Required is the number of approvals the rule needs; 0 makes it
+     * optional.
+     */
+    "required": number;
+    "met": boolean;
+
+    /**
+     * ApprovedBy and Eligible are logins. Eligible is empty when anyone who
+     * may approve counts.
+     */
+    "approvedBy": string[] | null;
+    "eligible": string[] | null;
+}
+
+/**
+ * ApprovalRules are a pull request's approval rules.
+ */
+export interface ApprovalRules {
+    /**
+     * Rules are the named rules, each with its own number of approvals, on
+     * forges that have them.
+     */
+    "rules": ApprovalRule[] | null;
+
+    /**
+     * Conditions apply to the approvals as a whole.
+     */
+    "conditions": ApprovalCondition[] | null;
+}
+
+/**
+ * BranchInfo describes a pull request's two branches.
+ */
+export interface BranchInfo {
+    /**
+     * Head and Base are the latest commits of the source and target
+     * branches; nil when the forge no longer has the branch.
+     */
+    "head": Commit | null;
+    "base": Commit | null;
+
+    /**
+     * Ahead is the number of commits the pull request adds, Behind the
+     * number the target branch has gained since.
+     */
+    "ahead": number;
+    "behind": number;
+}
+
+/**
  * Capabilities declare what a forge can report and take. Every provider declares its
  * default set, and each server carries its own copy, which a source (or later
  * an API client, after probing the server) may narrow: GitHub Enterprise
@@ -139,6 +266,39 @@ export interface Capabilities {
 }
 
 /**
+ * CheckRun is a pipeline or workflow run with its jobs.
+ */
+export interface CheckRun {
+    "name": string;
+    "url": string;
+
+    /**
+     * State is empty for jobs that belong to no run.
+     */
+    "state": JobState;
+    "startedAt": string | null;
+    "finishedAt": string | null;
+    "jobs": Job[] | null;
+}
+
+/**
+ * CheckRuns are the runs behind a pull request's check status.
+ */
+export interface CheckRuns {
+    "runs": CheckRun[] | null;
+
+    /**
+     * Truncated is true when the forge has more jobs than were read.
+     */
+    "truncated": boolean;
+
+    /**
+     * Unreadable is true when the account may not read some of the jobs.
+     */
+    "unreadable": boolean;
+}
+
+/**
  * CheckState summarises the checks of a pull request's head commit: GitHub's
  * status checks, a GitLab pipeline, or whatever a forge runs on a commit.
  */
@@ -174,6 +334,31 @@ export interface CheckStatus {
 }
 
 /**
+ * Comment is one comment of a discussion.
+ */
+export interface Comment {
+    "author": string;
+    "url": string;
+    "createdAt": string;
+
+    /**
+     * HTML is the comment as the forge renders it. It is not safe to show
+     * before it is sanitized.
+     */
+    "html": string;
+}
+
+/**
+ * Commit is one commit of a branch.
+ */
+export interface Commit {
+    "sha": string;
+    "title": string;
+    "author": string;
+    "at": string;
+}
+
+/**
  * DashboardMode decides what a dashboard shows: other people's pull requests
  * to review, or your own pull requests and their merge readiness.
  */
@@ -203,6 +388,34 @@ export interface Discovery {
 }
 
 /**
+ * Discussion is a review thread with its comments.
+ */
+export interface Discussion {
+    "id": string;
+    "url": string;
+
+    /**
+     * Path and Line are the place in the diff it is about; empty and 0 for
+     * a thread on the pull request as a whole or on a whole file.
+     */
+    "path": string;
+    "line": number;
+    "resolved": boolean;
+
+    /**
+     * Outdated is true when the commented lines changed since, on forges
+     * that say so.
+     */
+    "outdated": boolean;
+    "comments": Comment[] | null;
+
+    /**
+     * Truncated is true when the thread has more comments than were read.
+     */
+    "truncated": boolean;
+}
+
+/**
  * Filter is the pull request filter of a "Reviewing" dashboard.
  */
 export enum Filter {
@@ -221,6 +434,59 @@ export enum Filter {
      */
     FilterNotMine = "not_mine",
     FilterAllOpen = "all_open",
+};
+
+/**
+ * Job is one job of a run, or an external status.
+ */
+export interface Job {
+    "name": string;
+
+    /**
+     * Stage is the pipeline stage; empty on forges without stages.
+     */
+    "stage": string;
+
+    /**
+     * Description is the status's own text, where the forge has one.
+     */
+    "description": string;
+    "url": string;
+    "state": JobState;
+    "startedAt": string | null;
+    "finishedAt": string | null;
+
+    /**
+     * MayFail is true when the run passes even if the job fails.
+     */
+    "mayFail": boolean;
+}
+
+/**
+ * JobState is the state of a job or of a run of jobs.
+ */
+export enum JobState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    JobSucceeded = "succeeded",
+    JobFailed = "failed",
+    JobRunning = "running",
+    JobPending = "pending",
+    JobCanceled = "canceled",
+    JobSkipped = "skipped",
+
+    /**
+     * JobManual waits for someone to start it.
+     */
+    JobManual = "manual",
+
+    /**
+     * JobNeutral finished without a verdict.
+     */
+    JobNeutral = "neutral",
 };
 
 /**
@@ -260,6 +526,19 @@ export enum MergeState {
     MergeConflicts = "conflicts",
     MergeUnknown = "unknown",
 };
+
+/**
+ * Milestone is the milestone a pull request belongs to.
+ */
+export interface Milestone {
+    "title": string;
+    "url": string;
+
+    /**
+     * DueOn is a date such as 2026-12-24; empty without one.
+     */
+    "dueOn": string;
+}
 
 /**
  * Problem is a reason discovery found fewer servers or accounts than it

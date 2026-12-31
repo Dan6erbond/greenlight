@@ -273,3 +273,30 @@ type CheckStatus struct {
 	// failing.
 	FailingURL string `json:"failingUrl"`
 }
+
+// FileRange is what changed between two commits of a pull request.
+type FileRange struct {
+	Files []RangeFile `json:"files"`
+	// Truncated is true when the forge listed only the first files.
+	Truncated bool `json:"truncated"`
+}
+
+// RangeFile is one file changed between two commits of a pull request. Path
+// is the path of the pull request's own file.
+type RangeFile struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	// WholeFile is true when the forge left the file's diff out, so the lines
+	// are those of the whole pull request instead.
+	WholeFile bool `json:"wholeFile"`
+}
+
+// Lines is the added plus deleted lines of the range.
+func (r FileRange) Lines() int {
+	n := 0
+	for _, f := range r.Files {
+		n += f.Additions + f.Deletions
+	}
+	return n
+}

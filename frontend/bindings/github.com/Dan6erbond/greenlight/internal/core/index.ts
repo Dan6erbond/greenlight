@@ -3,6 +3,7 @@
 
 export {
     ActionReason,
+    ConsideredReason,
     ReadinessCheckKind
 } from "./models.js";
 
@@ -10,6 +11,8 @@ export type {
     ApprovalStatus,
     CategoryTotals,
     DashboardView,
+    FileCategory,
+    FileView,
     InvalidGlob,
     ItemReadiness,
     ItemView,
