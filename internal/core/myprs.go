@@ -75,7 +75,7 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 		m.Ready = m.Ready && c.Passed
 	}
 	m.BlockedByBelow = hasOpenBelow && m.Ready
-	m.ReadyToMerge = m.Ready && !hasOpenBelow
+	m.ReadyToMerge = m.Ready && !hasOpenBelow && !pr.Draft
 
 	if changesRequested {
 		m.ActionReasons = append(m.ActionReasons, ReasonChangesRequested)

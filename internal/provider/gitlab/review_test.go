@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 )
@@ -263,5 +264,40 @@ func TestCommitsBehindAnUntrackedTargetBranch(t *testing.T) {
 	}
 	if n := fake.restCount("projects/g/r/merge_requests/1"); n != 0 {
 		t.Errorf("counted again %d times, want 0 once counted", n)
+	}
+}
+
+// GitLab leaves updatedAt alone for a comment within a minute of the last
+// change, so a snapshot fetched in that minute is fetched once more.
+func TestSnapshotFetchedRightAfterAChangeIsFetchedAgain(t *testing.T) {
+	fake := newFake(t)
+	changed := time.Now().UTC().Truncate(time.Second)
+	m := mrJSON(1, "h1", changed.Format(time.RFC3339))
+	fake.add("g/r", m)
+	h := newHarness(t, fake)
+	if _, err := h.pr1(t); err != nil {
+		t.Fatal(err)
+	}
+	m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
+		discussion("D1", true, false, note("bob", changed.Add(40*time.Second).Format(time.RFC3339), false, "")),
+	}}
+	fake.reset()
+	pr, err := h.pr1(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.count("details") != 1 || len(pr.Threads) != 1 {
+		t.Errorf("threads = %+v, queries %v; want the late comment", pr.Threads, fake.queries)
+	}
+	// Fetched well after the change, the snapshot is trusted.
+	if err := h.store.SaveCachedPullRequests(context.Background(), h.repo, []domain.PullRequest{pr}, changed.Add(settleTime)); err != nil {
+		t.Fatal(err)
+	}
+	fake.reset()
+	if _, err := h.pr1(t); err != nil {
+		t.Fatal(err)
+	}
+	if fake.count("details") != 0 {
+		t.Errorf("queries = %v; nothing changed", fake.queries)
 	}
 }

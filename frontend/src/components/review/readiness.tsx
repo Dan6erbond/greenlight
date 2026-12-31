@@ -60,6 +60,9 @@ function ReadinessDetails({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
           );
         })}
       </ul>
+      {pr.draft && mine.ready ? (
+        <p className="text-xs text-muted-foreground">Every check passes, but a draft can only be merged once it is marked as ready.</p>
+      ) : null}
       {mine.blockedByBelow ? (
         <p className="text-xs text-muted-foreground">
           Every check passes, but this pull request builds on the one below it in the stack, which is still open.

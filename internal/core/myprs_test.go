@@ -325,3 +325,13 @@ func TestMyPRsSortFallsBack(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftIsNeverReadyToMerge(t *testing.T) {
+	in := input(domain.ModeMyPRs, single(newPR(1, mine(), draft(), approvals(1, 1))))
+	in.ShowDrafts = true
+	view := BuildDashboard(in)
+	m := view.Items[0].PRs[0].Mine
+	if !m.Ready || m.ReadyToMerge || view.Items[0].Readiness.ReadyToMerge {
+		t.Errorf("draft: ready = %v, ready to merge = %v; want its checks to pass without being mergeable", m.Ready, m.ReadyToMerge)
+	}
+}

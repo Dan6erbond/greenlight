@@ -90,10 +90,11 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	}
 }
 
-// fillDeleted sets which of the merge request's files are deleted. The
-// diffStats of the detail query do not say, so it asks GitLab's REST list of
-// the merge request's diffs, but only when a file has no added lines, as a
-// deleted one never has. The answers in the snapshot in old are kept while
+// fillDeleted sets which of the merge request's files are deleted, and joins
+// renamed files that the detail query reports as two. The diffStats of the
+// detail query do not say either, so it asks GitLab's REST list of the merge
+// request's diffs, but only when a file has no added lines, as a deleted one
+// and the old path of a rename never have. The answers in the snapshot in old are kept while
 // the head commit is the same. When GitLab fails to answer, the files stay
 // unknown and the next refresh tries once more; after that only a manual
 // refresh or a new head commit does. A merge request without diffs (404),
@@ -116,7 +117,7 @@ func (c *Client) fillDeleted(ctx context.Context, s *repoSync, pr *domain.PullRe
 		if c.deletedFailures.get(mr, pr.HeadSHA) > 1 && !provider.ManualRefresh(ctx) {
 			return
 		}
-		deleted, err := c.deletedFiles(ctx, s.ref.FullPath, pr.Number)
+		deleted, renames, err := c.fileChanges(ctx, s.ref.FullPath, pr.Number)
 		if err != nil && !notFound(err) {
 			if ctx.Err() == nil {
 				c.deletedFailures.add(mr, pr.HeadSHA)
@@ -125,6 +126,7 @@ func (c *Client) fillDeleted(ctx context.Context, s *repoSync, pr *domain.PullRe
 			return
 		}
 		known = deleted
+		pr.Files = joinRenames(pr.Files, renames)
 	}
 	for i := range pr.Files {
 		d := known[pr.Files[i].Path]
@@ -154,17 +156,32 @@ func (c *Client) retryDeleted(ctx context.Context, ts []target) {
 	_ = g.Wait()
 }
 
-// deletedFiles returns the paths of the files the merge request deletes.
-func (c *Client) deletedFiles(ctx context.Context, project string, number int) (map[string]bool, error) {
-	out := map[string]bool{}
+// rename is a file the merge request renames, with the lines it changes
+// besides; known is false when GitLab left its diff out.
+type rename struct {
+	from, to           string
+	additions, deleted int
+	known              bool
+}
+
+// fileChanges returns the paths of the files the merge request deletes, and
+// the files it renames.
+func (c *Client) fileChanges(ctx context.Context, project string, number int) (map[string]bool, []rename, error) {
+	deleted := map[string]bool{}
+	var renames []rename
 	opt := &gl.ListMergeRequestDiffsOptions{ListOptions: gl.ListOptions{PerPage: diffsPage}}
 	for {
 		var next int64
 		err := c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
 			diffs, resp, err := c.api.MergeRequests.ListMergeRequestDiffs(project, int64(number), opt, opts...)
 			for _, d := range diffs {
-				if d.DeletedFile {
-					out[d.OldPath] = true
+				switch {
+				case d.DeletedFile:
+					deleted[d.OldPath] = true
+				case d.RenamedFile:
+					r := rename{from: d.OldPath, to: d.NewPath, known: d.Diff != ""}
+					r.additions, r.deleted = countDiffLines(d.Diff)
+					renames = append(renames, r)
 				}
 			}
 			if resp != nil {
@@ -173,10 +190,46 @@ func (c *Client) deletedFiles(ctx context.Context, project string, number int) (
 			return resp, err
 		})
 		if err != nil || next == 0 {
-			return out, err
+			return deleted, renames, err
 		}
 		opt.Page = next
 	}
+}
+
+// joinRenames makes one file of each renamed file that the diffStats list as
+// two. They only recognise a rename when most of the file stayed the same;
+// otherwise the old path has all its lines deleted and the new one all its
+// lines added, while GitLab's list of changes shows one file with the lines
+// that really changed. Without that file's diff its lines stay the sum.
+func joinRenames(files []domain.ChangedFile, renames []rename) []domain.ChangedFile {
+	index := make(map[string]int, len(files))
+	for i, f := range files {
+		index[f.Path] = i
+	}
+	drop := map[int]bool{}
+	files = slices.Clone(files)
+	for _, r := range renames {
+		from, ok := index[r.from]
+		to, ok2 := index[r.to]
+		if !ok || !ok2 || from == to {
+			continue
+		}
+		f := &files[to]
+		if r.known {
+			f.Additions, f.Deletions = r.additions, r.deleted
+		} else {
+			f.Additions += files[from].Additions
+			f.Deletions += files[from].Deletions
+		}
+		drop[from] = true
+	}
+	out := files[:0]
+	for i, f := range files {
+		if !drop[i] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // reviewedVersion picks the diff version (newest first) a review was left
