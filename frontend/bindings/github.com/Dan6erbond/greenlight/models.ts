@@ -12,6 +12,22 @@ import * as domain$0 from "./internal/domain/models.js";
 import * as store$0 from "./internal/store/models.js";
 
 /**
+ * AuthorCard is the hover card on a pull request's author.
+ */
+export interface AuthorCard {
+    /**
+     * Name is the display name; empty when they set none.
+     */
+    "name": string;
+    "avatarUrl": string;
+
+    /**
+     * OpenPRs are the titles of their open pull requests in the repo.
+     */
+    "openPrs": string[] | null;
+}
+
+/**
  * AutostartState is whether Greenlight starts at login.
  */
 export interface AutostartState {
@@ -195,6 +211,46 @@ export interface MarkViewedResult {
      * a manual refresh or the next RefreshViewed does.
      */
     "refreshProblem": string;
+}
+
+/**
+ * PullRequestFiles are changed files of a pull request.
+ */
+export interface PullRequestFiles {
+    "files": core$0.FileView[] | null;
+
+    /**
+     * Truncated is true when the forge listed only the first files.
+     */
+    "truncated": boolean;
+
+    /**
+     * WholeFiles are the paths whose lines are those of the whole pull
+     * request, because the forge left their diff since the review out.
+     */
+    "wholeFiles": string[] | null;
+}
+
+/**
+ * PullRequestKey names a pull request as a dashboard or repo page shows it.
+ */
+export interface PullRequestKey {
+    /**
+     * DashboardID is the dashboard that shows it, whose file categories
+     * apply; 0 on a repo page.
+     */
+    "dashboardId": number;
+    "repo": store$0.RepoKey;
+    "number": number;
+}
+
+/**
+ * RepoCard is the hover card on a repo.
+ */
+export interface RepoCard {
+    "description": string;
+    "defaultBranch": string;
+    "openPrs": number;
 }
 
 /**

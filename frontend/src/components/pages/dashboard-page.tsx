@@ -4,6 +4,7 @@ import { useSelector } from "@tanstack/react-store";
 import { ChevronDown, Copy, FolderGit2, Pencil, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { rowDetails } from "@/components/details/row-details";
 import { ItemList } from "@/components/review/item-card";
 import { defaultSortOf, filterInfo } from "@/components/review/options";
 import { RefreshButton, RepoProblems, rateLimitsFor, SyncLine } from "@/components/review/sync-status";
@@ -225,7 +226,7 @@ function DashboardBody({ dashboard, data, syncing }: { dashboard: Dashboard; dat
       <TotalsHeader reviewing={v.reviewing} myPrs={v.myPrs} />
       <ViewControls {...controls} />
       {v.items.length > 0 ? (
-        <ItemList items={v.items} mode={v.mode} showRepo={data.repos.length > 1} markViewed={markViewed} />
+        <ItemList items={v.items} mode={v.mode} showRepo={data.repos.length > 1} details={rowDetails(dashboard.id)} markViewed={markViewed} />
       ) : firstSync ? (
         // The very first sync: nothing is cached yet.
         <div className="flex flex-col gap-3" aria-label="Fetching pull requests">
