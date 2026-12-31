@@ -313,6 +313,7 @@ type fileDiff struct {
 	OldPath     string `json:"old_path"`
 	NewPath     string `json:"new_path"`
 	Diff        string `json:"diff"`
+	Mode        string `json:"b_mode"`
 	DeletedFile bool   `json:"deleted_file"`
 	Collapsed   bool   `json:"collapsed"`
 	TooLarge    bool   `json:"too_large"`
@@ -439,14 +440,16 @@ func (c *Client) changesSince(ctx context.Context, project string, number int, r
 // the merge request changes it differently. A line it no longer adds is a
 // deletion, and one it no longer deletes an addition. The added and the
 // deleted lines are compared apart, because which of them come first in a
-// hunk can change without the lines changing.
+// hunk can change without the lines changing. A new file mode, or a rename
+// from another file, changes no line but is a change too.
 func changedBetween(then, now fileDiff) (domain.RangeFile, bool) {
 	addedThen, deletedThen := then.lines()
 	addedNow, deletedNow := now.lines()
 	added, unadded := lineChanges(addedThen, addedNow)
 	deleted, restored := lineChanges(deletedThen, deletedNow)
 	rf := domain.RangeFile{Additions: added + restored, Deletions: deleted + unadded}
-	return rf, rf.Additions+rf.Deletions > 0 || then.NewPath != now.NewPath || then.DeletedFile != now.DeletedFile
+	return rf, rf.Additions+rf.Deletions > 0 || then.OldPath != now.OldPath || then.NewPath != now.NewPath ||
+		then.DeletedFile != now.DeletedFile || then.Mode != now.Mode
 }
 
 // lineChanges counts the lines to only has and those only from has.

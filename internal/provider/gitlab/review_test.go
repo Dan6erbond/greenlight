@@ -2,8 +2,10 @@ package gitlab
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -519,5 +521,36 @@ func TestNewTargetBranchAfterTheReviewShowsItsFiles(t *testing.T) {
 		if err != nil || len(since.Files) != 1 || since.Files[0].Path != "below.go" {
 			t.Errorf("synced before %v: sheet = %+v, %v; want below.go", synced, since, err)
 		}
+	}
+}
+
+func TestChangedBetweenSeesChangesWithoutLines(t *testing.T) {
+	then := fileDiff{OldPath: "a.sh", NewPath: "b.sh", Mode: "100644", Diff: "@@ -1 +1 @@\n-a\n+b\n"}
+	for name, change := range map[string]func(*fileDiff){
+		"mode":    func(d *fileDiff) { d.Mode = "100755" },
+		"source":  func(d *fileDiff) { d.OldPath = "c.sh" },
+		"name":    func(d *fileDiff) { d.NewPath = "c.sh" },
+		"deleted": func(d *fileDiff) { d.DeletedFile = true },
+	} {
+		now := then
+		change(&now)
+		if _, changed := changedBetween(then, now); !changed {
+			t.Errorf("a new %s does not count as a change", name)
+		}
+	}
+	if _, changed := changedBetween(then, then); changed {
+		t.Error("the same diff counts as a change")
+	}
+	// Past the number of lines a character can stand for.
+	var b strings.Builder
+	for i := range 70000 {
+		fmt.Fprintf(&b, "+%d\n", i)
+	}
+	long := then
+	long.Diff = b.String()
+	longer := long
+	longer.Diff += "+x\n"
+	if rf, changed := changedBetween(long, longer); !changed || rf.Additions != 1 || rf.Deletions != 0 {
+		t.Errorf("one more line in a long file = %+v (changed %v), want 1 addition", rf, changed)
 	}
 }
