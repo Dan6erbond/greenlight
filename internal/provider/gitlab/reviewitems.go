@@ -617,9 +617,8 @@ func (c *Client) retryLastReviews(ctx context.Context, ts []target) {
 		g.Go(func() error {
 			before, since := *pr.LastReview, pr.ChangesSinceReview
 			pr.Files = slices.Clone(pr.Files)
-			// The snapshot does not keep the diff note's head commit, only
-			// the version it was mapped to; without one the review is
-			// mapped by time.
+			// The commit is the diff note's or that of the version a verdict
+			// was mapped to; without one the review is mapped by time.
 			c.fillLastReview(gctx, s, &pr, ownReview{At: before.At, SHA: before.CommitSHA}, nil)
 			if !reflect.DeepEqual(*pr.LastReview, before) || pr.ChangesSinceReview != since {
 				s.set(pr)

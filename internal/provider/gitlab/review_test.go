@@ -554,3 +554,30 @@ func TestChangedBetweenSeesChangesWithoutLines(t *testing.T) {
 		t.Errorf("one more line in a long file = %+v (changed %v), want 1 addition", rf, changed)
 	}
 }
+
+// My comment on version 10 is newer than version 20, which I had not seen. A
+// failed request must not make a later refresh map it by its time.
+func TestReviewKeepsItsCommitWhenTheVersionsCannotBeRead(t *testing.T) {
+	fake := rebasedReview(t)
+	p := fake.project("g/r")
+	versions := p.versions["1"]
+	delete(p.versions, "1")
+	h := newHarness(t, fake)
+	for range 2 {
+		pr, err := h.pr1(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lr := pr.LastReview; lr == nil || lr.CommitSHA != "head1" || lr.LinesChangedSince != nil || len(unviewed(pr)) != len(pr.Files) {
+			t.Fatalf("last review = %+v, not viewed %v; want head1, an unknown count and nothing viewed", lr, unviewed(pr))
+		}
+	}
+	p.versions["1"] = versions
+	pr, err := h.pr1(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unviewed(pr); !slices.Equal(got, []string{"edited.go", "new.go", "renamed.go"}) {
+		t.Errorf("not viewed = %v, want the files changed since version 10", got)
+	}
+}

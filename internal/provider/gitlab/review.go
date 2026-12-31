@@ -61,6 +61,12 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	pr.LastReview, pr.ChangesSinceReview = lr, nil
 	versions, err := c.diffVersions(ctx, s.ref, pr.Number)
 	if err != nil || len(versions) == 0 {
+		if rv.SHA != "" {
+			// The next refresh needs the commit to map the review again: by
+			// time alone, it could pick a version pushed before the comment
+			// that the account had not seen.
+			lr.CommitSHA, lr.ChangesSinceURL = rv.SHA, strings.TrimRight(pr.URL, "/")+"/diffs?start_sha="+rv.SHA
+		}
 		c.log.Debug("reading the diff versions failed", "repo", s.ref.Key(), "number", pr.Number, "error", err)
 		return
 	}
