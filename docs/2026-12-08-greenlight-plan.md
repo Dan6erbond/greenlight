@@ -4,7 +4,7 @@
 
 **State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view was reviewed and merged on 2026-12-31. The detail popovers and sheets followed the same day. The separate windows ("Open in new window") were merged after that.
 
-**Next**: the differences the check against GitLab found (manual pipelines, lines since your review after a rebase, blocking merge requests, list navigation by keyboard), then the check against GitHub.
+**Next**: the differences the check against GitLab found (manual pipelines, lines since your review after a rebase, blocking merge requests), then the check against GitHub.
 
 **Needs you**: decide whether "Needs my review" leaves out your own pull requests, and whether an agent may check one GitHub repo read-only. Try these in the new build, because they only work in the real app: "Open in split view" and "Open in new window" from the right-click menus; extra windows after a restart, on a second display, and while clicking the tray icon as they reopen; the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
@@ -601,9 +601,15 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 **Status**: in progress
 **Evidence**: two of 50 merge requests were blocked in GitLab by another merge request, and "My PRs" does not name that as the reason.
 
-### 🟡 Keyboard navigation in the list is missing
-**Status**: in progress
-**Scope**: the agreed design has arrow keys or J and K to move through the list, Enter to expand a stack and O to open in the browser. None of them were built.
+### ✅ ~~Keyboard navigation in the list is missing~~
+**Status**: done
+**Notes**: merged on 2026-12-31.
+
+<details><summary>Behaviour and decisions</summary>
+
+Arrow keys or J and K move from row to row, including stack headers and the rows inside them. Enter expands or collapses a stack, O opens the pull request in the browser. J starts at the first visible row of the focused pane from anywhere except dialogs and text fields; the down arrow only when nothing else has the focus. The list is one Tab stop: Tab goes through the current row's buttons and then leaves the list. The focus stays on its pull request through a background sync and comes back after the command palette closes. Radix' roving focus group keeps the single Tab stop.
+
+</details>
 
 ### 🔴 Should "Needs my review" leave out your own pull requests?
 **Status**: needs decision
