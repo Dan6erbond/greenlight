@@ -90,7 +90,10 @@ const (
 	ChecksPassing CheckState = "passing"
 	ChecksFailing CheckState = "failing"
 	ChecksPending CheckState = "pending"
-	ChecksNone    CheckState = "none"
+	// ChecksManual: nothing runs, and the rest waits for someone to start a
+	// job. It is not passed.
+	ChecksManual CheckState = "manual"
+	ChecksNone   CheckState = "none"
 )
 
 // MergeState says whether a pull request merges cleanly into its base.

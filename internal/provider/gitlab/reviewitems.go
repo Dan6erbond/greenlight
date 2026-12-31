@@ -85,7 +85,8 @@ func (s *repoSync) set(pr domain.PullRequest) {
 //     branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included; one fetched right after its last
-//     change counts as changed once more (see settleTime);
+//     change counts as changed once more (see settleTime), and so does one
+//     whose pipeline started to fail or stopped at a manual job;
 //   - for each merge request whose head moved and that has a file without
 //     added lines: one REST request (per 100 files) that says which of its
 //     files are deleted, and once more when that failed;
@@ -384,8 +385,9 @@ type behindJob struct {
 // patchVolatile brings an unchanged merge request's cached snapshot up to
 // date with the listing: its pipeline, conflicts and commits behind. It
 // reports whether the details must be fetched after all (a newly failing
-// pipeline, whose failing job only the details name, or a thread resolved
-// or reopened, which need not change updatedAt), or returns the job that
+// pipeline, whose failing job only the details name, one that stopped at a
+// manual job, or a thread resolved or reopened, which need not change
+// updatedAt), or returns the job that
 // counts the commits behind again.
 func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 	s := t.sync
@@ -405,10 +407,13 @@ func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 			// Another failing pipeline (a retry): its failing job is unknown.
 			return true, nil
 		}
-	case info.HeadPipeline != nil && info.HeadPipeline.Status == "MANUAL" && pr.CheckStatus.State == domain.ChecksFailing &&
-		c.webURL(info.HeadPipeline.Path) == pr.CheckStatus.URL:
-		// The listing does not read the jobs, so a pipeline blocked on a
-		// manual job after a failure stays failing as the details saw it.
+	case state == domain.ChecksManual:
+		// The listing does not read the jobs, so only the details know
+		// whether a required one failed before the pipeline stopped. They are
+		// fetched once, when it stops.
+		if known := pr.CheckStatus.State; known != domain.ChecksManual && known != domain.ChecksFailing || c.webURL(info.HeadPipeline.Path) != pr.CheckStatus.URL {
+			return true, nil
+		}
 	default:
 		pr.CheckStatus = c.checkStatus(info.HeadPipeline, false)
 	}

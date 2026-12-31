@@ -311,6 +311,12 @@ export enum CheckState {
     ChecksPassing = "passing",
     ChecksFailing = "failing",
     ChecksPending = "pending",
+
+    /**
+     * ChecksManual: nothing runs, and the rest waits for someone to start a
+     * job. It is not passed.
+     */
+    ChecksManual = "manual",
     ChecksNone = "none",
 };
 

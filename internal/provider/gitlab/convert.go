@@ -302,12 +302,12 @@ func checkState(p *pipeline) domain.CheckState {
 		return domain.ChecksNone
 	case "MANUAL":
 		// Blocked on a manual job, possibly after a job that may not fail
-		// failed. The listing does not read the jobs, so there it stays
-		// pending (see patchVolatile).
+		// failed. The listing does not read the jobs, so it cannot tell (see
+		// patchVolatile).
 		if p.Jobs != nil && slices.ContainsFunc(p.Jobs.Nodes, func(j job) bool { return !j.AllowFailure }) {
 			return domain.ChecksFailing
 		}
-		return domain.ChecksPending
+		return domain.ChecksManual
 	default:
 		// CREATED, WAITING_FOR_RESOURCE, PREPARING, WAITING_FOR_CALLBACK,
 		// PENDING, RUNNING and SCHEDULED.

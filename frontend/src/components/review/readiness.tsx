@@ -112,6 +112,8 @@ function describeCheck(c: ReadinessCheck, pr: DashboardPR, mine: Mine): { label:
           return { label: "Checks fail", waitsOn: "Waits on you to fix them." };
         case domain.CheckState.ChecksPending:
           return { label: "Checks are running", waitsOn: "Waits on the checks to finish." };
+        case domain.CheckState.ChecksManual:
+          return { label: "Checks wait for a manual job", waitsOn: "Waits on someone to start it." };
         case domain.CheckState.ChecksPassing:
           return { label: "Checks pass" };
         default:

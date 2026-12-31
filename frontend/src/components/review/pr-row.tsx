@@ -3,6 +3,7 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  CirclePlay,
   Clock,
   ExternalLink,
   GitBranch,
@@ -105,6 +106,7 @@ const checkFacts: Record<string, { icon: typeof Clock; className: string; text: 
   [domain.CheckState.ChecksPassing]: { icon: CircleCheck, className: "text-success", text: "Checks pass" },
   [domain.CheckState.ChecksFailing]: { icon: CircleAlert, className: "text-danger", text: "Checks fail" },
   [domain.CheckState.ChecksPending]: { icon: LoaderCircle, className: "text-warning", text: "Checks running" },
+  [domain.CheckState.ChecksManual]: { icon: CirclePlay, className: "text-warning", text: "Checks wait for a manual job" },
 };
 
 /** The CI state of a pull request in words; undefined without checks. */

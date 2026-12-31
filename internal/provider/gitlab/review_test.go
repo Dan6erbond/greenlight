@@ -264,8 +264,8 @@ func TestManualPipelineAfterAFailedJobIsFailing(t *testing.T) {
 	if pr.CheckStatus != want {
 		t.Fatalf("checks = %+v, want failing on job 2", pr.CheckStatus)
 	}
-	// The listing reads no jobs, so it reports the same pipeline as
-	// pending; the failing state stays without fetching the details.
+	// The listing reads no jobs, so it does not see the failure; the failing
+	// state stays without fetching the details.
 	fake.reset()
 	pr, err = h.pr1(t)
 	if err != nil {
@@ -275,13 +275,41 @@ func TestManualPipelineAfterAFailedJobIsFailing(t *testing.T) {
 		t.Errorf("checks = %+v, queries %v; want the failing state kept from the cache", pr.CheckStatus, fake.queries)
 	}
 
-	// Blocked on a manual job with only failures that are allowed: pending.
+	// Only failures that are allowed: it just waits for the manual job.
 	allowed := &pipeline{Status: "MANUAL"}
 	allowed.Jobs = &struct {
 		Nodes []job `json:"nodes"`
 	}{Nodes: []job{{WebPath: "/j/1", AllowFailure: true}}}
-	if got := checkState(allowed); got != domain.ChecksPending {
-		t.Errorf("checkState = %s, want pending", got)
+	if got := checkState(allowed); got != domain.ChecksManual {
+		t.Errorf("checkState = %s, want manual", got)
+	}
+}
+
+// A pipeline that stops at a manual job need not move updatedAt. A snapshot
+// of an older build, which called that state pending, is corrected the same
+// way.
+func TestPipelineThatStopsAtAManualJobIsReadOnce(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		fake := newFake(t)
+		m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
+		m["headPipeline"] = map[string]any{"status": "RUNNING", "path": "/g/r/-/pipelines/3", "jobs": map[string]any{"nodes": []any{}}}
+		fake.add("g/r", m)
+		h := newHarness(t, fake)
+		if pr, err := h.pr1(t); err != nil || pr.CheckStatus.State != domain.ChecksPending {
+			t.Fatalf("checks = %+v, %v; want pending", pr.CheckStatus, err)
+		}
+		want, jobs := domain.ChecksManual, []any{}
+		if failed {
+			want, jobs = domain.ChecksFailing, []any{map[string]any{"webPath": "/g/r/-/jobs/2", "allowFailure": false}}
+		}
+		m["headPipeline"] = map[string]any{"status": "MANUAL", "path": "/g/r/-/pipelines/3", "jobs": map[string]any{"nodes": jobs}}
+		for refresh, details := range []int{1, 0} {
+			fake.reset()
+			pr, err := h.pr1(t)
+			if err != nil || pr.CheckStatus.State != want || fake.count("details") != details {
+				t.Errorf("failed %v, refresh %d: checks %+v, queries %v, error %v; want %s", failed, refresh, pr.CheckStatus, fake.queries, err, want)
+			}
+		}
 	}
 }
 

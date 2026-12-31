@@ -96,6 +96,17 @@ func TestMyPRsReadinessChecks(t *testing.T) {
 			0.75, false,
 		},
 		{
+			"CI waiting for a manual job does not pass",
+			newPR(1, mine(), approvals(1, 1), ci(domain.ChecksManual)),
+			[]ReadinessCheck{
+				{CheckApprovals, true, 1, 1, 1},
+				{CheckThreads, true, 0, 0, 1},
+				{CheckCI, false, 0, 1, 0},
+				{CheckConflicts, true, 1, 1, 1},
+			},
+			0.75, false,
+		},
+		{
 			"CI none passes",
 			newPR(1, mine(), approvals(1, 1), ci(domain.ChecksNone)),
 			[]ReadinessCheck{
