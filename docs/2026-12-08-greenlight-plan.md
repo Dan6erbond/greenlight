@@ -4,9 +4,9 @@
 
 **State**: on `main` and pushed: everything through file categories, plus the batches of 2026-12-30: the single function for files that count as viewed, the corrected progress circle, marking files as viewed on GitHub, the "Newest" sort, the scroll and "Drafts" fixes, the app menu with Quit, start at login and the new taskbar badge. Tests, the TypeScript check and `wails3 build` pass, and a copy of your real database migrated without losses. The three forms share their fields through TanStack Form. The split view was reviewed and merged on 2026-12-31. The detail popovers and sheets followed the same day. The separate windows ("Open in new window") were merged after that.
 
-**Next**: the end-to-end check against real repos.
+**Next**: the differences the check against GitLab found (manual pipelines, lines since your review after a rebase, blocking merge requests, list navigation by keyboard), then the check against GitHub.
 
-**Needs you**: try these in the new build, because they only work in the real app: "Open in split view" and "Open in new window" from the right-click menus; extra windows after a restart, on a second display, and while clicking the tray icon as they reopen; the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
+**Needs you**: decide whether "Needs my review" leaves out your own pull requests, and whether an agent may check one GitHub repo read-only. Try these in the new build, because they only work in the real app: "Open in split view" and "Open in new window" from the right-click menus; extra windows after a restart, on a second display, and while clicking the tray icon as they reopen; the approvals, checks, discussions and files details on a GitHub pull request, the badge on the taskbar, start at login, "Quit Greenlight" with close-to-tray on, and "Mark N files viewed" on one of your own GitHub pull requests.
 
 Status legend: 🔴 needs you, 🟠 blocked on someone else, 🟡 open or in progress, ✅ done, ➖ moot.
 
@@ -584,8 +584,31 @@ Categories (name, globs, one of eight theme colors, "Count in the estimate") at 
 </details>
 
 ### 🟡 End-to-end check against real repos
-**Status**: open
-**Scope**: run the app against a personal GitHub repo with a native stack and a GitLab project on an internal GitLab, compare the counts with the web UIs, and check the rate-limit cost of a refresh.
+**Status**: in progress
+**GitLab**: done on 2026-12-31. All 50 open merge requests of four busy projects on an internal GitLab were compared with GitLab's own answers. Filters, stack order, files, lines, percentages, approvals, threads, conflicts and commits behind match. Five differences were fixed and merged: a moved and rewritten file counted twice, activity within a minute of the last change could be missed, a draft was called "Ready to merge", the first sync showed "100%", and rows showed through the title bar of stacked panes. The remaining differences have their own tasks.
+**Measured cost on GitLab**: 33 requests for a first sync of three projects with 46 merge requests, 5 for a refresh with nothing changed.
+**GitHub**: open. The agents stay off GitHub because of your rate limit, so either you try it or you allow one read-only check on one repo.
+
+### 🟡 A pipeline waiting for a manual job shows "Checks running"
+**Status**: in progress
+**Evidence**: 12 of 50 merge requests on an internal GitLab showed "Checks running" although nothing ran, one of them for a month. The app has no state for a pipeline that waits for someone to start a job.
+
+### 🟡 Lines since your review are wrong after a rebase on GitLab
+**Status**: in progress
+**Evidence**: one rebased merge request showed 570 lines where the files differ by 3,529, because GitLab leaves diffs out of a large comparison. When the comparison passes GitLab's limit of 1,000 files, every file counts as not viewed. Comparing the diffs stored with the two merge request versions is the likely fix.
+
+### 🟡 Merge requests blocked by another merge request don't say so
+**Status**: in progress
+**Evidence**: two of 50 merge requests were blocked in GitLab by another merge request, and "My PRs" does not name that as the reason.
+
+### 🟡 Keyboard navigation in the list is missing
+**Status**: in progress
+**Scope**: the agreed design has arrow keys or J and K to move through the list, Enter to expand a stack and O to open in the browser. None of them were built.
+
+### 🔴 Should "Needs my review" leave out your own pull requests?
+**Status**: needs decision
+**Evidence**: all three merge requests in that filter in the check, and nine of ten with drafts, were your own, because you assign them to yourself. The agreed rule is "review requested or assigned".
+**Recommendation**: leave your own out, because "My PRs" already shows them. It is a one-line change.
 
 ### ✅ ~~Create the GitHub repository and push~~
 **Status**: done
