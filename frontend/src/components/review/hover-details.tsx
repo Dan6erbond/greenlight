@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useId } from "react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { useRowTabIndex } from "./list-navigation";
 
 /**
  * A card that opens while the pointer rests on `trigger` or the keyboard
@@ -14,7 +15,7 @@ export function HoverDetails({ trigger, children }: { trigger: ReactElement; chi
       <HoverCardTrigger
         asChild
         aria-describedby={id}
-        tabIndex={0}
+        tabIndex={useRowTabIndex() ?? 0}
         // A click leaves the focus here, and the window hands it back when the
         // user returns from the browser; only the keyboard's focus opens the card.
         onFocus={(e) => {

@@ -2,6 +2,7 @@ import { CircleCheck, Circle } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { core, type DashboardPR, domain, type ReadinessCheck } from "@/lib/api";
 import { percent, plural } from "./format";
+import { useRowTabIndex } from "./list-navigation";
 import { ProgressRing, progressSegments } from "./progress";
 
 type Mine = NonNullable<DashboardPR["mine"]>;
@@ -18,6 +19,7 @@ export function ReadinessRing({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
       <PopoverTrigger asChild>
         <button
           type="button"
+          tabIndex={useRowTabIndex()}
           // Not stretched to the row's height, so the popover opens right at the circle.
           className="flex shrink-0 self-center rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
           aria-label={`Merge readiness ${percent(mine.readiness)}%, show the checks`}

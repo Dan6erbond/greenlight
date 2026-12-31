@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DashboardItem } from "@/lib/api";
 import { formatCount, plural } from "./format";
+import { useRowTabIndex } from "./list-navigation";
 
 /** What marking files as viewed needs from the page that shows the items. */
 export interface MarkViewed {
@@ -28,6 +29,7 @@ export function MarkViewedButton({
   files: number;
   markViewed: MarkViewed;
 }) {
+  const tabIndex = useRowTabIndex();
   if (!item.repo.capabilities.markViewed || files === 0) return null;
   const running = markViewed.running(item, numbers);
   return (
@@ -35,6 +37,7 @@ export function MarkViewedButton({
       <TooltipTrigger asChild>
         <Button
           type="button"
+          tabIndex={tabIndex}
           variant="outline"
           size="sm"
           className="w-fit"

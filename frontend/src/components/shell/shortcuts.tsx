@@ -10,8 +10,9 @@ import { anyDialogOpen, closePalette, openPalette, shellStore } from "@/stores/s
 
 /**
  * The shell's keyboard shortcuts. Ctrl+B (toggle the sidebar) comes with
- * shadcn's SidebarProvider. The list shortcuts (arrow keys, J and K, Enter, O)
- * belong to the dashboard views and come with them.
+ * shadcn's SidebarProvider. The list shortcuts belong to the lists: moving with the
+ * arrow keys, J and K is in review/list-navigation, and the keys of a row
+ * (Enter, O and those of its details) are in review/detail-button.
  *
  * The browser's own reload, print, find and zoom shortcuts need no blocking
  * here: Wails turns off WebView2's browser accelerator keys and zoom.

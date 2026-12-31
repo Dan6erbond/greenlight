@@ -16,6 +16,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useOpenPages, usePageActions, usePageInfo } from "@/hooks/use-pages";
 import {
@@ -37,7 +38,7 @@ import { themes, useSetTheme } from "./theme";
  * The command palette (Ctrl+K): search and open the dashboards and the
  * sidebar's repos ("Repo: <path>"), reach the settings (which hold the
  * accounts), and run the shell's actions. Each entry shows its
- * own shortcut where it has one. Opened for the split view, it lists only the
+ * own shortcut where it has one, and the keys of the lists are listed below. Opened for the split view, it lists only the
  * dashboards and repos, and opens the chosen one beside the main page.
  */
 export function CommandPalette() {
@@ -213,7 +214,29 @@ export function CommandPalette() {
             </>
           )}
         </CommandList>
+        {main && !splitting ? (
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-t px-3 py-2 text-xs text-muted-foreground">
+            <ListKeys keys={["J", "K", "ArrowDown", "ArrowUp"]}>Move through the list</ListKeys>
+            <ListKeys keys={["Enter"]}>Expand or collapse a stack</ListKeys>
+            <ListKeys keys={["O"]}>Open in the browser</ListKeys>
+          </div>
+        ) : null}
       </Command>
     </CommandDialog>
+  );
+}
+
+/** Keys that work in the lists, with what they do. */
+function ListKeys({ keys, children }: { keys: ("J" | "K" | "ArrowDown" | "ArrowUp" | "Enter" | "O")[]; children: string }) {
+  const formatHotkey = useFormatForDisplay();
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <KbdGroup>
+        {keys.map((key) => (
+          <Kbd key={key}>{formatHotkey(key)}</Kbd>
+        ))}
+      </KbdGroup>
+      {children}
+    </span>
   );
 }
