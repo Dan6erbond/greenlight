@@ -143,8 +143,9 @@ export function RefreshRepoViewed(key: store$0.RepoKey): $CancellablePromise<voi
  * dashboard's cached pull requests, which change detection cannot see, so
  * ticks made in the browser show up when the user comes back to Greenlight.
  * The clients store them in the snapshot cache; the view is then read with
- * DashboardFromCache. It does nothing for other modes. A failure only
- * leaves the older states in place.
+ * DashboardFromCache. It does nothing for other modes, or when it ran within
+ * the last minute, for whichever window. A failure only leaves the older
+ * states in place.
  */
 export function RefreshViewed(id: number): $CancellablePromise<void> {
     return $Call.ByID(4113960852, id);

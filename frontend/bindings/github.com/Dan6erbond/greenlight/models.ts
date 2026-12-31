@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as core$0 from "./internal/core/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -79,7 +82,7 @@ export interface DashboardMenuEvent {
     "dashboardId": number;
 
     /**
-     * Action is "open", "split", "edit", "duplicate" or "delete".
+     * Action is "open", "split", "window", "edit", "duplicate" or "delete".
      */
     "action": string;
 }
@@ -214,6 +217,25 @@ export interface MarkViewedResult {
 }
 
 /**
+ * MutationEvent is a change one window made through a mutation of the
+ * frontend's data layer, which the other windows apply to their own cache.
+ */
+export interface MutationEvent {
+    /**
+     * Source is a random id of the sending window, which gets the event too.
+     */
+    "source": string;
+
+    /**
+     * Key is the mutation's key; Variables and Data are what it was called
+     * with and what it returned.
+     */
+    "key": string[] | null;
+    "variables": json$0.RawMessage;
+    "data": json$0.RawMessage;
+}
+
+/**
  * PullRequestFiles are changed files of a pull request.
  */
 export interface PullRequestFiles {
@@ -265,7 +287,7 @@ export interface RepoMenuEvent {
     "repo": string;
 
     /**
-     * Action is "open", "split", "settings" or "remove".
+     * Action is "open", "split", "window", "settings" or "remove".
      */
     "action": string;
 }
@@ -460,4 +482,20 @@ export interface SyncStatusEvent {
      * otherwise.
      */
     "message": string;
+
+    /**
+     * RepoKeys are the keys of the repos the sync went through, when it
+     * ended; empty when it could not read the dashboard or repo page.
+     */
+    "repoKeys": string[] | null;
+}
+
+/**
+ * ViewedRefreshedEvent names the dashboard or the repo page whose "Viewed"
+ * states were fetched, as in SyncStatusEvent, and its repos' keys.
+ */
+export interface ViewedRefreshedEvent {
+    "dashboardId": number;
+    "repoKey": string;
+    "repoKeys": string[] | null;
 }

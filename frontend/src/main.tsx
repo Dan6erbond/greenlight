@@ -3,7 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installWindowFocusListener, queryClient } from "@/lib/query";
-import { backdropSupported, onPlatformKnown, platform } from "@/lib/api";
+import { backdropSupported, installUpdateListeners, onPlatformKnown, platform } from "@/lib/api";
 import { applyBackdrop, applyPlatform, applyTheme } from "@/lib/theme";
 import { installSyncStatusListener } from "@/stores/sync-status";
 import { router } from "./router";
@@ -16,6 +16,7 @@ onPlatformKnown(() => applyPlatform(platform()));
 void backdropSupported().then(applyBackdrop);
 installWindowFocusListener();
 installSyncStatusListener();
+installUpdateListeners(queryClient);
 
 const container = document.getElementById("root");
 if (!container) throw new Error("The #root element is missing from index.html");

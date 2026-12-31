@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSelector } from "@tanstack/react-store";
 import { RotateCcw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { useAppForm } from "@/components/form/app-form";
+import { changedFields, useStoredDefaults } from "@/components/form/stored";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -13,7 +15,6 @@ import {
   errorMessage,
   restoreDefaultIgnoreGlobsMutation,
   saveAppSettingsMutation,
-  settingsKeys,
 } from "@/lib/api";
 import { FileRulesFields, fileRulesOf, fileRulesSchema, fileRulesToSave } from "./file-rules";
 
@@ -73,24 +74,27 @@ function valuesOf(s: AppSettings) {
   };
 }
 
+/** What the form saves of the app settings. */
+function toSave(v: ReturnType<typeof valuesOf>) {
+  return {
+    readingPaceLinesPerHour: v.readingPace,
+    refreshIntervalMinutes: v.refreshMinutes,
+    ...fileRulesToSave(v.files),
+  };
+}
+
 function ReviewForm({ initial }: { initial: AppSettings }) {
   const client = useQueryClient();
   const save = useMutation(saveAppSettingsMutation);
   const restore = useMutation(restoreDefaultIgnoreGlobsMutation);
+  const defaults = useStoredDefaults(valuesOf(initial));
   const form = useAppForm({
-    defaultValues: valuesOf(initial),
+    defaultValues: defaults.values,
     validators: { onSubmit: reviewSchema },
     onSubmit: async ({ value, formApi }) => {
-      // The theme changes on its own (profile menu, Appearance), so the
-      // latest stored one is kept.
-      const current = client.getQueryData<AppSettings>(settingsKeys.app) ?? initial;
       try {
-        const saved = await save.mutateAsync({
-          ...current,
-          readingPaceLinesPerHour: value.readingPace,
-          refreshIntervalMinutes: value.refreshMinutes,
-          ...fileRulesToSave(value.files),
-        });
+        const latest = await client.fetchQuery({ ...appSettingsQuery, staleTime: 0 });
+        const saved = await save.mutateAsync({ ...latest, ...changedFields(toSave(defaults.values), toSave(value)) });
         formApi.reset(valuesOf(saved));
         toast.success("Settings saved");
       } catch (error) {
@@ -98,6 +102,7 @@ function ReviewForm({ initial }: { initial: AppSettings }) {
       }
     },
   });
+  defaults.follow(useSelector(form.store, (s) => s.isTouched));
 
   return (
     <form.AppForm>

@@ -19,6 +19,11 @@ export const GreenlightDashboardMenu = "greenlight:dashboard-menu";
 export const GreenlightMarkViewed = "greenlight:mark-viewed";
 
 /**
+ * Name of the custom event "greenlight:mutation".
+ */
+export const GreenlightMutation = "greenlight:mutation";
+
+/**
  * Name of the custom event "greenlight:rate-limit".
  */
 export const GreenlightRateLimit = "greenlight:rate-limit";
@@ -32,4 +37,9 @@ export const GreenlightRepoMenu = "greenlight:repo-menu";
  * Name of the custom event "greenlight:sync-status".
  */
 export const GreenlightSyncStatus = "greenlight:sync-status";
+
+/**
+ * Name of the custom event "greenlight:viewed-refreshed".
+ */
+export const GreenlightViewedRefreshed = "greenlight:viewed-refreshed";
 

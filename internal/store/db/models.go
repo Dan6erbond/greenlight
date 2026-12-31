@@ -84,6 +84,16 @@ type Page struct {
 	RepoFullPath sql.NullString
 }
 
+type PageWindow struct {
+	ID        int64
+	PageID    int64
+	X         int64
+	Y         int64
+	Width     int64
+	Height    int64
+	Maximised int64
+}
+
 type Provider struct {
 	Kind    string
 	Enabled int64

@@ -1,5 +1,5 @@
 import { formOptions } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { GripVertical, Settings2, TriangleAlert, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useAppForm, withForm } from "@/components/form/app-form";
 import { fieldBody, fieldLabel, fieldRow } from "@/components/form/field-layout";
+import { changedFields, useStoredDefaults } from "@/components/form/stored";
 import { categoriesFromDrafts, categoryDrafts, categoryDraftsSchema } from "@/components/settings/category-editor";
 import { dashboardModes, modeInfo } from "@/components/shell/dashboard-mode";
 import {
@@ -202,6 +203,40 @@ function sheetValues(source?: Dashboard, duplicate = false): SheetValues {
   };
 }
 
+/** The values as the dashboard to save. */
+function toSave(v: SheetValues) {
+  return { ...v, name: v.name.trim(), categories: categoriesFromDrafts(v.categories) };
+}
+
+type SavedValues = ReturnType<typeof toSave>;
+
+/**
+ * The same dashboard in a mode: each mode keeps its own filter, sort and
+ * drafts choice, so the shown ones trade places with the kept ones.
+ */
+function inMode(d: SavedValues, mode: SheetValues["mode"]): SavedValues {
+  if (d.mode === mode) return d;
+  const { filter, sort, showDrafts } = d.otherMode;
+  return {
+    ...d,
+    mode,
+    defaultFilter: filter,
+    defaultSort: sort,
+    showDrafts,
+    otherMode: { filter: d.defaultFilter, sort: d.defaultSort, showDrafts: d.showDrafts },
+  };
+}
+
+/**
+ * The latest stored dashboard with what was changed in the sheet since it
+ * started from `before`. All three are compared in the mode that is saved, so
+ * a mode's filter is not taken for the other's.
+ */
+function withChanges(latest: SavedValues, before: SavedValues, after: SavedValues): SavedValues {
+  const mode = after.mode === before.mode ? latest.mode : after.mode;
+  return { ...inMode(latest, mode), ...changedFields(inMode(before, mode), inMode(after, mode)) };
+}
+
 /** What the form and its sections share; the form replaces the values with its dashboard's. */
 const sheetForm = formOptions({ defaultValues: sheetValues(), validators: { onSubmit: sheetSchema } });
 
@@ -220,31 +255,24 @@ function DashboardForm({
   ref: Ref<FormHandle>;
 }) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const create = useMutation(createDashboardMutation);
   const update = useMutation(updateDashboardMutation);
   const app = useQuery(appSettingsQuery);
   const existing = duplicate ? undefined : source;
+  const defaults = useStoredDefaults(sheetValues(source, duplicate));
   const form = useAppForm({
     ...sheetForm,
-    defaultValues: sheetValues(source, duplicate),
+    defaultValues: defaults.values,
     onSubmit: async ({ value }) => {
-      const input = {
-        name: value.name.trim(),
-        mode: value.mode,
-        defaultFilter: value.defaultFilter,
-        defaultSort: value.defaultSort,
-        showDrafts: value.showDrafts,
-        otherMode: value.otherMode,
-        repos: value.repos,
-        excludedAuthors: value.excludedAuthors,
-        categories: categoriesFromDrafts(value.categories),
-      };
       try {
         if (existing) {
+          const latest = await client.fetchQuery({ ...dashboardQuery(existing.id), staleTime: 0 });
+          const input = withChanges(toSave(sheetValues(latest)), toSave(defaults.values), toSave(value));
           await update.mutateAsync({ id: existing.id, input });
           closeDashboardSheet();
         } else {
-          const d = await create.mutateAsync(input);
+          const d = await create.mutateAsync(toSave(value));
           closeDashboardSheet();
           void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(d.id) } });
         }
@@ -255,6 +283,7 @@ function DashboardForm({
       }
     },
   });
+  defaults.follow(useSelector(form.store, (s) => s.isTouched));
   useImperativeHandle(ref, () => ({ isDirty: () => form.state.isDirty }), [form]);
 
   return (

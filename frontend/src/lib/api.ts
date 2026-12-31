@@ -1,7 +1,15 @@
-import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
+import { hashKey, type MutationOptions, mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { Browser, Events, System, Window } from "@wailsio/runtime";
 import type { CSSProperties } from "react";
-import { GreenlightDashboardMenu, GreenlightMarkViewed, GreenlightRateLimit, GreenlightRepoMenu, GreenlightSyncStatus } from "../../bindings/events";
+import {
+  GreenlightDashboardMenu,
+  GreenlightMarkViewed,
+  GreenlightMutation,
+  GreenlightRateLimit,
+  GreenlightRepoMenu,
+  GreenlightSyncStatus,
+  GreenlightViewedRefreshed,
+} from "../../bindings/events";
 import {
   AccountService,
   DashboardService,
@@ -14,7 +22,6 @@ import {
 import type {
   AutostartState,
   DashboardData as DashboardDataModel,
-  DashboardSync as DashboardSyncModel,
   DashboardMenuEvent,
   DashboardViewOptions,
   FileResult,
@@ -27,7 +34,6 @@ import type {
   PullRequestKey,
   RepoMenuEvent,
   RepoPageData as RepoPageDataModel,
-  RepoPageSync as RepoPageSyncModel,
   RepoProblem,
   RepoViewOptions as RepoViewOptionsModel,
   StorageInfo,
@@ -616,12 +622,14 @@ export const clearCacheMutation = mutationOptions({
  * (DashboardFromCache), so the page renders at once, and is keyed by the
  * page's filter and sort; it never asks a forge, so it stays fresh until a
  * sync or a settings change invalidates it. The sync query (SyncDashboard)
- * asks the forges for what changed; when it ends, it invalidates the
- * dashboard's view queries, which rebuild from the updated cache. Its
- * staleTime of a minute and the refetch on focus give "refresh on focus only
- * if older than a minute", and its interval the background refresh while the
- * window is visible. A "Reviewing" dashboard also has the light viewed-state
- * query (RefreshViewed), which runs when the window regains focus.
+ * asks the forges for what changed. When a sync ends, Go tells every window,
+ * and each one rebuilds its views from the updated cache and counts its own
+ * sync query as just refreshed (installUpdateListeners), so a page open in
+ * two windows syncs once. Its staleTime of a minute and the refetch on focus
+ * give "refresh on focus only if older than a minute", and its interval the
+ * background refresh while the window is visible. A "Reviewing" dashboard
+ * also has the light viewed-state query (RefreshViewed), which runs when the
+ * window regains focus.
  */
 export type DashboardItem = Omit<core.ItemView, "prs"> & { prs: core.PRView[] };
 export type DashboardPR = core.PRView;
@@ -693,19 +701,12 @@ function viewRepoKeys(q: { state: { data: unknown } }): string[] {
 /**
  * Rebuilds the views after a sync or a "Viewed" refresh of one dashboard or
  * repo page (target, its query key prefix): its own views, and every other
- * view that lists one of the repos it brought up to date, since dashboards
- * and repo pages share the cache. repoKeys are the synced repos; left out,
- * they are the repos the target's own cached views list.
+ * view that lists one of the repos it brought up to date (repoKeys), since
+ * dashboards and repo pages share the cache.
  */
-function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], repoKeys?: string[]): Promise<void> {
+function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], repoKeys: string[]): Promise<void> {
   const isOwn = (q: { queryKey: readonly unknown[] }) => target.every((part, i) => q.queryKey[i] === part);
-  const synced = new Set(
-    repoKeys ??
-      client
-        .getQueryCache()
-        .findAll({ queryKey: target, predicate: isViewQuery })
-        .flatMap(viewRepoKeys),
-  );
+  const synced = new Set(repoKeys);
   return client.invalidateQueries({
     predicate: (q) =>
       (isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k)))) ||
@@ -726,32 +727,40 @@ export const dashboardViewQuery = (id: number, o: ViewOptions) =>
   });
 
 /**
- * Syncs a dashboard with the forges, then rebuilds the views from the cache.
- * refreshMinutes is the background interval from the app settings; offsetMs
- * spreads the dashboards' refreshes so they do not run in lockstep. The
- * interval runs while the window is visible (`visible`, from
+ * Syncs a dashboard with the forges; the views are rebuilt when Go reports
+ * its end. refreshMinutes is the background interval from the app settings;
+ * offsetMs spreads the dashboards' refreshes so they do not run in lockstep.
+ * The interval runs while the window is visible (`visible`, from
  * useDocumentVisible), focused or not, so a dashboard next to a browser
  * stays current; TanStack's own background check would stop it on every
  * blur, because the window's focus listener reports blur as unfocused.
+ * syncedAt is the view's last sync (undefined until the view is read), so a
+ * new window does not sync again what another one just synced.
  */
-export const dashboardSyncQuery = (id: number, refreshMinutes: number, offsetMs: number, visible: boolean) =>
+export const dashboardSyncQuery = (
+  id: number,
+  refreshMinutes: number,
+  offsetMs: number,
+  visible: boolean,
+  syncedAt: string | null | undefined,
+) =>
   queryOptions({
     queryKey: dashboardDataKeys.sync(id),
-    queryFn: ({ signal, client }) => syncDashboard(client, id, false, signal),
-    staleTime: 60_000,
-    refetchInterval: visible ? refreshMinutes * 60_000 + offsetMs : false,
-    refetchIntervalInBackground: true,
+    queryFn: async ({ signal }): Promise<null> => {
+      await DashboardService.SyncDashboard(id, false).cancelOn(signal);
+      return null;
+    },
+    ...syncOptions(refreshMinutes, offsetMs, visible, syncedAt),
   });
 
-/** The state of a dashboard's pinned repos after a sync; the view comes from dashboardViewQuery. */
-export type DashboardSync = Omit<DashboardSyncModel, "repos"> & { repos: RepoStatus[] };
-
-async function syncDashboard(client: QueryClient, id: number, manual: boolean, signal?: AbortSignal): Promise<DashboardSync> {
-  const call = DashboardService.SyncDashboard(id, manual);
-  const res = await (signal ? call.cancelOn(signal) : call);
-  const repos = res.repos ?? [];
-  await invalidateSyncedViews(client, dashboardDataKeys.dashboard(id), repos.map((r) => r.key));
-  return { ...res, repos };
+function syncOptions(refreshMinutes: number, offsetMs: number, visible: boolean, syncedAt: string | null | undefined) {
+  return {
+    initialData: syncedAt === undefined ? undefined : null,
+    initialDataUpdatedAt: syncedAt ? Date.parse(syncedAt) : 0,
+    staleTime: 60_000,
+    refetchInterval: visible ? refreshMinutes * 60_000 + offsetMs : (false as const),
+    refetchIntervalInBackground: true,
+  };
 }
 
 /**
@@ -760,10 +769,8 @@ async function syncDashboard(client: QueryClient, id: number, manual: boolean, s
  * files' "Viewed" states. When an automatic sync of the dashboard is running,
  * Go runs this one right after it, so the two never overlap.
  */
-export async function refreshDashboard(client: QueryClient, id: number): Promise<DashboardSync> {
-  const data = await syncDashboard(client, id, true);
-  client.setQueryData(dashboardDataKeys.sync(id), data);
-  return data;
+export async function refreshDashboard(id: number): Promise<void> {
+  await DashboardService.SyncDashboard(id, true);
 }
 
 /**
@@ -776,9 +783,8 @@ export async function refreshDashboard(client: QueryClient, id: number): Promise
 export const dashboardViewedQuery = (id: number) =>
   queryOptions({
     queryKey: dashboardDataKeys.viewed(id),
-    queryFn: async ({ signal, client }): Promise<null> => {
+    queryFn: async ({ signal }): Promise<null> => {
       await DashboardService.RefreshViewed(id).cancelOn(signal);
-      await invalidateSyncedViews(client, dashboardDataKeys.dashboard(id));
       return null;
     },
     initialData: null,
@@ -796,7 +802,6 @@ export const dashboardViewedQuery = (id: number) =>
  * a repo for a repo page and a dashboard at the same time.
  */
 export type RepoPageData = Omit<RepoPageDataModel, "view" | "repos"> & { view: DashboardView; repos: RepoStatus[] };
-export type RepoPageSync = Omit<RepoPageSyncModel, "repos"> & { repos: RepoStatus[] };
 /** The page's mode, filter, sort and drafts toggle; left out, they take the stored choices. */
 export type RepoViewOptions = ViewOptions & { mode?: domain.DashboardMode };
 
@@ -829,28 +834,25 @@ export const repoPageViewQuery = (key: RepoKey, o: RepoViewOptions) =>
   });
 
 /** Syncs a repo page's repo with the forge, as dashboardSyncQuery does for a dashboard. */
-export const repoPageSyncQuery = (key: RepoKey, refreshMinutes: number, offsetMs: number, visible: boolean) =>
+export const repoPageSyncQuery = (
+  key: RepoKey,
+  refreshMinutes: number,
+  offsetMs: number,
+  visible: boolean,
+  syncedAt: string | null | undefined,
+) =>
   queryOptions({
     queryKey: repoDataKeys.sync(key),
-    queryFn: ({ signal, client }) => syncRepoPage(client, key, false, signal),
-    staleTime: 60_000,
-    refetchInterval: visible ? refreshMinutes * 60_000 + offsetMs : false,
-    refetchIntervalInBackground: true,
+    queryFn: async ({ signal }): Promise<null> => {
+      await DashboardService.SyncRepo(key, false).cancelOn(signal);
+      return null;
+    },
+    ...syncOptions(refreshMinutes, offsetMs, visible, syncedAt),
   });
 
-async function syncRepoPage(client: QueryClient, key: RepoKey, manual: boolean, signal?: AbortSignal): Promise<RepoPageSync> {
-  const call = DashboardService.SyncRepo(key, manual);
-  const res = await (signal ? call.cancelOn(signal) : call);
-  const repos = res.repos ?? [];
-  await invalidateSyncedViews(client, repoDataKeys.repo(key), repos.map((r) => r.key));
-  return { ...res, repos };
-}
-
 /** A refresh of a repo page the user asked for, as refreshDashboard. */
-export async function refreshRepoPage(client: QueryClient, key: RepoKey): Promise<RepoPageSync> {
-  const data = await syncRepoPage(client, key, true);
-  client.setQueryData(repoDataKeys.sync(key), data);
-  return data;
+export async function refreshRepoPage(key: RepoKey): Promise<void> {
+  await DashboardService.SyncRepo(key, true);
 }
 
 /**
@@ -860,9 +862,8 @@ export async function refreshRepoPage(client: QueryClient, key: RepoKey): Promis
 export const repoPageViewedQuery = (key: RepoKey) =>
   queryOptions({
     queryKey: repoDataKeys.viewed(key),
-    queryFn: async ({ signal, client }): Promise<null> => {
+    queryFn: async ({ signal }): Promise<null> => {
       await DashboardService.RefreshRepoViewed(key).cancelOn(signal);
-      await invalidateSyncedViews(client, repoDataKeys.repo(key));
       return null;
     },
     initialData: null,
@@ -881,9 +882,9 @@ export async function refreshActive(client: QueryClient): Promise<void> {
     .getAll()
     .filter((q) => q.isActive() && q.queryKey[2] === "sync");
   const syncs = active.flatMap((q) => {
-    if (q.queryKey[0] === dashboardDataKeys.all[0]) return [refreshDashboard(client, q.queryKey[1] as number)];
+    if (q.queryKey[0] === dashboardDataKeys.all[0]) return [refreshDashboard(q.queryKey[1] as number)];
     const key = q.queryKey[0] === repoDataKeys.all[0] ? parseRepoKey(String(q.queryKey[1])) : null;
-    return key ? [refreshRepoPage(client, key)] : [];
+    return key ? [refreshRepoPage(key)] : [];
   });
   await Promise.allSettled([
     ...syncs,
@@ -1071,6 +1072,95 @@ export async function fetchRateLimits(): Promise<RateLimitStatus[]> {
 }
 
 /**
+ * Keeps this window's cache in step with what Go fetched, for whichever
+ * window: when a sync or a "Viewed" refresh of a dashboard or repo page ends,
+ * its query counts as just refreshed, which also restarts its interval, and
+ * the views that list its repos are rebuilt.
+ */
+export function installUpdateListeners(client: QueryClient): () => void {
+  const updated = (kind: "sync" | "viewed", e: { dashboardId: number; repoKey: string; repoKeys: string[] | null }) => {
+    if (!e.repoKeys) return;
+    const target = e.repoKey ? [...repoDataKeys.all, e.repoKey] : dashboardDataKeys.dashboard(e.dashboardId);
+    client.setQueryData([...target, kind], null);
+    void invalidateSyncedViews(client, target, e.repoKeys);
+  };
+  const offs = [
+    Events.On(GreenlightSyncStatus, (event) => updated("sync", event.data)),
+    Events.On(GreenlightViewedRefreshed, (event) => updated("viewed", event.data)),
+  ];
+  return () => {
+    for (const off of offs) off();
+  };
+}
+
+/**
+ * Changes made in one window reach the others as the mutation itself: each
+ * one runs the mutation's own cache updates (its onMutate and onSuccess) as
+ * if it had made the change.
+ */
+const sharedMutations = [
+  addSidebarRepoMutation,
+  removeSidebarRepoMutation,
+  saveRepoPageChoicesMutation,
+  saveSplitLayoutMutation,
+  saveAppSettingsMutation,
+  restoreDefaultIgnoreGlobsMutation,
+  createDashboardMutation,
+  updateDashboardMutation,
+  saveDashboardViewMutation,
+  deleteDashboardMutation,
+  reorderDashboardsMutation,
+  saveRepoSettingsMutation,
+  setProviderEnabledMutation,
+  importSettingsMutation,
+  clearCacheMutation,
+  markViewedMutation,
+] as unknown as MutationOptions<unknown, Error, unknown>[];
+
+/** The mutations after which a page may no longer exist. */
+const removingMutations: unknown[] = [removeSidebarRepoMutation, deleteDashboardMutation, importSettingsMutation];
+
+const sharedMutation = (key: readonly unknown[]) =>
+  sharedMutations.find((m) => m.mutationKey && hashKey(m.mutationKey) === hashKey(key));
+
+/** Tells this window's mutations from the others'; not a UUID, which a browser only makes on a secure origin. */
+const windowId = String(Math.random());
+
+/**
+ * Tells the other windows about a mutation that succeeded in this one. It
+ * resolves once Go has it, so mutations that run one after the other arrive
+ * in that order.
+ */
+export async function shareMutation(key: readonly unknown[] | undefined, variables: unknown, data: unknown): Promise<void> {
+  if (!key || !sharedMutation(key)) return;
+  // Outside the app (a plain browser) there are no other windows.
+  await Events.Emit(GreenlightMutation, { source: windowId, key: key as string[], variables, data }).catch(() => {});
+}
+
+/**
+ * Applies the mutations of the other windows to this one's cache. After one
+ * that may have removed the shown page, leaveGonePage runs first, so that
+ * page does not ask for data that no longer exists.
+ */
+export function onSharedMutation(client: QueryClient, leaveGonePage: () => Promise<void>): () => void {
+  return Events.On(GreenlightMutation, async ({ data: event }) => {
+    const mutation = event.source === windowId ? undefined : sharedMutation(event.key ?? []);
+    if (!mutation) return;
+    const context = { client, meta: undefined };
+    if (removingMutations.includes(mutation)) await leaveGonePage();
+    await mutation.onMutate?.(event.variables, context);
+    await mutation.onSuccess?.(event.data, event.variables, undefined, context);
+  });
+}
+
+/** Asks Go whether a page still exists: the dashboard, or the repo in the sidebar. */
+export async function pageExists(client: QueryClient, { dashboardId, repo }: Page): Promise<boolean> {
+  if (!repo) return (await client.fetchQuery({ ...dashboardsQuery, staleTime: 0 })).some((d) => d.id === dashboardId);
+  const listed = await client.fetchQuery({ ...sidebarReposQuery, staleTime: 0 });
+  return listed.some((r) => repoKeyOf(r.repo) === repoKeyOf(repo));
+}
+
+/**
  * The desktop shell: the platform, the window's caption buttons, the taskbar
  * badge and the native context menus.
  */
@@ -1101,7 +1191,7 @@ export function onPlatformKnown(callback: () => void): () => void {
 export const windowControls = {
   minimise: (): Promise<void> => Window.Minimise(),
   toggleMaximise: (): Promise<void> => Window.ToggleMaximise(),
-  /** Closing hides the window to the tray; the tray menu quits the app. */
+  /** Closing hides the main window to the tray, whose menu quits the app; any other window really closes. */
   close: (): Promise<void> => Window.Close(),
   isMaximised: (): Promise<boolean> => Window.IsMaximised(),
 };
@@ -1135,7 +1225,31 @@ export function backdropSupported(): Promise<boolean> {
   return ShellService.BackdropSupported().catch(() => false);
 }
 
-/** Shows a count on the taskbar button (Windows) or dock icon (macOS); 0 removes it. */
+/** Whether pages can open in windows of their own; false in a server build, which runs in a browser. */
+export const supportsWindowsQuery = queryOptions({
+  queryKey: ["supports-windows"],
+  queryFn: ({ signal }): Promise<boolean> => ShellService.SupportsWindows().cancelOn(signal),
+  staleTime: Infinity,
+});
+
+/** Opens a page in a window of its own, or focuses the other window that shows it. */
+export function openWindow(page: Page): Promise<void> {
+  return ShellService.OpenWindow(page);
+}
+
+/**
+ * Tells Go which page this window shows (null on the start page and in the
+ * settings) and its title in the taskbar. A window beside the main one opens
+ * on that page again after a restart; for the main one it does nothing.
+ */
+export function showPage(page: Page | null, title: string): Promise<void> {
+  return ShellService.ShowPage(page, title);
+}
+
+/**
+ * Shows a count on the taskbar button (Windows) or dock icon (macOS); 0
+ * removes it. Go ignores it from any window but the main one.
+ */
 export function setBadgeCount(count: number): Promise<void> {
   return ShellService.SetBadgeCount(count);
 }
@@ -1183,7 +1297,7 @@ export function nativeContextMenu(menu: NativeMenu, data: string | number): CSSP
   return { "--custom-contextmenu": menu, "--custom-contextmenu-data": value } as CSSProperties;
 }
 
-/** An entry picked in a dashboard's native context menu: "open", "split", "edit", "duplicate" or "delete". */
+/** An entry picked in a dashboard's native context menu: "open", "split", "window", "edit", "duplicate" or "delete". */
 export type { DashboardMenuEvent };
 
 export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): () => void {
@@ -1191,7 +1305,7 @@ export function onDashboardMenu(callback: (event: DashboardMenuEvent) => void): 
 }
 
 /**
- * An entry picked in a repo's native context menu: "open", "split", "settings" or
+ * An entry picked in a repo's native context menu: "open", "split", "window", "settings" or
  * "remove"; `repo` is the repo's page parameter (repoParamOf).
  */
 export type { RepoMenuEvent };

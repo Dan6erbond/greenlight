@@ -120,7 +120,7 @@ export function removable(r: SidebarRepo): boolean {
 /** Acts on the entries picked in a repo's native context menu in the sidebar. */
 export function useRepoMenu(): void {
   const navigate = useNavigate();
-  const { open, openInSplit } = usePageActions();
+  const { open, openInSplit, openInWindow } = usePageActions();
   const sidebar = useQuery(sidebarReposQuery);
   const removeRepo = useRemoveSidebarRepo();
   const entries = sidebar.data;
@@ -133,6 +133,8 @@ export function useRepoMenu(): void {
           open(repoPage(key));
         } else if (event.action === "split") {
           void openInSplit(repoPage(key));
+        } else if (event.action === "window") {
+          openInWindow(repoPage(key));
         } else if (event.action === "settings") {
           void navigate({ to: "/repos/$repoKey/settings", params: { repoKey: event.repo } });
         } else if (event.action === "remove") {
@@ -140,6 +142,6 @@ export function useRepoMenu(): void {
           if (entry && removable(entry)) removeRepo(entry);
         }
       }),
-    [navigate, open, openInSplit, entries, removeRepo],
+    [navigate, open, openInSplit, openInWindow, entries, removeRepo],
   );
 }

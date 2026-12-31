@@ -16,6 +16,7 @@ import { useSyncExternalStore } from "react";
 import { useNeedsYouBadge } from "@/components/dashboards/headlines";
 import { dashboardsQuery, onPlatformKnown, platform } from "@/lib/api";
 import { NuqsAdapter } from "@/lib/nuqs-adapter";
+import { useWindowSync } from "@/hooks/use-pages";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -73,14 +74,16 @@ function AppShell() {
 }
 
 /**
- * The shortcuts, the native menu listeners and closing the sidebar sheet on
- * navigation, which need the router and the sidebar, and the taskbar badge.
+ * The shortcuts, the native menu listeners, closing the sidebar sheet on
+ * navigation and following the other windows, which need the router and the
+ * sidebar, and the taskbar badge.
  */
 function ShellHooks() {
   useShellShortcuts();
   useCloseSidebarSheetOnNavigate();
   useDashboardMenu();
   useRepoMenu();
+  useWindowSync();
   const dashboards = useQuery(dashboardsQuery);
   useNeedsYouBadge(dashboards.data ?? []);
   return null;

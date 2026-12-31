@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -116,18 +117,18 @@ func TestSyncEvents(t *testing.T) {
 		got = append(got, data.(SyncStatusEvent))
 	}}
 	e.Started(dashboardTarget(3))
-	e.Failed(dashboardTarget(3), "GitHub could not be reached.")
-	e.Succeeded(repoTarget(store.RepoKey{ProviderKind: "gitlab", ServerHost: "Git.Example.com", RepoFullPath: "Group/App"}))
+	e.Failed(dashboardTarget(3), "GitHub could not be reached.", []string{"github:github.com/acme/app"})
+	e.Succeeded(repoTarget(store.RepoKey{ProviderKind: "gitlab", ServerHost: "Git.Example.com", RepoFullPath: "Group/App"}), []string{"gitlab:git.example.com/group/app"})
 	want := []SyncStatusEvent{
 		{DashboardID: 3, State: SyncStarted, At: at},
-		{DashboardID: 3, State: SyncFailed, At: at, Message: "GitHub could not be reached."},
-		{RepoKey: "gitlab:git.example.com/group/app", State: SyncSucceeded, At: at},
+		{DashboardID: 3, State: SyncFailed, At: at, Message: "GitHub could not be reached.", RepoKeys: []string{"github:github.com/acme/app"}},
+		{RepoKey: "gitlab:git.example.com/group/app", State: SyncSucceeded, At: at, RepoKeys: []string{"gitlab:git.example.com/group/app"}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("events = %+v", got)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("event %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}

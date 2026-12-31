@@ -32,6 +32,7 @@ export type {
     MarkViewedProgress,
     MarkViewedRequest,
     MarkViewedResult,
+    MutationEvent,
     PullRequestFiles,
     PullRequestKey,
     RepoCard,
@@ -43,5 +44,6 @@ export type {
     RepoViewOptions,
     RestoreResult,
     StorageInfo,
-    SyncStatusEvent
+    SyncStatusEvent,
+    ViewedRefreshedEvent
 } from "./models.js";

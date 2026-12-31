@@ -1,10 +1,15 @@
-import { focusManager, QueryClient } from "@tanstack/react-query";
+import { focusManager, MutationCache, QueryClient } from "@tanstack/react-query";
+import { shareMutation } from "@/lib/api";
 
 /**
  * The app's single QueryClient. All data comes from the Go backend through
  * Wails bindings; Go decides how little it needs to fetch.
  */
 export const queryClient = new QueryClient({
+  // The other windows follow what this one changes.
+  mutationCache: new MutationCache({
+    onSuccess: (data, variables, _result, mutation) => shareMutation(mutation.options.mutationKey, variables, data),
+  }),
   defaultOptions: {
     queries: {
       // "Refresh on focus only if older than a minute".
