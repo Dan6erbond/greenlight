@@ -193,7 +193,11 @@ function Pane({
         {split ? (
           <header
             data-focused={focused || undefined}
-            className="group/bar sticky top-0 z-10 flex h-10 shrink-0 items-center border-b bg-layer text-muted-foreground select-none data-focused:text-foreground"
+            // Stacked panes scroll under the bar, which the see-through layer would show.
+            className={cn(
+              "group/bar sticky top-0 z-10 flex h-10 shrink-0 items-center border-b text-muted-foreground select-none data-focused:text-foreground",
+              stacked ? "bg-background" : "bg-layer",
+            )}
           >
             <div className="flex h-full min-w-0 flex-1 items-center group-data-focused/bar:bg-accent">
               <SortableItemHandle asChild>
