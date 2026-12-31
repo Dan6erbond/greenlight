@@ -314,7 +314,11 @@ function RepoBody({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <TotalsHeader reviewing={v.reviewing} myPrs={v.myPrs} />
+      {firstSync && v.items.length === 0 ? (
+        <Skeleton className="h-28 rounded-xl" />
+      ) : (
+        <TotalsHeader reviewing={v.reviewing} myPrs={v.myPrs} />
+      )}
       <ViewControls {...controls} />
       {v.items.length > 0 ? (
         <ItemList items={v.items} mode={v.mode} showRepo={false} details={rowDetails(0)} markViewed={markViewed} />
