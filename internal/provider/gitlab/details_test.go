@@ -90,3 +90,33 @@ func TestChecksListThePipelinesJobsInStageOrder(t *testing.T) {
 		t.Error("want an error for a merge request that is gone")
 	}
 }
+
+func TestDiscussionsLeaveOutNotesAndPlainComments(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "head1", "2026-12-08T10:00:00Z"))
+	n := func(author, url string, system bool, position any) map[string]any {
+		return map[string]any{"system": system, "bodyHtml": "<p>Hi</p>", "url": url, "createdAt": "2026-12-08T10:00:00Z",
+			"author": map[string]any{"username": author}, "position": position}
+	}
+	notes := func(ns ...any) map[string]any {
+		return map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": ns}
+	}
+	fake.details = map[string]map[string]any{"Discussions": {"mergeRequest": map[string]any{"discussions": map[string]any{
+		"pageInfo": map[string]any{"hasNextPage": false},
+		"nodes": []any{
+			map[string]any{"id": "D1", "resolvable": false, "notes": notes(n("bob", "https://n/1", false, nil))},
+			map[string]any{"id": "D2", "resolvable": true, "resolved": false, "notes": notes(
+				n("bob", "https://n/2", false, map[string]any{"filePath": "a.go", "newLine": nil, "oldLine": 7}),
+				n("alice", "https://n/3", true, nil),
+				n("alice", "https://n/4", false, nil))},
+		},
+	}}}}
+	h := newHarness(t, fake)
+	got, err := h.client.Discussions(context.Background(), h.repo, domain.PullRequest{Number: 1})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("discussions = %+v, %v", got, err)
+	}
+	if d := got[0]; d.ID != "D2" || d.URL != "https://n/2" || d.Path != "a.go" || d.Line != 7 || len(d.Comments) != 2 || d.Comments[1].URL != "https://n/4" {
+		t.Errorf("discussion = %+v", d)
+	}
+}

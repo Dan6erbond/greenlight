@@ -39,3 +39,10 @@ type ApprovalRuleReader interface {
 type CheckReader interface {
 	Checks(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.CheckRuns, error)
 }
+
+// DiscussionReader reads a pull request's review threads with their
+// comments, in the forge's order. Comments outside a thread that can be
+// resolved are left out.
+type DiscussionReader interface {
+	Discussions(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) ([]domain.Discussion, error)
+}

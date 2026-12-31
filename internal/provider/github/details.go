@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -16,6 +17,7 @@ var (
 	_ provider.RangeReader        = (*Client)(nil)
 	_ provider.ApprovalRuleReader = (*Client)(nil)
 	_ provider.CheckReader        = (*Client)(nil)
+	_ provider.DiscussionReader   = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -261,5 +263,59 @@ func statusState(s string) domain.JobState {
 		return domain.JobFailed
 	default:
 		return domain.JobPending
+	}
+}
+
+// Discussions implements provider.DiscussionReader: one query per 100
+// threads, each costing one point.
+func (c *Client) Discussions(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) ([]domain.Discussion, error) {
+	out := []domain.Discussion{}
+	for after := "null"; ; {
+		var d struct {
+			ReviewThreads struct {
+				PageInfo pageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					ID           string `json:"id"`
+					Path         string `json:"path"`
+					Line         int    `json:"line"`
+					OriginalLine int    `json:"originalLine"`
+					IsOutdated   bool   `json:"isOutdated"`
+					IsResolved   bool   `json:"isResolved"`
+					Comments     struct {
+						PageInfo pageInfo `json:"pageInfo"`
+						Nodes    []struct {
+							Author    *login    `json:"author"`
+							URL       string    `json:"url"`
+							CreatedAt time.Time `json:"createdAt"`
+							BodyHTML  string    `json:"bodyHTML"`
+						} `json:"nodes"`
+					} `json:"comments"`
+				} `json:"nodes"`
+			} `json:"reviewThreads"`
+		}
+		err := c.pullRequest(ctx, "Discussions", pr.ID, "reviewThreads(first: 100, after: "+after+`) { pageInfo { hasNextPage endCursor } nodes {
+    id path line originalLine isOutdated isResolved
+    comments(first: 100) { pageInfo { hasNextPage } nodes { author { login } url createdAt bodyHTML } } } }`, &d)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range d.ReviewThreads.Nodes {
+			if len(t.Comments.Nodes) == 0 {
+				continue
+			}
+			th := domain.Discussion{ID: t.ID, URL: t.Comments.Nodes[0].URL, Path: t.Path, Line: t.Line, Resolved: t.IsResolved,
+				Outdated: t.IsOutdated, Truncated: t.Comments.PageInfo.HasNextPage}
+			if th.Line == 0 {
+				th.Line = t.OriginalLine
+			}
+			for _, n := range t.Comments.Nodes {
+				th.Comments = append(th.Comments, domain.Comment{Author: loginOf(n.Author), URL: n.URL, CreatedAt: n.CreatedAt, HTML: n.BodyHTML})
+			}
+			out = append(out, th)
+		}
+		if !d.ReviewThreads.PageInfo.HasNextPage {
+			return out, nil
+		}
+		after = strconv.Quote(d.ReviewThreads.PageInfo.EndCursor)
 	}
 }

@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ var (
 	_ provider.RangeReader        = (*Client)(nil)
 	_ provider.ApprovalRuleReader = (*Client)(nil)
 	_ provider.CheckReader        = (*Client)(nil)
+	_ provider.DiscussionReader   = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -170,5 +172,70 @@ func jobState(s string) domain.JobState {
 		// CREATED, WAITING_FOR_RESOURCE, PREPARING, WAITING_FOR_CALLBACK,
 		// PENDING and SCHEDULED.
 		return domain.JobPending
+	}
+}
+
+// Discussions implements provider.DiscussionReader: one query per 100
+// discussions. GitLab counts every comment and system note outside a thread
+// as a discussion too, so a busy merge request takes a few.
+func (c *Client) Discussions(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) ([]domain.Discussion, error) {
+	out := []domain.Discussion{}
+	for after := "null"; ; {
+		var d struct {
+			Discussions struct {
+				PageInfo pageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					ID         string `json:"id"`
+					Resolvable bool   `json:"resolvable"`
+					Resolved   bool   `json:"resolved"`
+					Notes      struct {
+						PageInfo pageInfo `json:"pageInfo"`
+						Nodes    []struct {
+							System    bool      `json:"system"`
+							BodyHTML  string    `json:"bodyHtml"`
+							URL       string    `json:"url"`
+							CreatedAt time.Time `json:"createdAt"`
+							Author    *user     `json:"author"`
+							Position  *struct {
+								FilePath string `json:"filePath"`
+								NewLine  int    `json:"newLine"`
+								OldLine  int    `json:"oldLine"`
+							} `json:"position"`
+						} `json:"nodes"`
+					} `json:"notes"`
+				} `json:"nodes"`
+			} `json:"discussions"`
+		}
+		err := c.mergeRequest(ctx, "Discussions", repo, pr.Number, "discussions(first: 100, after: "+after+`) { pageInfo { hasNextPage endCursor } nodes {
+    id resolvable resolved
+    notes(first: 100) { pageInfo { hasNextPage } nodes { system bodyHtml url createdAt author { username } position { filePath newLine oldLine } } } } }`, &d)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range d.Discussions.Nodes {
+			if !t.Resolvable {
+				continue
+			}
+			th := domain.Discussion{ID: t.ID, Resolved: t.Resolved, Truncated: t.Notes.PageInfo.HasNextPage}
+			for _, n := range t.Notes.Nodes {
+				if n.System {
+					continue
+				}
+				if len(th.Comments) == 0 {
+					th.URL = n.URL
+					if p := n.Position; p != nil {
+						th.Path, th.Line = p.FilePath, cmp.Or(p.NewLine, p.OldLine)
+					}
+				}
+				th.Comments = append(th.Comments, domain.Comment{Author: username(n.Author), URL: n.URL, CreatedAt: n.CreatedAt, HTML: n.BodyHTML})
+			}
+			if len(th.Comments) > 0 {
+				out = append(out, th)
+			}
+		}
+		if !d.Discussions.PageInfo.HasNextPage {
+			return out, nil
+		}
+		after = strconv.Quote(d.Discussions.PageInfo.EndCursor)
 	}
 }

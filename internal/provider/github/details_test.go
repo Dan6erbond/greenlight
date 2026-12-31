@@ -112,3 +112,32 @@ func TestChecksGroupJobsByWorkflowRun(t *testing.T) {
 		t.Errorf("queries = %v, want one", fake.queries)
 	}
 }
+
+func TestDiscussionsKeepTheirPlaceAndComments(t *testing.T) {
+	fake := newFake(t)
+	fake.repos["o/r"] = nil
+	comment := func(author any, url string) map[string]any {
+		return map[string]any{"author": author, "url": url, "createdAt": "2026-12-08T10:00:00Z", "bodyHTML": "<p>Hi</p>"}
+	}
+	fake.details = map[string]map[string]any{"Discussions": {"reviewThreads": map[string]any{
+		"pageInfo": map[string]any{"hasNextPage": false},
+		"nodes": []any{
+			map[string]any{"id": "T1", "path": "a.go", "line": nil, "originalLine": 12, "isOutdated": true, "isResolved": false, "comments": map[string]any{
+				"pageInfo": map[string]any{"hasNextPage": true},
+				"nodes":    []any{comment(map[string]any{"login": "bob"}, "https://c/1"), comment(nil, "https://c/2")}}},
+			map[string]any{"id": "T2", "path": "b.go", "line": 3, "isResolved": true, "comments": map[string]any{"nodes": []any{comment(nil, "https://c/3")}}},
+		},
+	}}}
+	h := newHarness(t, fake, capabilities("github.com"))
+	got, err := h.client.Discussions(context.Background(), h.repo, reviewedPR())
+	if err != nil || len(got) != 2 {
+		t.Fatalf("discussions = %+v, %v", got, err)
+	}
+	if d := got[0]; d.URL != "https://c/1" || d.Line != 12 || !d.Outdated || d.Resolved || !d.Truncated || len(d.Comments) != 2 ||
+		d.Comments[0].Author != "bob" || d.Comments[0].HTML != "<p>Hi</p>" {
+		t.Errorf("first = %+v", d)
+	}
+	if d := got[1]; d.Line != 3 || !d.Resolved || d.Truncated {
+		t.Errorf("second = %+v", d)
+	}
+}

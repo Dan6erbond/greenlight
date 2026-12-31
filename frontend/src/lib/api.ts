@@ -881,6 +881,7 @@ function pullRequestFiles(f: PullRequestFilesModel): PullRequestFiles {
 
 export type ApprovalRules = { rules: domain.ApprovalRule[]; conditions: domain.ApprovalCondition[] };
 export type Job = domain.Job;
+export type Discussion = domain.Discussion;
 export type CheckRuns = Omit<domain.CheckRuns, "runs"> & { runs: domain.CheckRun[] };
 
 /** The changed files of a pull request, from Go's cache. */
@@ -922,6 +923,14 @@ export const checksQuery = (t: PullRequestKey) =>
     },
     // Jobs move quickly while they run.
     staleTime: 10_000,
+    retry: false,
+  });
+
+/** The review threads of a pull request with their comments: usually one request. */
+export const discussionsQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "discussions"),
+    queryFn: async ({ signal }) => (await DashboardService.GetDiscussions(t).cancelOn(signal)) ?? [],
     retry: false,
   });
 

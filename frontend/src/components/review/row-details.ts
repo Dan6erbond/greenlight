@@ -16,4 +16,6 @@ export interface RowDetails {
   approvals: Opener;
   /** The runs and jobs behind the check status. */
   checks: Opener;
+  /** The review threads. */
+  discussions: Opener;
 }

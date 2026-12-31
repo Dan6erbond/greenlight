@@ -265,6 +265,21 @@ export interface CheckStatus {
 }
 
 /**
+ * Comment is one comment of a discussion.
+ */
+export interface Comment {
+    "author": string;
+    "url": string;
+    "createdAt": string;
+
+    /**
+     * HTML is the comment as the forge renders it. It is not safe to show
+     * before it is sanitized.
+     */
+    "html": string;
+}
+
+/**
  * DashboardMode decides what a dashboard shows: other people's pull requests
  * to review, or your own pull requests and their merge readiness.
  */
@@ -291,6 +306,34 @@ export enum DashboardMode {
  */
 export interface Discovery {
     "providers": ProviderStatus[] | null;
+}
+
+/**
+ * Discussion is a review thread with its comments.
+ */
+export interface Discussion {
+    "id": string;
+    "url": string;
+
+    /**
+     * Path and Line are the place in the diff it is about; empty and 0 for
+     * a thread on the pull request as a whole or on a whole file.
+     */
+    "path": string;
+    "line": number;
+    "resolved": boolean;
+
+    /**
+     * Outdated is true when the commented lines changed since, on forges
+     * that say so.
+     */
+    "outdated": boolean;
+    "comments": Comment[] | null;
+
+    /**
+     * Truncated is true when the thread has more comments than were read.
+     */
+    "truncated": boolean;
 }
 
 /**

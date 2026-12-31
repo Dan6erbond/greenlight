@@ -288,7 +288,7 @@ export function ReviewingRow({
           {r.authorRepliedThreads > 0 ? (
             <StatusBadge tone="info">
               <MessageSquareReply aria-hidden />
-              {plural(r.authorRepliedThreads, "author reply", "author replies")}
+              {details.discussions(<DetailButton>{plural(r.authorRepliedThreads, "author reply", "author replies")}</DetailButton>)}
             </StatusBadge>
           ) : null}
           {r.reviewRequested ? <StatusBadge tone="neutral">Review requested</StatusBadge> : null}
@@ -325,7 +325,9 @@ export function ReviewingRow({
             <span>Your last review {ago(r.lastReview.at, now)}</span>
           ) : null}
           {otherOpen > 0 ? (
-            <Fact icon={MessageSquare}>{plural(otherOpen, "open thread")} you started</Fact>
+            <Fact icon={MessageSquare}>
+              {details.discussions(<DetailButton>{plural(otherOpen, "open thread")} you started</DetailButton>)}
+            </Fact>
           ) : null}
         </div>
         <AwaitingThreads threads={replied} verb="replied" />
@@ -407,7 +409,11 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
             <ApprovalFact approval={m.approval} open={details.approvals} />
             {caps.threadResolution && m.openThreads + m.resolvedThreads > 0 ? (
               <Fact icon={MessageSquare}>
-                {formatCount(m.openThreads)} open, {formatCount(m.resolvedThreads)} resolved
+                {details.discussions(
+                  <DetailButton>
+                    {formatCount(m.openThreads)} open, {formatCount(m.resolvedThreads)} resolved
+                  </DetailButton>,
+                )}
               </Fact>
             ) : null}
             <ChecksFact status={pr.checkStatus} open={details.checks} />

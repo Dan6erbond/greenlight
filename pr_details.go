@@ -196,3 +196,15 @@ func (s *DashboardService) GetChecks(ctx context.Context, key PullRequestKey) (d
 		return c.Checks(ctx, ref, pr)
 	})
 }
+
+// GetDiscussions returns the pull request's review threads with their
+// comments, usually with one request.
+func (s *DashboardService) GetDiscussions(ctx context.Context, key PullRequestKey) ([]domain.Discussion, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	return askForge(ctx, s, ref, func(c provider.DiscussionReader) ([]domain.Discussion, error) {
+		return c.Discussions(ctx, ref, pr)
+	})
+}

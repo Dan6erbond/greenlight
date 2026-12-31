@@ -2,6 +2,7 @@ import type { RowDetails } from "@/components/review/row-details";
 import { type DashboardItem, type DashboardPR, parseRepoKey } from "@/lib/api";
 import { ApprovalsPopover } from "./approvals-popover";
 import { ChecksPopover } from "./checks-popover";
+import { DiscussionsSheet } from "./discussions-sheet";
 import { FilesSheet, FilesSinceReviewSheet } from "./files-sheet";
 
 /**
@@ -20,6 +21,7 @@ export function rowDetails(dashboardId: number) {
       filesSinceReview: (trigger) => <FilesSinceReviewSheet target={target} pr={pr} trigger={trigger} />,
       approvals: (trigger) => (approval ? <ApprovalsPopover target={target} pr={pr} approval={approval} trigger={trigger} /> : trigger),
       checks: (trigger) => <ChecksPopover target={target} trigger={trigger} />,
+      discussions: (trigger) => <DiscussionsSheet target={target} pr={pr} trigger={trigger} />,
     };
   };
 }

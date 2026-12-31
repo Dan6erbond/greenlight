@@ -88,3 +88,30 @@ type Job struct {
 	// MayFail is true when the run passes even if the job fails.
 	MayFail bool `json:"mayFail"`
 }
+
+// Discussion is a review thread with its comments.
+type Discussion struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+	// Path and Line are the place in the diff it is about; empty and 0 for
+	// a thread on the pull request as a whole or on a whole file.
+	Path     string `json:"path"`
+	Line     int    `json:"line"`
+	Resolved bool   `json:"resolved"`
+	// Outdated is true when the commented lines changed since, on forges
+	// that say so.
+	Outdated bool      `json:"outdated"`
+	Comments []Comment `json:"comments"`
+	// Truncated is true when the thread has more comments than were read.
+	Truncated bool `json:"truncated"`
+}
+
+// Comment is one comment of a discussion.
+type Comment struct {
+	Author    string    `json:"author"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"createdAt"`
+	// HTML is the comment as the forge renders it. It is not safe to show
+	// before it is sanitized.
+	HTML string `json:"html"`
+}

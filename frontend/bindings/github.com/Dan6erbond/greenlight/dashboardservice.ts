@@ -60,6 +60,14 @@ export function GetChecks(key: $models.PullRequestKey): $CancellablePromise<doma
 }
 
 /**
+ * GetDiscussions returns the pull request's review threads with their
+ * comments, usually with one request.
+ */
+export function GetDiscussions(key: $models.PullRequestKey): $CancellablePromise<domain$0.Discussion[] | null> {
+    return $Call.ByID(2231173512, key);
+}
+
+/**
  * GetFilesSinceReview returns the files that changed between the commit you
  * last reviewed and the head, with the lines changed in between. It costs
  * one comparison.
