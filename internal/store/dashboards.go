@@ -259,8 +259,9 @@ func writeDashboardChildren(ctx context.Context, q *db.Queries, id int64, in Das
 	return writeDashboardCategories(ctx, q, id, in.Categories)
 }
 
-// DeleteDashboard removes a dashboard with its pinned repos and excluded
-// authors, and closes the gap in the sidebar order.
+// DeleteDashboard removes a dashboard with its pinned repos, excluded
+// authors and split view, takes it out of the other split views, and closes
+// the gap in the sidebar order.
 func (s *Store) DeleteDashboard(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(q *db.Queries) error {
 		n, err := q.DeleteDashboard(ctx, id)

@@ -94,6 +94,14 @@ export function GetRepoView(key: store$0.RepoKey): $CancellablePromise<store$0.R
 }
 
 /**
+ * GetSplitLayout returns the panes a page shows side by side, in order, its
+ * own included; none when it was never split.
+ */
+export function GetSplitLayout(main: store$0.Page): $CancellablePromise<store$0.SplitPane[] | null> {
+    return $Call.ByID(229016046, main);
+}
+
+/**
  * GetStorageInfo returns where the settings database lives.
  */
 export function GetStorageInfo(): $CancellablePromise<$models.StorageInfo> {
@@ -221,6 +229,14 @@ export function SaveRepoSettings($in: store$0.RepoSettings): $CancellablePromise
  */
 export function SaveRepoView(key: store$0.RepoKey, $in: store$0.RepoViewInput): $CancellablePromise<store$0.RepoView> {
     return $Call.ByID(413150028, key, $in);
+}
+
+/**
+ * SaveSplitLayout replaces the panes a page shows side by side; panes lists
+ * the page itself too.
+ */
+export function SaveSplitLayout(main: store$0.Page, panes: store$0.SplitPane[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3554624757, main, panes);
 }
 
 /**

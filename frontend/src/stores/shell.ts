@@ -8,6 +8,21 @@ import { Store } from "@tanstack/react-store";
 export interface ShellState {
   paletteOpen: boolean;
   /**
+   * What the command palette offers: every command, or the pages to open one
+   * of them in the split view. It stays while the palette closes.
+   */
+  paletteMode: "commands" | "split";
+  /**
+   * The key (pageKeyOf) of the split view's focused pane; null until one is
+   * clicked, tabbed into or opened, when the main page counts as focused.
+   */
+  focusedPane: string | null;
+  /**
+   * The key of the pane that still has to take the keyboard and scroll into
+   * view, because it was focused from outside it; the pane clears it.
+   */
+  revealPane: string | null;
+  /**
    * The dashboard sheet: "new" while creating a dashboard, the id of the
    * dashboard being edited, `{ duplicateOf }` while creating a copy of a
    * dashboard, or null when the sheet is closed.
@@ -21,13 +36,42 @@ export interface ShellState {
 
 export const shellStore = new Store<ShellState>({
   paletteOpen: false,
+  paletteMode: "commands",
+  focusedPane: null,
+  revealPane: null,
   dashboardSheet: null,
   deleteDashboardId: null,
   addRepoOpen: false,
 });
 
-export function setPaletteOpen(open: boolean): void {
-  shellStore.setState((s) => ({ ...s, paletteOpen: open }));
+export function openPalette(mode: ShellState["paletteMode"]): void {
+  shellStore.setState((s) => ({ ...s, paletteOpen: true, paletteMode: mode }));
+}
+
+export function closePalette(): void {
+  shellStore.setState((s) => ({ ...s, paletteOpen: false }));
+}
+
+/**
+ * Marks a pane of the split view as focused by its page's key, or the main
+ * page with null. It moves nothing: a press or Tab inside the pane has
+ * already put the keyboard where it belongs.
+ */
+export function focusPane(key: string | null): void {
+  shellStore.setState((s) => (s.focusedPane === key && s.revealPane === null ? s : { ...s, focusedPane: key, revealPane: null }));
+}
+
+/**
+ * Focuses a pane from outside it, such as from the sidebar: the pane takes
+ * the keyboard and scrolls into view, once it is there when it just opened.
+ */
+export function revealPane(key: string): void {
+  shellStore.setState((s) => ({ ...s, focusedPane: key, revealPane: key }));
+}
+
+/** The revealed pane has the keyboard and is in view. */
+export function paneRevealed(): void {
+  shellStore.setState((s) => ({ ...s, revealPane: null }));
 }
 
 /** Opens the dashboard sheet to create a dashboard. */

@@ -13,6 +13,7 @@ export type {
     DashboardRef,
     DashboardView,
     ModeView,
+    Page,
     PinnedRepo,
     Provider,
     RepoKey,
@@ -21,5 +22,6 @@ export type {
     RepoViewInput,
     Server,
     SidebarRepo,
-    Snapshot
+    Snapshot,
+    SplitPane
 } from "./models.js";

@@ -56,7 +56,9 @@ func init() {
 
 // The actions of the repo context menus, sent in a RepoMenuEvent.
 const (
-	RepoMenuOpen     = "open"
+	RepoMenuOpen = "open"
+	// RepoMenuSplit opens the repo page beside the page that is open.
+	RepoMenuSplit    = "split"
 	RepoMenuSettings = "settings"
 	RepoMenuRemove   = "remove"
 )
@@ -67,7 +69,7 @@ type RepoMenuEvent struct {
 	// Repo is the repo's page parameter as the frontend set it,
 	// "kind:host/path".
 	Repo string `json:"repo"`
-	// Action is "open", "settings" or "remove".
+	// Action is "open", "split", "settings" or "remove".
 	Action string `json:"action"`
 }
 
@@ -75,7 +77,9 @@ type RepoMenuEvent struct {
 // DashboardMenuEvent.
 const (
 	DashboardMenuOpen = "open"
-	DashboardMenuEdit = "edit"
+	// DashboardMenuSplit opens the dashboard beside the page that is open.
+	DashboardMenuSplit = "split"
+	DashboardMenuEdit  = "edit"
 	// DashboardMenuDuplicate opens the dashboard sheet prefilled from the
 	// dashboard, to create a copy.
 	DashboardMenuDuplicate = "duplicate"
@@ -172,7 +176,7 @@ func (s *ShellService) BackdropSupported() bool {
 // native context menu.
 type DashboardMenuEvent struct {
 	DashboardID int64 `json:"dashboardId"`
-	// Action is "open", "edit", "duplicate" or "delete".
+	// Action is "open", "split", "edit", "duplicate" or "delete".
 	Action string `json:"action"`
 }
 
@@ -209,6 +213,8 @@ func (s *ShellService) install(app *application.App) {
 
 	dashboard := app.ContextMenu.New()
 	dashboard.Add("Open").OnClick(dashboardAction(DashboardMenuOpen))
+	dashboard.Add("Open in split view").OnClick(dashboardAction(DashboardMenuSplit))
+	dashboard.AddSeparator()
 	dashboard.Add("Edit dashboard…").OnClick(dashboardAction(DashboardMenuEdit))
 	dashboard.Add("Duplicate dashboard…").OnClick(dashboardAction(DashboardMenuDuplicate))
 	dashboard.AddSeparator()
@@ -220,6 +226,8 @@ func (s *ShellService) install(app *application.App) {
 	for name, removable := range map[string]bool{repoMenu: false, removableRepoMenu: true} {
 		repo := app.ContextMenu.New()
 		repo.Add("Open").OnClick(repoAction(RepoMenuOpen))
+		repo.Add("Open in split view").OnClick(repoAction(RepoMenuSplit))
+		repo.AddSeparator()
 		repo.Add("Repo settings…").OnClick(repoAction(RepoMenuSettings))
 		if removable {
 			repo.AddSeparator()

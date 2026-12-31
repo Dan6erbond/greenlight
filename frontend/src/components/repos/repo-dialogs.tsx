@@ -4,6 +4,7 @@ import { useSelector } from "@tanstack/react-store";
 import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { usePageActions } from "@/hooks/use-pages";
 import {
   addSidebarRepoMutation,
   errorMessage,
@@ -12,6 +13,7 @@ import {
   type Repo,
   type RepoKey,
   repoKeyOf,
+  repoPage,
   repoParamOf,
   removeSidebarRepoMutation,
   type SidebarRepo,
@@ -118,6 +120,7 @@ export function removable(r: SidebarRepo): boolean {
 /** Acts on the entries picked in a repo's native context menu in the sidebar. */
 export function useRepoMenu(): void {
   const navigate = useNavigate();
+  const { open, openInSplit } = usePageActions();
   const sidebar = useQuery(sidebarReposQuery);
   const removeRepo = useRemoveSidebarRepo();
   const entries = sidebar.data;
@@ -127,7 +130,9 @@ export function useRepoMenu(): void {
         const key = parseRepoKey(event.repo);
         if (!key) return;
         if (event.action === "open") {
-          void navigate({ to: "/repos/$repoKey", params: { repoKey: event.repo } });
+          open(repoPage(key));
+        } else if (event.action === "split") {
+          void openInSplit(repoPage(key));
         } else if (event.action === "settings") {
           void navigate({ to: "/repos/$repoKey/settings", params: { repoKey: event.repo } });
         } else if (event.action === "remove") {
@@ -135,6 +140,6 @@ export function useRepoMenu(): void {
           if (entry && removable(entry)) removeRepo(entry);
         }
       }),
-    [navigate, entries, removeRepo],
+    [navigate, open, openInSplit, entries, removeRepo],
   );
 }

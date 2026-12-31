@@ -158,6 +158,22 @@ export interface ModeView {
 }
 
 /**
+ * Page names a page of the app that a pane can show: a dashboard or a repo
+ * page. Exactly one of the two is set.
+ */
+export interface Page {
+    /**
+     * DashboardID is the dashboard; 0 for a repo page.
+     */
+    "dashboardId": number;
+
+    /**
+     * Repo is the repo page's repo; nil for a dashboard.
+     */
+    "repo": RepoKey | null;
+}
+
+/**
  * PinnedRepo is one repo a dashboard pins, read through one account.
  */
 export interface PinnedRepo {
@@ -309,6 +325,18 @@ export interface Snapshot {
      * RepoViews are the choices each repo page opens with.
      */
     "repoViews": RepoView[] | null;
+}
+
+/**
+ * SplitPane is one pane of a split view.
+ */
+export interface SplitPane {
+    "page": Page;
+
+    /**
+     * Size is the pane's width relative to the other panes.
+     */
+    "size": number;
 }
 
 /**

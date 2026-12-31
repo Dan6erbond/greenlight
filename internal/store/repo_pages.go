@@ -224,8 +224,8 @@ func writeSidebarRepo(ctx context.Context, q *db.Queries, r PinnedRepo) error {
 
 // RemoveSidebarRepo takes a directly added repo off the sidebar. A
 // dashboard that pins it keeps it listed. It returns ErrNotFound when the
-// repo was not added directly. The repo page's stored choices stay, so the
-// page opens the same way when the repo comes back.
+// repo was not added directly. The repo page's stored choices and its places
+// in the split views stay, so both are the same when the repo comes back.
 func (s *Store) RemoveSidebarRepo(ctx context.Context, key RepoKey) error {
 	var p problems
 	key = normalizeRepoKey(&p, key)
