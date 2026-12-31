@@ -221,13 +221,6 @@ func (s *ShellService) install(app *application.App) {
 		application.InvokeAsync(s.syncFrameTheme)
 	})
 
-	// The windows of the last run open once Wails knows the screens.
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		if !s.startHidden {
-			s.restorePageWindows(s.reopenPageWindow)
-		}
-	})
-
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 	tray.SetTooltip("Greenlight")
@@ -347,6 +340,13 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 		w.Hide()
 		e.Cancel()
 	})
+	// The windows of the last run follow once the main one has its page, so
+	// they open behind it.
+	w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		if !s.startHidden {
+			s.restorePageWindows(s.reopenPageWindow)
+		}
+	})
 	s.mu.Lock()
 	s.window = w
 	s.theme = theme
@@ -357,6 +357,12 @@ func (s *ShellService) openMainWindow(theme store.Theme) {
 // titleBarHeight is the height of the title bar the page draws.
 const titleBarHeight = 40
 
+// windowWidth and windowHeight are the size a window first opens in.
+const (
+	windowWidth  = 1280
+	windowHeight = 832
+)
+
 // windowOptions are the options of a Greenlight window, the main one and the
 // extra ones alike.
 func windowOptions(name, url string, theme store.Theme) application.WebviewWindowOptions {
@@ -364,8 +370,8 @@ func windowOptions(name, url string, theme store.Theme) application.WebviewWindo
 	return application.WebviewWindowOptions{
 		Name:           name,
 		Title:          "Greenlight",
-		Width:          1280,
-		Height:         832,
+		Width:          windowWidth,
+		Height:         windowHeight,
 		MinWidth:       480,
 		MinHeight:      480,
 		Frameless:      true,
@@ -427,11 +433,11 @@ func frameDark(theme store.Theme, systemDark bool) bool {
 
 // showWindow brings the main window back from the tray, a minimised state or
 // behind other windows. After a hidden start, the extra windows of the last
-// run come with it.
+// run follow behind it.
 func (s *ShellService) showWindow() {
 	if w := s.mainWindow(); w != nil {
-		s.restorePageWindows(s.reopenPageWindow)
 		bringToFront(w)
+		s.restorePageWindows(s.reopenPageWindow)
 	}
 }
 

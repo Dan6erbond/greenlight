@@ -52,6 +52,28 @@ func TestPlaceWindow(t *testing.T) {
 	}
 }
 
+func TestBoundsOn(t *testing.T) {
+	right := &application.Screen{
+		Bounds:   application.Rect{X: 1920, Width: 1600, Height: 900},
+		WorkArea: application.Rect{X: 1920, Width: 1600, Height: 860},
+	}
+	cases := []struct {
+		name        string
+		saved, want store.WindowBounds
+	}{
+		{"already there", store.WindowBounds{X: 2000, Y: 50, Width: 900, Height: 700}, store.WindowBounds{X: 2000, Y: 50, Width: 900, Height: 700}},
+		{"mostly there", store.WindowBounds{X: 1800, Y: 50, Width: 900, Height: 700}, store.WindowBounds{X: 1800, Y: 50, Width: 900, Height: 700}},
+		{"on another screen", store.WindowBounds{X: 100, Y: 50, Width: 1000, Height: 660}, store.WindowBounds{X: 2220, Y: 100, Width: 1000, Height: 660}},
+		{"larger than this screen", store.WindowBounds{X: 0, Y: 0, Width: 1900, Height: 1000}, store.WindowBounds{X: 1920, Y: 0, Width: 1600, Height: 860}},
+		{"never saved", store.WindowBounds{}, store.WindowBounds{X: 2080, Y: 14, Width: windowWidth, Height: windowHeight}},
+	}
+	for _, c := range cases {
+		if got := boundsOn(right, c.saved); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
 // A click on the tray icon while the windows are being reopened runs on the
 // thread that opens them, so it must not wait for them.
 func TestRestorePageWindowsDuringARestore(t *testing.T) {

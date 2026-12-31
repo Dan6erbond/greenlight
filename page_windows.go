@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -99,7 +101,7 @@ func (s *ShellService) OpenWindow(ctx context.Context, page store.Page) error {
 	if err != nil {
 		return err
 	}
-	s.openPageWindow(pw, screen)
+	s.openPageWindow(pw, screen, false)
 	return nil
 }
 
@@ -144,12 +146,13 @@ func (s *ShellService) restorePageWindows(open func(store.PageWindow)) {
 	}
 }
 
-// reopenPageWindow opens a window of the last run.
-func (s *ShellService) reopenPageWindow(w store.PageWindow) { s.openPageWindow(w, nil) }
+// reopenPageWindow opens a window of the last run, behind the one in use.
+func (s *ShellService) reopenPageWindow(w store.PageWindow) { s.openPageWindow(w, nil, true) }
 
 // openPageWindow opens a stored window in its place, or centred on screen
-// when it has none yet.
-func (s *ShellService) openPageWindow(pw store.PageWindow, screen *application.Screen) {
+// when it has none yet. With behind set, it leaves the window in use in
+// front.
+func (s *ShellService) openPageWindow(pw store.PageWindow, screen *application.Screen, behind bool) {
 	app := application.Get()
 	s.mu.Lock()
 	theme := s.theme
@@ -157,20 +160,32 @@ func (s *ShellService) openPageWindow(pw store.PageWindow, screen *application.S
 	opts := windowOptions("page-"+strconv.FormatInt(pw.ID, 10), pageURL(pw.Page), theme)
 	opts.Screen = screen
 	placeWindow(&opts, pw.Bounds, app.Screen.GetAll())
-	w := app.Window.NewWithOptions(opts)
-	if pw.Maximised {
-		// Not through the options: Wails v3.1.0 maximises before it applies
-		// the position, which then moves the maximised window.
-		w.Maximise()
-	}
+	// Wails activates a window when it first shows it, which is once its page
+	// has loaded. One that belongs behind therefore stays hidden until then
+	// and is shown here, handing the focus back.
+	opts.Hidden = behind
+	// Not NewWithOptions, which already runs the window: its events and its
+	// page's calls need the listeners and the entry in pageWindows.
+	w := application.NewWindow(opts)
 
 	p := &pageWindow{win: w, saved: pw, page: &pw.Page}
-	p.settled = time.AfterFunc(settleTime, func() { s.recordPlace(p) })
 	s.mu.Lock()
 	s.pageWindows[w.ID()] = p
 	s.mu.Unlock()
-	for _, moved := range []events.WindowEventType{events.Common.WindowDidMove, events.Common.WindowDidResize} {
-		w.OnWindowEvent(moved, func(*application.WindowEvent) { p.settled.Reset(settleTime) })
+	followPlace := func() {
+		p.settled = time.AfterFunc(settleTime, func() { s.recordPlace(p) })
+		for _, moved := range []events.WindowEventType{events.Common.WindowDidMove, events.Common.WindowDidResize} {
+			w.OnWindowEvent(moved, func(*application.WindowEvent) { p.settled.Reset(settleTime) })
+		}
+	}
+	if behind {
+		var shown sync.Once // a reload reports ready again
+		w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			shown.Do(func() {
+				s.showBehind(p)
+				followPlace()
+			})
+		})
 	}
 	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		if s.quitting.Load() {
@@ -182,6 +197,38 @@ func (s *ShellService) openPageWindow(pw store.PageWindow, screen *application.S
 		err := s.settings.withStore(func(st *store.Store) error { return st.RemovePageWindow(context.Background(), pw.ID) })
 		if err != nil {
 			app.Logger.Error("forgetting a closed window", "error", err)
+		}
+	})
+	app.Window.Add(w)
+	w.Run()
+	if !behind {
+		followPlace()
+	}
+}
+
+// showBehind shows a reopened window for the first time. When another
+// Greenlight window has the focus, it keeps it: the main one after a start,
+// or whichever the user went to since. It runs in one go on the main thread,
+// so no click comes in between.
+func (s *ShellService) showBehind(p *pageWindow) {
+	s.mu.Lock()
+	others := []*application.WebviewWindow{s.window}
+	for _, o := range s.pageWindows {
+		if o != p {
+			others = append(others, o.win)
+		}
+	}
+	s.mu.Unlock()
+	application.InvokeSync(func() {
+		focused := slices.IndexFunc(others, (*application.WebviewWindow).IsFocused)
+		if p.saved.Maximised {
+			// Not through the options: Wails v3.1.0 maximises before it
+			// applies the position, which then moves the maximised window.
+			p.win.Maximise()
+		}
+		p.win.Show()
+		if focused >= 0 {
+			others[focused].Focus()
 		}
 	})
 }
@@ -219,6 +266,7 @@ func (s *ShellService) recordPlace(p *pageWindow) {
 		return
 	}
 	maximised, bounds := p.win.IsMaximised(), p.win.Bounds()
+	screen, _ := p.win.GetScreen()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pageWindows[p.win.ID()] != p {
@@ -227,8 +275,27 @@ func (s *ShellService) recordPlace(p *pageWindow) {
 	p.saved.Maximised = maximised
 	if !maximised {
 		p.saved.Bounds = store.WindowBounds(bounds)
+	} else if screen != nil {
+		p.saved.Bounds = boundsOn(screen, p.saved.Bounds)
 	}
 	s.savePageWindow(p)
+}
+
+// boundsOn is where a window maximised on screen goes when it is no longer
+// maximised: where it was, if that is mostly on that screen, else the middle
+// of it. Reopened there, it is maximised on the same screen again.
+func boundsOn(screen *application.Screen, b store.WindowBounds) store.WindowBounds {
+	in := application.Rect(b).Intersect(screen.Bounds)
+	if b.Width > 0 && 2*in.Width*in.Height >= b.Width*b.Height {
+		return b
+	}
+	if b.Width == 0 { // maximised before its first place was saved
+		b.Width, b.Height = windowWidth, windowHeight
+	}
+	area := screen.WorkArea
+	b.Width, b.Height = min(b.Width, area.Width), min(b.Height, area.Height)
+	b.X, b.Y = area.X+(area.Width-b.Width)/2, area.Y+(area.Height-b.Height)/2
+	return b
 }
 
 // savePageWindow writes an extra window to the database. The caller holds
