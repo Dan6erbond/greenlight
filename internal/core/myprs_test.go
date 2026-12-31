@@ -346,3 +346,29 @@ func TestDraftIsNeverReadyToMerge(t *testing.T) {
 		t.Errorf("draft: ready = %v, ready to merge = %v; want its checks to pass without being mergeable", m.Ready, m.ReadyToMerge)
 	}
 }
+
+func TestBlockedPullRequestIsNotReadyToMerge(t *testing.T) {
+	blocker := domain.Blocker{Title: "Add the table", URL: "https://github.com/acme/db/pull/7"}
+	blocked := func(by []domain.Blocker, hidden int) prOpt {
+		return func(p *domain.PullRequest) { p.BlockedBy, p.HiddenBlockers = by, hidden }
+	}
+	for _, tt := range []struct {
+		name         string
+		by           []domain.Blocker
+		hidden       int
+		caps         domain.Capabilities
+		readyToMerge bool
+	}{
+		{"not blocked", nil, 0, allCaps, true},
+		{"by one it can name", []domain.Blocker{blocker}, 0, allCaps, false},
+		{"by one the account may not see", nil, 1, allCaps, false},
+		{"on a forge that does not report it", []domain.Blocker{blocker}, 1, domain.Capabilities{ThreadResolution: true}, true},
+	} {
+		in := input(domain.ModeMyPRs, single(newPR(1, mine(), approvals(1, 1), blocked(tt.by, tt.hidden))))
+		in.Repos[0].Capabilities = tt.caps
+		m := BuildDashboard(in).Items[0].PRs[0].Mine
+		if !m.Ready || m.ReadyToMerge != tt.readyToMerge || m.BlockedBy == nil {
+			t.Errorf("%s: %+v; want its checks to pass and ready to merge = %v", tt.name, m, tt.readyToMerge)
+		}
+	}
+}

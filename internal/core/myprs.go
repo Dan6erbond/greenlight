@@ -23,6 +23,11 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 		ActionReasons:     []ActionReason{},
 		MergeState:        pr.MergeState,
 		CommitsBehind:     pr.CommitsBehind,
+		BlockedBy:         []domain.Blocker{},
+	}
+	if b.caps.Blockers {
+		m.BlockedBy = append(m.BlockedBy, pr.BlockedBy...)
+		m.HiddenBlockers = pr.HiddenBlockers
 	}
 	if m.Reviewers == nil {
 		m.Reviewers = []domain.Reviewer{}
@@ -75,7 +80,7 @@ func (b itemBuilder) mineFigures(pr domain.PullRequest, hasOpenBelow bool) *PRMi
 		m.Ready = m.Ready && c.Passed
 	}
 	m.BlockedByBelow = hasOpenBelow && m.Ready
-	m.ReadyToMerge = m.Ready && !hasOpenBelow && !pr.Draft
+	m.ReadyToMerge = m.Ready && !hasOpenBelow && !pr.Draft && len(m.BlockedBy)+m.HiddenBlockers == 0
 
 	if changesRequested {
 		m.ActionReasons = append(m.ActionReasons, ReasonChangesRequested)

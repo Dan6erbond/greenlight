@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -383,23 +382,6 @@ func TestFieldErrorFailsTheMergeRequest(t *testing.T) {
 	}
 }
 
-func TestDetailBatchesCountUnknownTargetBranches(t *testing.T) {
-	fake := newFake(t)
-	for i := 1; i <= 10; i++ {
-		m := mrJSON(i, "h"+strconv.Itoa(i), "2026-12-08T10:00:00Z")
-		m["targetBranch"] = "release-" + strconv.Itoa(i)
-		fake.add("g/r", m)
-	}
-	h := newHarness(t, fake)
-	if _, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo}); err != nil {
-		t.Fatal(err)
-	}
-	// 10 merge requests and 10 branch heads would score about 300.
-	if n := fake.count("details"); n != 2 {
-		t.Errorf("detail queries = %d (%v), want 2 within the budget", n, fake.queries)
-	}
-}
-
 func TestCommitsBehindAnUntrackedTargetBranch(t *testing.T) {
 	fake := newFake(t)
 	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
@@ -463,5 +445,35 @@ func TestSnapshotFetchedRightAfterAChangeIsFetchedAgain(t *testing.T) {
 	}
 	if fake.count("details") != 0 {
 		t.Errorf("queries = %v; nothing changed", fake.queries)
+	}
+}
+
+// Merging the blocking merge request does not move the updatedAt of the one
+// it blocks, so the listing alone keeps it current.
+func TestBlockingMergeRequestsComeFromTheListing(t *testing.T) {
+	fake := newFake(t)
+	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
+	blocking := func(state string) map[string]any {
+		return map[string]any{"title": "Add the table", "webUrl": "https://gl.example.com/g/db/-/merge_requests/7", "state": state}
+	}
+	m["blockingMergeRequests"] = map[string]any{"hiddenCount": 1, "visibleMergeRequests": []any{blocking("opened"), blocking("merged")}}
+	fake.add("g/r", m)
+	h := newHarness(t, fake)
+	pr, err := h.pr1(t)
+	want := []domain.Blocker{{Title: "Add the table", URL: "https://gl.example.com/g/db/-/merge_requests/7"}}
+	if err != nil || !slices.Equal(pr.BlockedBy, want) || pr.HiddenBlockers != 1 {
+		t.Fatalf("blocked by %+v and %d hidden, %v; want the open one and one hidden", pr.BlockedBy, pr.HiddenBlockers, err)
+	}
+	m["blockingMergeRequests"] = map[string]any{"hiddenCount": 0, "visibleMergeRequests": []any{blocking("merged"), blocking("merged")}}
+	fake.reset()
+	if pr, err = h.pr1(t); err != nil || len(pr.BlockedBy)+pr.HiddenBlockers != 0 {
+		t.Errorf("blocked by %+v and %d hidden, %v; want none once they are merged", pr.BlockedBy, pr.HiddenBlockers, err)
+	}
+	if fake.count("details") != 0 || len(fake.rest) != 0 {
+		t.Errorf("queries %v, REST %v; want only the listing", fake.queries, fake.rest)
+	}
+	cached, _ := h.store.CachedPullRequests(context.Background(), h.repo)
+	if len(cached) != 1 || cached[0].PullRequest.BlockedBy != nil {
+		t.Errorf("cached = %+v, want the blockers gone", cached)
 	}
 }

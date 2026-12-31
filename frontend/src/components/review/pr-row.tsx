@@ -30,7 +30,7 @@ import { DetailButton, detailRow } from "./detail-button";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
 import { filesViewed, linesSplit, reviewSegments } from "./lines-progress";
 import { ProgressBar, ProgressRing } from "./progress";
-import { actionLabel, ReadinessRing } from "./readiness";
+import { actionLabel, blockerCount, ReadinessRing } from "./readiness";
 import type { Opener, RowDetails } from "./row-details";
 
 /** The colour of a status badge, from the theme's status tokens. */
@@ -401,7 +401,8 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
               Ready to merge
             </StatusBadge>
           ) : null}
-          {m?.blockedByBelow ? <StatusBadge tone="info">Waits for the pull request below</StatusBadge> : null}
+          {m && blockerCount(m) > 0 ? <StatusBadge tone="info">Blocked by {plural(blockerCount(m), "pull request")}</StatusBadge> : null}
+          {m?.blockedByBelow && blockerCount(m) === 0 ? <StatusBadge tone="info">Waits for the pull request below</StatusBadge> : null}
           {m?.needsMyAction
             ? (m.actionReasons ?? []).map((reason) => (
                 <StatusBadge key={reason} tone="danger">

@@ -25,6 +25,7 @@ export type {
     ApprovalRequirement,
     ApprovalRule,
     ApprovalRules,
+    Blocker,
     BranchInfo,
     Capabilities,
     CheckRun,

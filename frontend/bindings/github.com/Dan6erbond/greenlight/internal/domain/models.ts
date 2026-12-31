@@ -193,6 +193,15 @@ export interface ApprovalRules {
 }
 
 /**
+ * Blocker is an open pull request, of any repo, that must be merged before
+ * another one.
+ */
+export interface Blocker {
+    "title": string;
+    "url": string;
+}
+
+/**
  * BranchInfo describes a pull request's two branches.
  */
 export interface BranchInfo {
@@ -256,6 +265,12 @@ export interface Capabilities {
      * request's head is behind its base branch.
      */
     "commitsBehind": boolean;
+
+    /**
+     * Blockers is true when the forge reports which other pull requests must
+     * be merged before a pull request.
+     */
+    "blockers": boolean;
 
     /**
      * MarkViewed is true when Greenlight can mark a pull request's files as

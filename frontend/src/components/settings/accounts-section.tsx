@@ -134,6 +134,7 @@ function CapabilityBadges({ capabilities }: { capabilities: Capabilities }) {
     capabilities.approvalCount ? "Approval count" : capabilities.approvalVerdict ? "Approval verdict" : null,
     capabilities.threadResolution ? "Resolvable threads" : null,
     capabilities.commitsBehind ? "Commits behind" : null,
+    capabilities.blockers ? "Blocking pull requests" : null,
   ].filter((l): l is string => Boolean(l));
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="What this server reports">

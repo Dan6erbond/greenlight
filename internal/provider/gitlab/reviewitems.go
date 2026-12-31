@@ -78,11 +78,11 @@ func (s *repoSync) set(pr domain.PullRequest) {
 
 // ReviewItems implements provider.Client. One refresh costs:
 //
-//   - one GraphQL query per four projects or so (and per 100 more open merge
+//   - one GraphQL query per three projects (and per 100 more open merge
 //     requests of a project) that lists the open merge requests with what
 //     changes without changing their updatedAt (pipeline, conflicts, whether
-//     they diverged from the target branch) and the heads of the target
-//     branches;
+//     they diverged from the target branch, what blocks them) and the heads
+//     of the target branches;
 //   - one GraphQL query per 10 changed merge requests of a project for
 //     their details, discussions included; one fetched right after its last
 //     change counts as changed once more (see settleTime), and so does one
@@ -383,11 +383,11 @@ type behindJob struct {
 }
 
 // patchVolatile brings an unchanged merge request's cached snapshot up to
-// date with the listing: its pipeline, conflicts and commits behind. It
-// reports whether the details must be fetched after all (a newly failing
-// pipeline, whose failing job only the details name, one that stopped at a
-// manual job, or a thread resolved or reopened, which need not change
-// updatedAt), or returns the job that
+// date with the listing: its pipeline, conflicts, commits behind and what
+// blocks it. It reports whether the details must be fetched after all (a
+// newly failing pipeline, whose failing job only the details name, one that
+// stopped at a manual job, or a thread resolved or reopened, which need not
+// change updatedAt), or returns the job that
 // counts the commits behind again.
 func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 	s := t.sync
@@ -418,6 +418,7 @@ func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 		pr.CheckStatus = c.checkStatus(info.HeadPipeline, false)
 	}
 	pr.MergeState = mergeState(info.Conflicts, info.DetailedMergeStatus)
+	info.blockers(&pr)
 	// Only "My PRs" shows the commits behind. A target branch the listing
 	// does not track has no known head, so a count still at 0 is taken
 	// without one.
@@ -429,7 +430,8 @@ func (c *Client) patchVolatile(t target) (again bool, job *behindJob) {
 	case head != "" && pr.BaseSHA != head, pr.CommitsBehind == 0:
 		job = &behindJob{sync: s, pr: pr, head: head}
 	}
-	if pr.CheckStatus != before.CheckStatus || pr.MergeState != before.MergeState || pr.CommitsBehind != before.CommitsBehind {
+	if pr.CheckStatus != before.CheckStatus || pr.MergeState != before.MergeState || pr.CommitsBehind != before.CommitsBehind ||
+		pr.HiddenBlockers != before.HiddenBlockers || !slices.Equal(pr.BlockedBy, before.BlockedBy) {
 		s.set(pr)
 	} else {
 		s.mu.Lock()
@@ -474,9 +476,7 @@ func (c *Client) countBehind(ctx context.Context, jobs []behindJob) {
 }
 
 // fetchAllDetails fetches the details of the targets, up to detailBatch of
-// one project per query, and fewer when the heads of the target branches
-// the listing did not read (see fetchDetails) would take the query past
-// the complexity budget.
+// one project per query.
 func (c *Client) fetchAllDetails(ctx context.Context, ts []target) {
 	byRepo := map[*repoSync][]target{}
 	var order []*repoSync
@@ -487,27 +487,7 @@ func (c *Client) fetchAllDetails(ctx context.Context, ts []target) {
 		byRepo[t.sync] = append(byRepo[t.sync], t)
 	}
 	for _, s := range order {
-		var chunk []target
-		var branches []string
-		for _, t := range byRepo[s] {
-			b := s.info[t.l.Number].TargetBranch
-			_, known := s.heads[b]
-			nb := len(branches)
-			if b != "" && !known && !slices.Contains(branches, b) {
-				nb++
-			}
-			if len(chunk) > 0 && (len(chunk) == detailBatch || detailCost*(len(chunk)+1)+branchCost*nb > detailBudget) {
-				c.fetchDetails(ctx, s, chunk)
-				chunk, branches = nil, nil
-				if _, known = s.heads[b]; b != "" && !known {
-					branches = append(branches, b)
-				}
-			} else if nb > len(branches) {
-				branches = append(branches, b)
-			}
-			chunk = append(chunk, t)
-		}
-		if len(chunk) > 0 {
+		for chunk := range slices.Chunk(byRepo[s], detailBatch) {
 			c.fetchDetails(ctx, s, chunk)
 		}
 	}
@@ -685,6 +665,7 @@ func (c *Client) complete(ctx context.Context, s *repoSync, mr *gqlMR) (domain.P
 		}
 	}
 	pr, review := c.toPullRequest(mr, discussions)
+	s.info[pr.Number].blockers(&pr)
 	var old *domain.PullRequest
 	if cp, ok := s.cached[pr.Number]; ok {
 		old = &cp.PullRequest

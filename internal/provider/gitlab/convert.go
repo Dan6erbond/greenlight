@@ -289,6 +289,23 @@ func mergeState(conflicts bool, detailed string) domain.MergeState {
 	}
 }
 
+// blockers sets which merge requests GitLab wants merged before this one. A
+// closed one still blocks. They come from the listing, because merging one
+// does not move the updatedAt of those it blocks.
+func (g gqlListed) blockers(pr *domain.PullRequest) {
+	pr.BlockedBy, pr.HiddenBlockers = nil, 0
+	b := g.BlockingMergeRequests
+	if b == nil {
+		return
+	}
+	pr.HiddenBlockers = b.HiddenCount
+	for _, mr := range b.VisibleMergeRequests {
+		if mr.State != "merged" {
+			pr.BlockedBy = append(pr.BlockedBy, domain.Blocker{Title: mr.Title, URL: mr.WebURL})
+		}
+	}
+}
+
 func checkState(p *pipeline) domain.CheckState {
 	if p == nil {
 		return domain.ChecksNone

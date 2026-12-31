@@ -9,20 +9,18 @@ import (
 
 // Batch and page sizes. GitLab limits a GraphQL query's complexity (250 for
 // a signed-in user by default) and scores a connection by its page size, not
-// by the nodes it returns. Measured on GitLab 19.2: the listing of one
-// project's open merge requests scores about 50, one more branch head about
-// 15, and the details of 10 merge requests with all their discussions about
-// 125, counted here as 15 each to leave room for the fields added since.
+// by the nodes it returns. Measured on GitLab 19.5: the listing of one
+// project's open merge requests scores 63, plus 3 for the whole query, and
+// one more branch head 3. The details of 10 merge requests with
+// all their discussions and the heads of 10 target branches score 163.
 const (
 	listPage         = 100 // open merge requests per listing page
 	listPages        = 10  // listing pages per project at most
-	listBudget       = 220 // complexity budget of one listing query
-	listCost         = 55  // estimated complexity of one project in the listing
-	branchCost       = 15  // estimated complexity of one branch head
+	listBudget       = 245 // complexity budget of one listing query
+	listCost         = 65  // estimated complexity of one project in the listing
+	branchCost       = 3   // estimated complexity of one branch head
 	maxBranches      = 5   // target branch heads tracked per project
 	detailBatch      = 10  // merge requests per detail query
-	detailBudget     = 220 // complexity budget of one detail query
-	detailCost       = 15  // estimated complexity of one merge request's details
 	discussionsPage  = 100 // the maximum GitLab allows
 	maxExtraPages    = 20  // follow-up pages of discussions per merge request
 	versionsPage     = 100
@@ -32,6 +30,7 @@ const (
   id iid updatedAt diffHeadSha targetBranch detailedMergeStatus conflicts divergedFromTargetBranch
   resolvedDiscussionsCount
   headPipeline { status path }
+  blockingMergeRequests { hiddenCount visibleMergeRequests { title webUrl state } }
 }
 `
 )
@@ -188,6 +187,15 @@ type gqlListed struct {
 	DivergedFromTargetBranch bool      `json:"divergedFromTargetBranch"`
 	ResolvedDiscussionsCount *int      `json:"resolvedDiscussionsCount"`
 	HeadPipeline             *pipeline `json:"headPipeline"`
+	BlockingMergeRequests    *struct {
+		// HiddenCount leaves merged ones out; VisibleMergeRequests does not.
+		HiddenCount          int `json:"hiddenCount"`
+		VisibleMergeRequests []struct {
+			Title  string `json:"title"`
+			WebURL string `json:"webUrl"`
+			State  string `json:"state"`
+		} `json:"visibleMergeRequests"`
+	} `json:"blockingMergeRequests"`
 }
 
 type mrConn[T any] struct {

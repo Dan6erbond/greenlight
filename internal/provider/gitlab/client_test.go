@@ -273,7 +273,7 @@ func (f *fakeGitLab) graphql(w http.ResponseWriter, r *http.Request) {
 					"id": mr["id"], "iid": iid, "updatedAt": mr["updatedAt"], "diffHeadSha": mr["diffHeadSha"], "targetBranch": mr["targetBranch"],
 					"detailedMergeStatus": mr["detailedMergeStatus"], "conflicts": mr["conflicts"],
 					"divergedFromTargetBranch": mr["divergedFromTargetBranch"], "headPipeline": pipe,
-					"resolvedDiscussionsCount": mr["resolvedDiscussionsCount"],
+					"resolvedDiscussionsCount": mr["resolvedDiscussionsCount"], "blockingMergeRequests": mr["blockingMergeRequests"],
 				})
 			}
 			proj := map[string]any{"mergeRequests": map[string]any{"pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}, "nodes": nodes}}
