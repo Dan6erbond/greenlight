@@ -173,13 +173,19 @@ func (s *Store) ImportYAML(ctx context.Context, r io.Reader) (Snapshot, error) {
 // Import replaces every setting with the snapshot: app settings, providers,
 // servers, dashboards and repo settings. It validates the whole snapshot
 // first and writes it in one transaction, so an invalid snapshot changes
-// nothing. It returns the settings as stored.
+// nothing. The split views stay for the pages the snapshot still has. It returns the settings as stored.
 func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 	snap, err := normalizeSnapshot(snap)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	err = s.tx(ctx, func(q *db.Queries) error {
+		// The split views are not in the file, and go with the dashboards and
+		// servers deleted here.
+		splits, err := readAllSplits(ctx, q)
+		if err != nil {
+			return err
+		}
 		// Children before parents, so no foreign key blocks a delete.
 		if err := q.DeleteAllSidebarRepos(ctx); err != nil {
 			return fmt.Errorf("clearing the sidebar's repos: %w", err)
@@ -272,7 +278,7 @@ func (s *Store) Import(ctx context.Context, snap Snapshot) (Snapshot, error) {
 				return err
 			}
 		}
-		return nil
+		return restoreSplits(ctx, q, splits, snap)
 	})
 	if err != nil {
 		return Snapshot{}, err

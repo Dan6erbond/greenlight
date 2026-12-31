@@ -76,6 +76,14 @@ type HttpCache struct {
 	FetchedAt    int64
 }
 
+type Page struct {
+	ID           int64
+	DashboardID  sql.NullInt64
+	ProviderKind sql.NullString
+	ServerHost   sql.NullString
+	RepoFullPath sql.NullString
+}
+
 type Provider struct {
 	Kind    string
 	Enabled int64
@@ -157,4 +165,11 @@ type SidebarRepo struct {
 	ServerHost   string
 	AccountLogin string
 	RepoFullPath string
+}
+
+type SplitPane struct {
+	MainPageID int64
+	Position   int64
+	PageID     int64
+	Size       float64
 }

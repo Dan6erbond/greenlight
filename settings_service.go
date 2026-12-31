@@ -398,6 +398,23 @@ func (s *SettingsService) SaveRepoView(ctx context.Context, key store.RepoKey, i
 	return out, err
 }
 
+// GetSplitLayout returns the panes a page shows side by side, in order, its
+// own included; none when it was never split.
+func (s *SettingsService) GetSplitLayout(ctx context.Context, main store.Page) ([]store.SplitPane, error) {
+	var out []store.SplitPane
+	err := s.withStore(func(st *store.Store) (err error) {
+		out, err = st.SplitLayout(ctx, main)
+		return err
+	})
+	return out, err
+}
+
+// SaveSplitLayout replaces the panes a page shows side by side; panes lists
+// the page itself too.
+func (s *SettingsService) SaveSplitLayout(ctx context.Context, main store.Page, panes []store.SplitPane) error {
+	return s.withStore(func(st *store.Store) error { return st.SaveSplitLayout(ctx, main, panes) })
+}
+
 // ListProviders returns the provider kinds with a stored row and whether
 // each is enabled. Kinds without a row are enabled.
 func (s *SettingsService) ListProviders(ctx context.Context) ([]store.Provider, error) {

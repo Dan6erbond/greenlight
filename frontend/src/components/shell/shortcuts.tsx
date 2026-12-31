@@ -4,8 +4,9 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useEffect } from "react";
 import { useSidebar } from "@/components/ui/sidebar";
-import { dashboardsQuery, refreshActive } from "@/lib/api";
-import { anyDialogOpen, setPaletteOpen, shellStore } from "@/stores/shell";
+import { usePageActions } from "@/hooks/use-pages";
+import { dashboardPage, dashboardsQuery, refreshActive } from "@/lib/api";
+import { anyDialogOpen, closePalette, openPalette, shellStore } from "@/stores/shell";
 
 /**
  * The shell's keyboard shortcuts. Ctrl+B (toggle the sidebar) comes with
@@ -21,6 +22,7 @@ import { anyDialogOpen, setPaletteOpen, shellStore } from "@/stores/shell";
  */
 export function useShellShortcuts(): void {
   const navigate = useNavigate();
+  const { open } = usePageActions();
   const client = useQueryClient();
   const dashboards = useQuery(dashboardsQuery);
   const dialogOpen = useSelector(shellStore, anyDialogOpen);
@@ -28,14 +30,14 @@ export function useShellShortcuts(): void {
 
   const openDashboard = (index: number) => {
     const d = dashboards.data?.[index];
-    if (d) void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId: String(d.id) } });
+    if (d) open(dashboardPage(d.id));
   };
   const outsideDialogs = { enabled: !dialogOpen };
 
   useHotkeys([
     defineHotkey({
       hotkey: "Mod+K",
-      callback: () => setPaletteOpen(!shellStore.state.paletteOpen),
+      callback: () => (shellStore.state.paletteOpen ? closePalette() : openPalette("commands")),
       options: { enabled: !otherDialogOpen },
     }),
     defineHotkey({ hotkey: "Mod+,", callback: () => void navigate({ to: "/settings" }), options: outsideDialogs }),

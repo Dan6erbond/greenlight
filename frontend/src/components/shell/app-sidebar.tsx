@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFormatForDisplay } from "@tanstack/react-hotkeys";
-import { Link } from "@tanstack/react-router";
+import { createLink, Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ChevronsUpDown, CircleCheckBig, FolderGit2, GripVertical, Keyboard, Menu, Pin, Plus, Power, Search, Settings, X } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
 import { toast } from "sonner";
@@ -37,22 +37,27 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
+import { useOpenPages } from "@/hooks/use-pages";
 import {
   type Account,
   type Dashboard,
+  dashboardPage,
   dashboardsQuery,
   errorMessage,
   nativeContextMenu,
+  type Page,
+  pageKeyOf,
   type Platform,
   providersQuery,
   quitApp,
   reorderDashboardsMutation,
+  repoPage,
   repoParamOf,
   settingsKeys,
   sidebarReposQuery,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { openNewDashboard, setAddRepoOpen, setPaletteOpen } from "@/stores/shell";
+import { focusPane, openNewDashboard, setAddRepoOpen, openPalette, revealPane } from "@/stores/shell";
 import { modeInfo } from "./dashboard-mode";
 import { ThemeMenuToggle } from "./theme";
 import { captionRegion } from "./title-bar";
@@ -89,7 +94,7 @@ export function AppSidebar({ platform }: { platform: Platform }) {
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip={`Search (${formatHotkey("Mod+K")})`} onClick={() => setPaletteOpen(true)}>
+            <SidebarMenuButton tooltip={`Search (${formatHotkey("Mod+K")})`} onClick={() => openPalette("commands")}>
               <Search aria-hidden />
               <span>Search</span>
               <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">{formatHotkey("Mod+K")}</Kbd>
@@ -110,6 +115,45 @@ export function AppSidebar({ platform }: { platform: Platform }) {
       </SidebarFooter>
     </Sidebar>
   );
+}
+
+/**
+ * The look of a page's button. The focused page is marked with a softer
+ * accent than shadcn's full one, the other pages of its split with a lighter
+ * one and the hovered button with the lightest.
+ */
+const pageButton =
+  "hover:bg-sidebar-accent/25 active:bg-sidebar-accent/25 data-open:bg-sidebar-accent/40 data-open:hover:bg-sidebar-accent/40 data-active:bg-sidebar-accent/80 data-active:hover:bg-sidebar-accent/80";
+
+/**
+ * A sidebar link to a page. The router marks the main page's link as the
+ * current page; `current` says so of the focused pane's page instead.
+ */
+const PageLink = createLink(({ current, ...props }: React.ComponentProps<"a"> & { current?: "page" | true }) => (
+  <a {...props} aria-current={current} />
+));
+
+/**
+ * Marks the links of the open pages, for pageButton and screen readers. The
+ * main page's link focuses its pane, as there is nowhere to navigate.
+ */
+function useOpenMark() {
+  const { main, panes, focused } = useOpenPages();
+  const mainKey = main && pageKeyOf(main);
+  const { repoKey } = useParams({ strict: false });
+  // A repo's settings page counts as its page.
+  const active = focused ? pageKeyOf(focused) : repoKey?.toLowerCase();
+  const open = new Set(panes.map((p) => pageKeyOf(p.page)));
+  return (page: Page) => {
+    const key = pageKeyOf(page);
+    const onClick = (e: React.MouseEvent) => {
+      if (key !== mainKey) return focusPane(null);
+      e.preventDefault();
+      revealPane(key);
+    };
+    if (key === active) return { onClick, "data-active": true, current: "page" as const };
+    return open.has(key) ? { onClick, "data-open": true, current: true as const } : { onClick };
+  };
 }
 
 /** The app menu: what concerns the app as a whole. */
@@ -150,6 +194,7 @@ function AppMenu() {
  */
 function DashboardsGroup() {
   const dashboards = useQuery(dashboardsQuery);
+  const openMark = useOpenMark();
   const { isMobile, setOpenMobile } = useSidebar();
   const formatHotkey = useFormatForDisplay();
   const reorder = useMutation({
@@ -213,19 +258,16 @@ function DashboardsGroup() {
                         <SidebarMenuButton
                           asChild
                           tooltip={shortcut ? `${d.name} (${shortcut})` : d.name}
-                          // The open dashboard is marked with a softer
-                          // accent than shadcn's full one; hover stays
-                          // lighter still, so the open one stands out.
-                          className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                          className={pageButton}
                         >
-                          <Link
+                          <PageLink
                             to="/dashboards/$dashboardId"
                             params={{ dashboardId: String(d.id) }}
-                            activeProps={{ "data-active": true }}
+                            {...openMark(dashboardPage(d.id))}
                           >
                             <mode.icon role="img" aria-label={mode.label} />
                             <span>{d.name}</span>
-                          </Link>
+                          </PageLink>
                         </SidebarMenuButton>
                         <SortableItemHandle asChild>
                           <SidebarMenuAction showOnHover aria-label={`Move ${d.name}`}>
@@ -269,6 +311,7 @@ function DashboardsGroup() {
  */
 function RepositoriesGroup() {
   const repos = useQuery(sidebarReposQuery);
+  const openMark = useOpenMark();
   const { isMobile, setOpenMobile } = useSidebar();
   const [open, setOpen] = useLocalStorage("greenlight:sidebar-repos-open", true);
   const remove = useRemoveSidebarRepo();
@@ -321,12 +364,16 @@ function RepositoriesGroup() {
                       <SidebarMenuButton
                         asChild
                         tooltip={`${r.repo.repoFullPath} on ${r.repo.serverHost}`}
-                        className="hover:bg-sidebar-accent/40 active:bg-sidebar-accent/40 data-active:bg-sidebar-accent/60 data-active:hover:bg-sidebar-accent/60"
+                        className={pageButton}
                       >
-                        <Link to="/repos/$repoKey" params={{ repoKey: param }} activeProps={{ "data-active": true }}>
+                        <PageLink
+                          to="/repos/$repoKey"
+                          params={{ repoKey: param }}
+                          {...openMark(repoPage(r.repo))}
+                        >
                           <FolderGit2 aria-hidden />
                           <span>{r.repo.repoFullPath}</span>
-                        </Link>
+                        </PageLink>
                       </SidebarMenuButton>
                       {canRemove ? (
                         <SidebarMenuAction
@@ -435,7 +482,7 @@ function ProfileMenu() {
             <DropdownMenuShortcut>{formatHotkey("Mod+,")}</DropdownMenuShortcut>
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setPaletteOpen(true)}>
+        <DropdownMenuItem onSelect={() => openPalette("commands")}>
           <Keyboard aria-hidden />
           Commands and shortcuts
         </DropdownMenuItem>
