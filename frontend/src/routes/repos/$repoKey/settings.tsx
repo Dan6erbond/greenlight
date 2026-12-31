@@ -1,9 +1,11 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useSelector } from "@tanstack/react-store";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { useAppForm } from "@/components/form/app-form";
+import { changedFields, useStoredDefaults } from "@/components/form/stored";
 import { FileRulesFields, fileRulesOf, fileRulesSchema, fileRulesToSave } from "@/components/settings/file-rules";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -69,7 +71,21 @@ const repoSettingsSchema = z
     path: ["required"],
   });
 
+function valuesOf(s: RepoSettings) {
+  return {
+    files: fileRulesOf(s),
+    followForge: s.requiredApprovals === null,
+    required: s.requiredApprovals ?? 1,
+  };
+}
+
+/** What the form saves of the repo's settings. */
+function toSave(v: ReturnType<typeof valuesOf>) {
+  return { requiredApprovals: v.followForge ? null : v.required, ...fileRulesToSave(v.files) };
+}
+
 function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSettings }) {
+  const client = useQueryClient();
   const save = useMutation(saveRepoSettingsMutation);
   const app = useQuery(appSettingsQuery);
   const dashboards = useQuery(dashboardsQuery);
@@ -78,31 +94,22 @@ function RepoSettingsForm({ repo, initial }: { repo: RepoKey; initial: RepoSetti
     ...(dashboards.data ?? []).filter((d) => d.repos.some((r) => repoKeyOf(r) === repoKeyOf(repo))).flatMap((d) => d.categories),
     ...(app.data?.categories ?? []),
   ];
+  const defaults = useStoredDefaults(valuesOf(initial));
   const form = useAppForm({
-    defaultValues: {
-      files: fileRulesOf(initial),
-      followForge: initial.requiredApprovals === null,
-      required: initial.requiredApprovals ?? 1,
-    },
+    defaultValues: defaults.values,
     validators: { onSubmit: repoSettingsSchema },
     onSubmit: async ({ value, formApi }) => {
       try {
-        const saved = await save.mutateAsync({
-          ...repo,
-          requiredApprovals: value.followForge ? null : value.required,
-          ...fileRulesToSave(value.files),
-        });
-        formApi.reset({
-          files: fileRulesOf(saved),
-          followForge: saved.requiredApprovals === null,
-          required: saved.requiredApprovals ?? value.required,
-        });
+        const latest = await client.fetchQuery({ ...repoSettingsQuery(repo), staleTime: 0 });
+        const saved = await save.mutateAsync({ ...latest, ...changedFields(toSave(defaults.values), toSave(value)) });
+        formApi.reset(valuesOf(saved));
         toast.success("Repo settings saved");
       } catch (error) {
         toast.error("The repo settings could not be saved", { description: errorMessage(error) });
       }
     },
   });
+  defaults.follow(useSelector(form.store, (s) => s.isTouched));
 
   return (
     <form.AppForm>
