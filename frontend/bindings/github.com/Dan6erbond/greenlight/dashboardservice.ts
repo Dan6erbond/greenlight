@@ -44,6 +44,14 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
 }
 
 /**
+ * GetActivity returns what happened lately on the pull request, with its
+ * labels and milestone, with one request.
+ */
+export function GetActivity(key: $models.PullRequestKey): $CancellablePromise<domain$0.Activity> {
+    return $Call.ByID(2079166950, key);
+}
+
+/**
  * GetApprovalRules returns the approval rules behind the pull request's
  * approvals, with one request.
  */

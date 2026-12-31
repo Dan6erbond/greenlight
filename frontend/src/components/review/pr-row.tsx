@@ -25,7 +25,7 @@ import {
   type ThreadView,
 } from "@/lib/api";
 import { reviewerIcons } from "./approval-details";
-import { DetailButton } from "./detail-button";
+import { DetailButton, detailRow } from "./detail-button";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
 import { filesViewed, linesSplit, reviewSegments } from "./lines-progress";
 import { ProgressBar, ProgressRing } from "./progress";
@@ -117,7 +117,7 @@ export function ChecksFact({ status, open }: { status: DashboardPR["checkStatus"
   if (!fact) return null;
   return (
     <Fact icon={fact.icon} className={fact.className}>
-      {open(<DetailButton>{fact.text}</DetailButton>)}
+      {open(<DetailButton shortcut="C">{fact.text}</DetailButton>)}
     </Fact>
   );
 }
@@ -147,9 +147,15 @@ function ApprovalFact({ approval, open }: { approval: ApprovalStatus; open: Open
       icon={approval.changesRequested ? X : Check}
       className={tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : undefined}
     >
-      {open(<DetailButton>{text}</DetailButton>)}
+      {open(<DetailButton shortcut="A">{text}</DetailButton>)}
     </Fact>
   );
+}
+
+/** When the pull request last changed, opening its recent activity. */
+function UpdatedFact({ pr, open }: { pr: DashboardPR; open: Opener }) {
+  const now = useNow();
+  return open(<DetailButton shortcut="U">Updated {ago(pr.updatedAt, now)}</DetailButton>);
 }
 
 /** "#12 Title", opening the pull request in the browser. */
@@ -257,7 +263,7 @@ export function ReviewingRow({
   const viewedKnown = caps.viewedFiles !== domain.ViewedFilesSupport.ViewedFilesUnsupported;
 
   return (
-    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+    <div {...detailRow} className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
       <div className={ringSlot}>
         <ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed")} label="Lines reviewed" />
       </div>
@@ -287,7 +293,7 @@ export function ReviewingRow({
               {r.linesSinceReview == null
                 ? "Changed since your review"
                 : details.filesSinceReview(
-                    <DetailButton>{plural(r.linesSinceReview, "line")} since your review</DetailButton>,
+                    <DetailButton shortcut="R">{plural(r.linesSinceReview, "line")} since your review</DetailButton>,
                   )}
             </StatusBadge>
           ) : null}
@@ -300,7 +306,7 @@ export function ReviewingRow({
           {r.authorRepliedThreads > 0 ? (
             <StatusBadge tone="info">
               <MessageSquareReply aria-hidden />
-              {details.discussions(<DetailButton>{plural(r.authorRepliedThreads, "author reply", "author replies")}</DetailButton>)}
+              {details.discussions(<DetailButton shortcut="D">{plural(r.authorRepliedThreads, "author reply", "author replies")}</DetailButton>)}
             </StatusBadge>
           ) : null}
           {r.reviewRequested ? <StatusBadge tone="neutral">Review requested</StatusBadge> : null}
@@ -311,6 +317,7 @@ export function ReviewingRow({
             <ProgressBar segments={reviewSegments(t, "files", "Files viewed")} label="Files viewed" className="w-28 shrink-0" />
             {details.files(
               <DetailButton
+                shortcut="F"
                 title={caps.viewedFiles === domain.ViewedFilesSupport.ViewedFilesInferred ? "Inferred from the files unchanged since your last review" : undefined}
               >
                 {filesViewed(t)}
@@ -338,9 +345,10 @@ export function ReviewingRow({
           ) : null}
           {otherOpen > 0 ? (
             <Fact icon={MessageSquare}>
-              {details.discussions(<DetailButton>{plural(otherOpen, "open thread")} you started</DetailButton>)}
+              {details.discussions(<DetailButton shortcut="D">{plural(otherOpen, "open thread")} you started</DetailButton>)}
             </Fact>
           ) : null}
+          <UpdatedFact pr={pr} open={details.activity} />
         </div>
         <AwaitingThreads threads={replied} verb="replied" />
         {action}
@@ -362,7 +370,7 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
   const noActivity = pr.waitingSince === pr.createdAt;
 
   return (
-    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+    <div {...detailRow} className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
       <div className={ringSlot}>{m ? <ReadinessRing pr={pr} mine={m} /> : null}</div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
@@ -422,7 +430,7 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
             {caps.threadResolution && m.openThreads + m.resolvedThreads > 0 ? (
               <Fact icon={MessageSquare}>
                 {details.discussions(
-                  <DetailButton>
+                  <DetailButton shortcut="D">
                     {formatCount(m.openThreads)} open, {formatCount(m.resolvedThreads)} resolved
                   </DetailButton>,
                 )}
@@ -434,6 +442,7 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
                 {plural(m.commitsBehind, "commit")} behind {pr.baseBranch}
               </span>
             ) : null}
+            <UpdatedFact pr={pr} open={details.activity} />
           </div>
         ) : null}
         {m ? <AwaitingThreads threads={m.threadsAwaitingMe ?? []} verb="wrote" /> : null}

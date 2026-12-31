@@ -884,6 +884,7 @@ export type ApprovalRules = { rules: domain.ApprovalRule[]; conditions: domain.A
 export type Job = domain.Job;
 export type Discussion = domain.Discussion;
 export type Commit = domain.Commit;
+export type Activity = Omit<domain.Activity, "events" | "labels"> & { events: domain.ActivityEvent[]; labels: string[] };
 export type AuthorCard = Omit<AuthorCardModel, "openPrs"> & { openPrs: string[] };
 export type CheckRuns = Omit<domain.CheckRuns, "runs"> & { runs: domain.CheckRun[] };
 
@@ -963,6 +964,17 @@ export const branchesQuery = (t: PullRequestKey) =>
   queryOptions({
     queryKey: detailKeys.of(t, "branches"),
     queryFn: ({ signal }) => DashboardService.GetBranches(t).cancelOn(signal),
+    retry: false,
+  });
+
+/** What happened lately on a pull request, with its labels and milestone: one request. */
+export const activityQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "activity"),
+    queryFn: async ({ signal }): Promise<Activity> => {
+      const a = await DashboardService.GetActivity(t).cancelOn(signal);
+      return { ...a, events: a.events ?? [], labels: a.labels ?? [] };
+    },
     retry: false,
   });
 

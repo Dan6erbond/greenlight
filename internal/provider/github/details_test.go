@@ -165,3 +165,31 @@ func TestCards(t *testing.T) {
 		t.Errorf("branches = %+v, %v", b, err)
 	}
 }
+
+func TestActivityIsLatestFirst(t *testing.T) {
+	fake := newFake(t)
+	fake.repos["o/r"] = nil
+	bob := map[string]any{"login": "bob"}
+	commit := func(at string) map[string]any {
+		return map[string]any{"__typename": "PullRequestCommit", "url": "https://c", "commit": map[string]any{"committedDate": at, "author": map[string]any{"user": map[string]any{"login": "alice"}}}}
+	}
+	fake.details = map[string]map[string]any{"Activity": {
+		"labels":    map[string]any{"nodes": []any{map[string]any{"name": "bug"}}},
+		"milestone": map[string]any{"title": "v1", "url": "https://m", "dueOn": "2026-12-24T00:00:00Z"},
+		"timelineItems": map[string]any{"nodes": []any{
+			commit("2026-12-01T10:00:00Z"), commit("2026-12-01T11:00:00Z"),
+			map[string]any{"__typename": "IssueComment", "url": "https://i", "createdAt": "2026-12-02T10:00:00Z", "author": bob},
+			map[string]any{"__typename": "PullRequestReview", "submittedAt": nil, "state": "PENDING", "author": bob},
+			map[string]any{"__typename": "PullRequestReview", "submittedAt": "2026-12-03T10:00:00Z", "state": "APPROVED", "author": bob},
+		}},
+	}}
+	h := newHarness(t, fake, capabilities("github.com"))
+	got, err := h.client.Activity(context.Background(), h.repo, reviewedPR())
+	if err != nil || len(got.Events) != 3 || !slices.Equal(got.Labels, []string{"bug"}) || got.Milestone == nil || got.Milestone.DueOn != "2026-12-24" {
+		t.Fatalf("activity = %+v, %v", got, err)
+	}
+	if e := got.Events; e[0].Kind != domain.ActivityApproved || e[1].Kind != domain.ActivityCommented || e[1].Author != "bob" ||
+		e[2].Kind != domain.ActivityPushed || e[2].Author != "alice" || e[2].At.Hour() != 11 {
+		t.Errorf("events = %+v", e)
+	}
+}

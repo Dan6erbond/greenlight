@@ -20,6 +20,7 @@ var (
 	_ provider.CheckReader        = (*Client)(nil)
 	_ provider.DiscussionReader   = (*Client)(nil)
 	_ provider.CardReader         = (*Client)(nil)
+	_ provider.ActivityReader     = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -392,5 +393,81 @@ func (c *Client) Branches(ctx context.Context, _ domain.RepoRef, pr domain.PullR
 	if d.BaseRef != nil {
 		out.Base = d.BaseRef.Target.toCommit()
 	}
+	return out, nil
+}
+
+// Activity implements provider.ActivityReader.
+func (c *Client) Activity(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.Activity, error) {
+	var d struct {
+		Labels struct {
+			Nodes []struct {
+				Name string `json:"name"`
+			} `json:"nodes"`
+		} `json:"labels"`
+		Milestone *struct {
+			Title string     `json:"title"`
+			URL   string     `json:"url"`
+			DueOn *time.Time `json:"dueOn"`
+		} `json:"milestone"`
+		TimelineItems struct {
+			Nodes []struct {
+				Typename    string     `json:"__typename"`
+				URL         string     `json:"url"`
+				Commit      gqlCommit  `json:"commit"`
+				Actor       *login     `json:"actor"`
+				Author      *login     `json:"author"`
+				CreatedAt   time.Time  `json:"createdAt"`
+				SubmittedAt *time.Time `json:"submittedAt"`
+				State       string     `json:"state"`
+			} `json:"nodes"`
+		} `json:"timelineItems"`
+	}
+	err := c.pullRequest(ctx, "Activity", pr.ID, `labels(first: 50) { nodes { name } } milestone { title url dueOn }
+    timelineItems(last: 50, itemTypes: [PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, ISSUE_COMMENT, PULL_REQUEST_REVIEW]) { nodes { __typename
+      ... on PullRequestCommit { url commit { `+commitFields+` } }
+      ... on HeadRefForcePushedEvent { createdAt actor { login } }
+      ... on IssueComment { url createdAt author { login } }
+      ... on PullRequestReview { url submittedAt state author { login } } } }`, &d)
+	if err != nil {
+		return domain.Activity{}, err
+	}
+	out := domain.Activity{Labels: []string{}}
+	for _, l := range d.Labels.Nodes {
+		out.Labels = append(out.Labels, l.Name)
+	}
+	if m := d.Milestone; m != nil {
+		out.Milestone = &domain.Milestone{Title: m.Title, URL: m.URL}
+		if m.DueOn != nil {
+			out.Milestone.DueOn = m.DueOn.Format(time.DateOnly)
+		}
+	}
+	var events []domain.ActivityEvent
+	for _, n := range d.TimelineItems.Nodes {
+		e := domain.ActivityEvent{URL: n.URL, At: n.CreatedAt, Author: loginOf(n.Author)}
+		switch n.Typename {
+		case "PullRequestCommit":
+			commit := n.Commit.toCommit()
+			e.Kind, e.Author, e.At = domain.ActivityPushed, commit.Author, commit.At
+		case "HeadRefForcePushedEvent":
+			e.Kind, e.Author = domain.ActivityPushed, loginOf(n.Actor)
+		case "IssueComment":
+			e.Kind = domain.ActivityCommented
+		case "PullRequestReview":
+			if n.SubmittedAt == nil {
+				continue // the account's own review that is not submitted yet
+			}
+			e.At = *n.SubmittedAt
+			switch n.State {
+			case "APPROVED":
+				e.Kind = domain.ActivityApproved
+			case "CHANGES_REQUESTED":
+				e.Kind = domain.ActivityChangesRequested
+			default:
+				e.Kind = domain.ActivityReviewed
+			}
+		}
+		events = append(events, e)
+	}
+	out.Events = domain.LatestActivity(events)
 	return out, nil
 }

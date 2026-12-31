@@ -54,3 +54,9 @@ type CardReader interface {
 	RepoInfo(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.RepoInfo, error)
 	Branches(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.BranchInfo, error)
 }
+
+// ActivityReader reads what happened lately on a pull request: pushes,
+// comments and reviews, with its labels and milestone.
+type ActivityReader interface {
+	Activity(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.Activity, error)
+}

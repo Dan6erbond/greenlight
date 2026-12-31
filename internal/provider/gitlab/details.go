@@ -23,6 +23,7 @@ var (
 	_ provider.CheckReader        = (*Client)(nil)
 	_ provider.DiscussionReader   = (*Client)(nil)
 	_ provider.CardReader         = (*Client)(nil)
+	_ provider.ActivityReader     = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -320,5 +321,62 @@ func (c *Client) Branches(ctx context.Context, repo domain.RepoRef, pr domain.Pu
 	if n := d.Commits.Nodes; len(n) > 0 {
 		out.Head = n[0].toCommit()
 	}
+	return out, nil
+}
+
+// activityKinds are the system notes Activity shows, by their action.
+var activityKinds = map[string]domain.ActivityKind{
+	"commit":            domain.ActivityPushed,
+	"approved":          domain.ActivityApproved,
+	"unapproved":        domain.ActivityUnapproved,
+	"requested_changes": domain.ActivityChangesRequested,
+	"reviewed":          domain.ActivityReviewed,
+}
+
+// Activity implements provider.ActivityReader with the latest 100 notes.
+func (c *Client) Activity(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.Activity, error) {
+	var d struct {
+		Labels struct {
+			Nodes []struct {
+				Title string `json:"title"`
+			} `json:"nodes"`
+		} `json:"labels"`
+		Milestone *struct {
+			Title   string `json:"title"`
+			WebPath string `json:"webPath"`
+			DueDate string `json:"dueDate"`
+		} `json:"milestone"`
+		Notes struct {
+			Nodes []gqlNote `json:"nodes"`
+		} `json:"notes"`
+	}
+	err := c.mergeRequest(ctx, "Activity", repo, pr.Number, `labels(first: 50) { nodes { title } } milestone { title webPath dueDate }
+    notes(last: 100) { nodes { system url createdAt author { username } systemNoteMetadata { action } } }`, &d)
+	if err != nil {
+		return domain.Activity{}, err
+	}
+	out := domain.Activity{Labels: []string{}}
+	for _, l := range d.Labels.Nodes {
+		out.Labels = append(out.Labels, l.Title)
+	}
+	if m := d.Milestone; m != nil {
+		// GitLab sends the due date as a time at midnight.
+		due, _, _ := strings.Cut(m.DueDate, "T")
+		out.Milestone = &domain.Milestone{Title: m.Title, URL: c.webURL(m.WebPath), DueOn: due}
+	}
+	var events []domain.ActivityEvent
+	for _, n := range d.Notes.Nodes {
+		kind := domain.ActivityCommented
+		if n.System {
+			if n.SystemNoteMetadata == nil {
+				continue
+			}
+			if kind = activityKinds[n.SystemNoteMetadata.Action]; kind == "" {
+				continue
+			}
+		}
+		events = append(events, domain.ActivityEvent{Kind: kind, Author: username(n.Author), At: parseTime(n.CreatedAt), URL: n.URL})
+	}
+	out.Events = domain.LatestActivity(events)
 	return out, nil
 }

@@ -29,6 +29,51 @@ export interface Account {
 }
 
 /**
+ * Activity is what happened lately on a pull request, with its labels and
+ * milestone.
+ */
+export interface Activity {
+    /**
+     * Events are the latest first; runs of the same kind by the same person
+     * are one event, at the time of the last.
+     */
+    "events": ActivityEvent[] | null;
+    "labels": string[] | null;
+
+    /**
+     * Milestone is nil when the pull request has none.
+     */
+    "milestone": Milestone | null;
+}
+
+/**
+ * ActivityEvent is one thing someone did on a pull request.
+ */
+export interface ActivityEvent {
+    "kind": ActivityKind;
+    "author": string;
+    "at": string;
+    "url": string;
+}
+
+/**
+ * ActivityKind says what someone did.
+ */
+export enum ActivityKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ActivityPushed = "pushed",
+    ActivityCommented = "commented",
+    ActivityReviewed = "reviewed",
+    ActivityApproved = "approved",
+    ActivityUnapproved = "unapproved",
+    ActivityChangesRequested = "changes_requested",
+};
+
+/**
  * ApprovalCondition is something the base branch's rules ask of approvals.
  */
 export enum ApprovalCondition {
@@ -476,6 +521,19 @@ export enum MergeState {
     MergeConflicts = "conflicts",
     MergeUnknown = "unknown",
 };
+
+/**
+ * Milestone is the milestone a pull request belongs to.
+ */
+export interface Milestone {
+    "title": string;
+    "url": string;
+
+    /**
+     * DueOn is a date such as 2026-12-24; empty without one.
+     */
+    "dueOn": string;
+}
 
 /**
  * Problem is a reason discovery found fewer servers or accounts than it

@@ -1,5 +1,6 @@
 import type { RowDetails } from "@/components/review/row-details";
 import { type DashboardItem, type DashboardPR, parseRepoKey } from "@/lib/api";
+import { ActivityPopover } from "./activity-popover";
 import { ApprovalsPopover } from "./approvals-popover";
 import { ChecksPopover } from "./checks-popover";
 import { DiscussionsSheet } from "./discussions-sheet";
@@ -23,6 +24,7 @@ export function rowDetails(dashboardId: number) {
       approvals: (trigger) => (approval ? <ApprovalsPopover target={target} pr={pr} approval={approval} trigger={trigger} /> : trigger),
       checks: (trigger) => <ChecksPopover target={target} trigger={trigger} />,
       discussions: (trigger) => <DiscussionsSheet target={target} pr={pr} trigger={trigger} />,
+      activity: (trigger) => <ActivityPopover target={target} trigger={trigger} />,
       author: (trigger) => <AuthorHoverCard target={target} pr={pr} trigger={trigger} />,
       repo: (trigger) => <RepoHoverCard target={target} trigger={trigger} />,
       headBranch: (trigger) => <BranchHoverCard target={target} pr={pr} side="head" trigger={trigger} />,

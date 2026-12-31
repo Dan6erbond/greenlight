@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // The types in this file hold what a popover or sheet shows beyond a pull
 // request's cached snapshot. They are read when it opens and never stored.
@@ -147,4 +150,61 @@ type Commit struct {
 	Title  string    `json:"title"`
 	Author string    `json:"author"`
 	At     time.Time `json:"at"`
+}
+
+// Activity is what happened lately on a pull request, with its labels and
+// milestone.
+type Activity struct {
+	// Events are the latest first; runs of the same kind by the same person
+	// are one event, at the time of the last.
+	Events []ActivityEvent `json:"events"`
+	Labels []string        `json:"labels"`
+	// Milestone is nil when the pull request has none.
+	Milestone *Milestone `json:"milestone"`
+}
+
+// ActivityKind says what someone did.
+type ActivityKind string
+
+const (
+	ActivityPushed           ActivityKind = "pushed"
+	ActivityCommented        ActivityKind = "commented"
+	ActivityReviewed         ActivityKind = "reviewed"
+	ActivityApproved         ActivityKind = "approved"
+	ActivityUnapproved       ActivityKind = "unapproved"
+	ActivityChangesRequested ActivityKind = "changes_requested"
+)
+
+// ActivityEvent is one thing someone did on a pull request.
+type ActivityEvent struct {
+	Kind   ActivityKind `json:"kind"`
+	Author string       `json:"author"`
+	At     time.Time    `json:"at"`
+	URL    string       `json:"url"`
+}
+
+// Milestone is the milestone a pull request belongs to.
+type Milestone struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	// DueOn is a date such as 2026-12-24; empty without one.
+	DueOn string `json:"dueOn"`
+}
+
+// maxActivity is how many events LatestActivity keeps.
+const maxActivity = 15
+
+// LatestActivity turns events, oldest first, into Activity.Events.
+func LatestActivity(events []ActivityEvent) []ActivityEvent {
+	out := []ActivityEvent{}
+	for _, e := range slices.Backward(events) {
+		if n := len(out); n > 0 && out[n-1].Kind == e.Kind && out[n-1].Author == e.Author {
+			continue
+		}
+		if len(out) == maxActivity {
+			break
+		}
+		out = append(out, e)
+	}
+	return out
 }

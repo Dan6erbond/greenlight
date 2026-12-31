@@ -146,3 +146,26 @@ func TestCards(t *testing.T) {
 		t.Errorf("branches = %+v, %v", b, err)
 	}
 }
+
+func TestActivityKeepsPushesCommentsAndVerdicts(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "head1", "2026-12-08T10:00:00Z"))
+	fake.details = map[string]map[string]any{"Activity": {"mergeRequest": map[string]any{
+		"labels":    map[string]any{"nodes": []any{map[string]any{"title": "bug"}}},
+		"milestone": map[string]any{"title": "v1", "webPath": "/g/r/-/milestones/1", "dueDate": "2026-12-24T00:00:00Z"},
+		"notes": map[string]any{"nodes": []any{
+			note("alice", "2026-12-01T10:00:00Z", true, "commit"),
+			note("alice", "2026-12-01T11:00:00Z", true, "title"),
+			note("bob", "2026-12-02T10:00:00Z", false, ""),
+			note("bob", "2026-12-03T10:00:00Z", true, "approved"),
+		}},
+	}}}
+	h := newHarness(t, fake)
+	got, err := h.client.Activity(context.Background(), h.repo, domain.PullRequest{Number: 1})
+	if err != nil || len(got.Events) != 3 || got.Milestone == nil || *got.Milestone != (domain.Milestone{Title: "v1", URL: "https://gl.example.com/g/r/-/milestones/1", DueOn: "2026-12-24"}) {
+		t.Fatalf("activity = %+v, %v", got, err)
+	}
+	if e := got.Events; e[0].Kind != domain.ActivityApproved || e[1].Kind != domain.ActivityCommented || e[2].Kind != domain.ActivityPushed {
+		t.Errorf("events = %+v", e)
+	}
+}

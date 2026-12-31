@@ -277,3 +277,15 @@ func (s *DashboardService) GetBranches(ctx context.Context, key PullRequestKey) 
 		return c.Branches(ctx, ref, pr)
 	})
 }
+
+// GetActivity returns what happened lately on the pull request, with its
+// labels and milestone, with one request.
+func (s *DashboardService) GetActivity(ctx context.Context, key PullRequestKey) (domain.Activity, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return domain.Activity{}, err
+	}
+	return askForge(ctx, s, ref, func(c provider.ActivityReader) (domain.Activity, error) {
+		return c.Activity(ctx, ref, pr)
+	})
+}

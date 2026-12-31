@@ -1,7 +1,9 @@
 import { ChevronRight, ExternalLink, Layers } from "lucide-react";
+import { useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type DashboardItem, type DashboardPR, domain } from "@/lib/api";
+import { useDetailKeys } from "./detail-button";
 import { formatCount, plural } from "./format";
 import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
 import { linesSplit, reviewSegments } from "./lines-progress";
@@ -20,8 +22,10 @@ type DetailsOf = (item: DashboardItem, pr: DashboardPR) => RowDetails;
  * viewed.
  */
 export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; details: DetailsOf; markViewed: MarkViewed }) {
+  const list = useRef<HTMLUListElement>(null);
+  useDetailKeys(list);
   return (
-    <ul className="flex flex-col gap-3">
+    <ul ref={list} className="flex flex-col gap-3">
       {items.map((it) => (
         <li key={it.key}>
           <ItemCard item={it} {...rest} />
