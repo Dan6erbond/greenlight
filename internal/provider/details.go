@@ -29,3 +29,13 @@ var ErrNotComparable = errors.New("the commit you last reviewed can no longer be
 func Comparable(pr domain.PullRequest) bool {
 	return pr.LastReview != nil && pr.LastReview.CommitSHA != "" && pr.LastReview.ChangesSinceURL != ""
 }
+
+// ApprovalRuleReader reads the approval rules of a pull request.
+type ApprovalRuleReader interface {
+	ApprovalRules(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.ApprovalRules, error)
+}
+
+// CheckReader reads the runs and jobs behind a pull request's check status.
+type CheckReader interface {
+	Checks(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.CheckRuns, error)
+}

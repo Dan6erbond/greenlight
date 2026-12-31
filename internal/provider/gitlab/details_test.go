@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -26,5 +27,66 @@ func TestFilesSinceReviewCountsLinesFromTheDiffs(t *testing.T) {
 	if len(got.Files) != 2 || got.Files[0] != (domain.RangeFile{Path: "main.go", Additions: 2, Deletions: 1}) ||
 		got.Files[1] != (domain.RangeFile{Path: "big.go", Additions: 7, Deletions: 3, WholeFile: true}) {
 		t.Errorf("range = %+v", got)
+	}
+}
+
+func TestApprovalRules(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "head1", "2026-12-08T10:00:00Z"))
+	h := newHarness(t, fake)
+	pr := domain.PullRequest{Number: 1}
+	// GitLab Free has no rules and answers 404.
+	got, err := h.client.ApprovalRules(context.Background(), h.repo, pr)
+	if err != nil || len(got.Rules) != 0 {
+		t.Errorf("without rules: %+v, %v", got, err)
+	}
+	user := func(n string) map[string]any { return map[string]any{"username": n} }
+	fake.approvalState = map[string]any{"rules": []any{
+		map[string]any{"name": "All Members", "rule_type": "any_approver", "approvals_required": 1, "approved": true,
+			"approved_by": []any{user("bob")}, "eligible_approvers": []any{user("bob"), user("carol")}},
+		map[string]any{"name": "Security", "rule_type": "regular", "approvals_required": 2, "approved": false,
+			"approved_by": []any{}, "eligible_approvers": []any{user("dave"), user("erin")}},
+	}}
+	got, err = h.client.ApprovalRules(context.Background(), h.repo, pr)
+	want := []domain.ApprovalRule{
+		{Name: "Anyone who may approve", Required: 1, Met: true, ApprovedBy: []string{"bob"}, Eligible: []string{}},
+		{Name: "Security", Required: 2, ApprovedBy: []string{}, Eligible: []string{"dave", "erin"}},
+	}
+	if err != nil || !reflect.DeepEqual(got.Rules, want) {
+		t.Errorf("rules = %+v, %v", got.Rules, err)
+	}
+}
+
+func TestChecksListThePipelinesJobsInStageOrder(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "head1", "2026-12-08T10:00:00Z"))
+	fake.details = map[string]map[string]any{"Checks": {"mergeRequest": map[string]any{"headPipeline": map[string]any{
+		"path": "/g/r/-/pipelines/7", "status": "FAILED", "startedAt": "2026-12-08T10:00:00Z", "finishedAt": "2026-12-08T10:05:00Z",
+		"jobs": map[string]any{"pageInfo": map[string]any{"hasNextPage": true}, "nodes": []any{
+			map[string]any{"name": "deploy", "status": "CREATED", "stage": map[string]any{"name": "deploy"}, "webPath": nil,
+				"downstreamPipeline": map[string]any{"path": "/g/other/-/pipelines/8"}},
+			map[string]any{"name": "lint", "status": "FAILED", "allowFailure": true, "stage": map[string]any{"name": "test"}, "webPath": "/g/r/-/jobs/1"},
+		}},
+	}}}}
+	h := newHarness(t, fake)
+	got, err := h.client.Checks(context.Background(), h.repo, domain.PullRequest{Number: 1})
+	if err != nil || len(got.Runs) != 1 || !got.Truncated {
+		t.Fatalf("checks = %+v, %v", got, err)
+	}
+	run := got.Runs[0]
+	if run.State != domain.JobFailed || run.URL != "https://gl.example.com/g/r/-/pipelines/7" || run.StartedAt == nil || run.FinishedAt == nil {
+		t.Errorf("run = %+v", run)
+	}
+	want := []domain.Job{
+		{Name: "lint", Stage: "test", URL: "https://gl.example.com/g/r/-/jobs/1", State: domain.JobFailed, MayFail: true},
+		{Name: "deploy", Stage: "deploy", URL: "https://gl.example.com/g/other/-/pipelines/8", State: domain.JobPending},
+	}
+	if !reflect.DeepEqual(run.Jobs, want) {
+		t.Errorf("jobs = %+v", run.Jobs)
+	}
+
+	fake.details["Checks"] = map[string]any{"mergeRequest": nil}
+	if _, err := h.client.Checks(context.Background(), h.repo, domain.PullRequest{Number: 1}); err == nil {
+		t.Error("want an error for a merge request that is gone")
 	}
 }

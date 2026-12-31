@@ -2,12 +2,21 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
 	"github.com/Dan6erbond/greenlight/internal/provider"
 )
 
-var _ provider.RangeReader = (*Client)(nil)
+var (
+	_ provider.RangeReader        = (*Client)(nil)
+	_ provider.ApprovalRuleReader = (*Client)(nil)
+	_ provider.CheckReader        = (*Client)(nil)
+)
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
 // sync already made for the count of lines since the review, so it costs one
@@ -17,4 +26,240 @@ func (c *Client) FilesSinceReview(ctx context.Context, repo domain.RepoRef, pr d
 		return domain.FileRange{}, provider.ErrNotComparable
 	}
 	return c.filesSince(ctx, repo, pr.LastReview.CommitSHA, pr.HeadSHA, pr.Files)
+}
+
+// pullRequest reads fields of one pull request into out: one GraphQL query,
+// which costs one point at the sizes used here.
+func (c *Client) pullRequest(ctx context.Context, name, id, fields string, out any) error {
+	res, err := c.query(ctx, "query "+name+"($id: ID!) {\n  "+rateLimitField+"\n  node(id: $id) { ... on PullRequest { "+fields+" } }\n}\n", map[string]any{"id": id})
+	if err != nil {
+		return err
+	}
+	var d struct {
+		Node json.RawMessage `json:"node"`
+	}
+	if err := json.Unmarshal(res.Data, &d); err != nil {
+		return fmt.Errorf("reading GitHub's GraphQL answer: %w", err)
+	}
+	if len(d.Node) == 0 || string(d.Node) == "null" {
+		if len(res.Errors) > 0 {
+			return fmt.Errorf("GitHub's GraphQL API: %s", res.Errors[0].Message)
+		}
+		return errors.New("GitHub no longer has the pull request")
+	}
+	if err := json.Unmarshal(d.Node, out); err != nil {
+		return fmt.Errorf("reading GitHub's GraphQL answer: %w", err)
+	}
+	return nil
+}
+
+// ApprovalRules implements provider.ApprovalRuleReader with the conditions of
+// the base branch's rulesets and branch protection. GitHub has no named
+// approval rules, and shows branch protection only to people who may push.
+func (c *Client) ApprovalRules(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.ApprovalRules, error) {
+	sc, err := c.schema(ctx)
+	if err != nil {
+		return domain.ApprovalRules{}, err
+	}
+	var d struct {
+		BaseRef *struct {
+			Rules struct {
+				Nodes []struct {
+					Parameters *struct {
+						RequireCodeOwnerReview    bool `json:"requireCodeOwnerReview"`
+						RequireLastPushApproval   bool `json:"requireLastPushApproval"`
+						DismissStaleReviewsOnPush bool `json:"dismissStaleReviewsOnPush"`
+					} `json:"parameters"`
+				} `json:"nodes"`
+			} `json:"rules"`
+			BranchProtectionRule *struct {
+				RequiresCodeOwnerReviews bool `json:"requiresCodeOwnerReviews"`
+				RequireLastPushApproval  bool `json:"requireLastPushApproval"`
+				DismissesStaleReviews    bool `json:"dismissesStaleReviews"`
+			} `json:"branchProtectionRule"`
+		} `json:"baseRef"`
+	}
+	rules := ""
+	if sc.rules {
+		rules = "rules(first: 100) { nodes { parameters { ... on PullRequestParameters { requireCodeOwnerReview requireLastPushApproval dismissStaleReviewsOnPush } } } } "
+	}
+	if err := c.pullRequest(ctx, "ApprovalRules", pr.ID,
+		"baseRef { "+rules+"branchProtectionRule { requiresCodeOwnerReviews requireLastPushApproval dismissesStaleReviews } }", &d); err != nil {
+		return domain.ApprovalRules{}, err
+	}
+	out := domain.ApprovalRules{Rules: []domain.ApprovalRule{}, Conditions: []domain.ApprovalCondition{}}
+	if d.BaseRef == nil {
+		return out, nil
+	}
+	var owners, lastPush, stale bool
+	for _, r := range d.BaseRef.Rules.Nodes {
+		if p := r.Parameters; p != nil {
+			owners = owners || p.RequireCodeOwnerReview
+			lastPush = lastPush || p.RequireLastPushApproval
+			stale = stale || p.DismissStaleReviewsOnPush
+		}
+	}
+	if p := d.BaseRef.BranchProtectionRule; p != nil {
+		owners = owners || p.RequiresCodeOwnerReviews
+		lastPush = lastPush || p.RequireLastPushApproval
+		stale = stale || p.DismissesStaleReviews
+	}
+	for _, x := range []struct {
+		on bool
+		c  domain.ApprovalCondition
+	}{{owners, domain.ApprovalCodeOwners}, {lastPush, domain.ApprovalLastPush}, {stale, domain.ApprovalStaleDismissed}} {
+		if x.on {
+			out.Conditions = append(out.Conditions, x.c)
+		}
+	}
+	return out, nil
+}
+
+const checksFields = `statusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes { __typename
+    ... on CheckRun { name status conclusion startedAt completedAt detailsUrl url
+      checkSuite { id status conclusion url app { name } workflowRun { url workflow { name } } } }
+    ... on StatusContext { context description state targetUrl createdAt } } } }`
+
+// Checks implements provider.CheckReader. Check runs are grouped by their
+// check suite, which is the workflow run for GitHub Actions; statuses set
+// through the older API follow in a group of their own.
+func (c *Client) Checks(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.CheckRuns, error) {
+	out := domain.CheckRuns{Runs: []domain.CheckRun{}}
+	sc, err := c.schema(ctx)
+	if err != nil {
+		return out, err
+	}
+	if !sc.checks {
+		return out, errors.New("this GitHub server does not list the checks of a pull request")
+	}
+	var d struct {
+		StatusCheckRollup *struct {
+			Contexts struct {
+				PageInfo pageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					Typename    string     `json:"__typename"`
+					Name        string     `json:"name"`
+					Status      string     `json:"status"`
+					Conclusion  string     `json:"conclusion"`
+					StartedAt   *time.Time `json:"startedAt"`
+					CompletedAt *time.Time `json:"completedAt"`
+					DetailsURL  string     `json:"detailsUrl"`
+					URL         string     `json:"url"`
+					CheckSuite  struct {
+						ID         string `json:"id"`
+						Status     string `json:"status"`
+						Conclusion string `json:"conclusion"`
+						URL        string `json:"url"`
+						App        *struct {
+							Name string `json:"name"`
+						} `json:"app"`
+						WorkflowRun *struct {
+							URL      string `json:"url"`
+							Workflow struct {
+								Name string `json:"name"`
+							} `json:"workflow"`
+						} `json:"workflowRun"`
+					} `json:"checkSuite"`
+					Context     string `json:"context"`
+					Description string `json:"description"`
+					State       string `json:"state"`
+					TargetURL   string `json:"targetUrl"`
+				} `json:"nodes"`
+			} `json:"contexts"`
+		} `json:"statusCheckRollup"`
+	}
+	if err := c.pullRequest(ctx, "Checks", pr.ID, checksFields, &d); err != nil {
+		return out, err
+	}
+	if d.StatusCheckRollup == nil {
+		return out, nil
+	}
+	out.Truncated = d.StatusCheckRollup.Contexts.PageInfo.HasNextPage
+	var statuses []domain.Job
+	suites := map[string]int{}
+	for _, n := range d.StatusCheckRollup.Contexts.Nodes {
+		if n.Typename == "StatusContext" {
+			statuses = append(statuses, domain.Job{Name: n.Context, Description: n.Description, URL: n.TargetURL, State: statusState(n.State)})
+			continue
+		}
+		i, ok := suites[n.CheckSuite.ID]
+		if !ok {
+			i = len(out.Runs)
+			suites[n.CheckSuite.ID] = i
+			run := domain.CheckRun{Name: "Checks", URL: n.CheckSuite.URL, State: jobState(n.CheckSuite.Status, n.CheckSuite.Conclusion)}
+			if a := n.CheckSuite.App; a != nil {
+				run.Name = a.Name
+			}
+			if w := n.CheckSuite.WorkflowRun; w != nil {
+				run.Name, run.URL = w.Workflow.Name, w.URL
+			}
+			out.Runs = append(out.Runs, run)
+		}
+		job := domain.Job{Name: n.Name, URL: n.DetailsURL, State: jobState(n.Status, n.Conclusion), StartedAt: n.StartedAt, FinishedAt: n.CompletedAt}
+		if job.URL == "" {
+			job.URL = n.URL
+		}
+		out.Runs[i].Jobs = append(out.Runs[i].Jobs, job)
+	}
+	for i := range out.Runs {
+		out.Runs[i].StartedAt, out.Runs[i].FinishedAt = span(out.Runs[i].Jobs)
+	}
+	if len(statuses) > 0 {
+		out.Runs = append(out.Runs, domain.CheckRun{Name: "Other statuses", Jobs: statuses})
+	}
+	return out, nil
+}
+
+// span returns when the first job started and, once every job finished, when
+// the last one did.
+func span(jobs []domain.Job) (start, end *time.Time) {
+	finished := true
+	for _, j := range jobs {
+		if j.StartedAt != nil && (start == nil || j.StartedAt.Before(*start)) {
+			start = j.StartedAt
+		}
+		if j.FinishedAt == nil {
+			finished = false
+		} else if end == nil || j.FinishedAt.After(*end) {
+			end = j.FinishedAt
+		}
+	}
+	if !finished {
+		end = nil
+	}
+	return start, end
+}
+
+// jobState is the state of a check run or check suite.
+func jobState(status, conclusion string) domain.JobState {
+	switch status {
+	case "COMPLETED":
+	case "IN_PROGRESS":
+		return domain.JobRunning
+	default: // QUEUED, PENDING, REQUESTED and WAITING
+		return domain.JobPending
+	}
+	switch {
+	case conclusion == "SUCCESS":
+		return domain.JobSucceeded
+	case conclusion == "CANCELLED":
+		return domain.JobCanceled
+	case slices.Contains(failedConclusions, conclusion):
+		return domain.JobFailed
+	case conclusion == "SKIPPED":
+		return domain.JobSkipped
+	default: // NEUTRAL and STALE
+		return domain.JobNeutral
+	}
+}
+
+func statusState(s string) domain.JobState {
+	switch checkState(s) {
+	case domain.ChecksPassing:
+		return domain.JobSucceeded
+	case domain.ChecksFailing:
+		return domain.JobFailed
+	default:
+		return domain.JobPending
+	}
 }

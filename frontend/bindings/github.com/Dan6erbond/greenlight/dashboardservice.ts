@@ -44,6 +44,22 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
 }
 
 /**
+ * GetApprovalRules returns the approval rules behind the pull request's
+ * approvals, with one request.
+ */
+export function GetApprovalRules(key: $models.PullRequestKey): $CancellablePromise<domain$0.ApprovalRules> {
+    return $Call.ByID(3396267515, key);
+}
+
+/**
+ * GetChecks returns the runs and jobs behind the pull request's check
+ * status, with one request.
+ */
+export function GetChecks(key: $models.PullRequestKey): $CancellablePromise<domain$0.CheckRuns> {
+    return $Call.ByID(3647745630, key);
+}
+
+/**
  * GetFilesSinceReview returns the files that changed between the commit you
  * last reviewed and the head, with the lines changed in between. It costs
  * one comparison.

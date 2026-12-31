@@ -1,5 +1,7 @@
 import type { RowDetails } from "@/components/review/row-details";
 import { type DashboardItem, type DashboardPR, parseRepoKey } from "@/lib/api";
+import { ApprovalsPopover } from "./approvals-popover";
+import { ChecksPopover } from "./checks-popover";
 import { FilesSheet, FilesSinceReviewSheet } from "./files-sheet";
 
 /**
@@ -12,9 +14,12 @@ export function rowDetails(dashboardId: number) {
     const repo = parseRepoKey(item.repo.key);
     if (!repo) throw new Error(`${item.repo.key} is not a repo key`);
     const target = { dashboardId, repo, number: pr.number };
+    const approval = (pr.review ?? pr.mine)?.approval;
     return {
       files: (trigger) => <FilesSheet target={target} pr={pr} trigger={trigger} />,
       filesSinceReview: (trigger) => <FilesSinceReviewSheet target={target} pr={pr} trigger={trigger} />,
+      approvals: (trigger) => (approval ? <ApprovalsPopover target={target} pr={pr} approval={approval} trigger={trigger} /> : trigger),
+      checks: (trigger) => <ChecksPopover target={target} trigger={trigger} />,
     };
   };
 }

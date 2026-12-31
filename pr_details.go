@@ -72,16 +72,24 @@ func (s *DashboardService) cachedPR(ctx context.Context, key PullRequestKey) (do
 	return domain.RepoRef{}, domain.PullRequest{}, fmt.Errorf("pull request #%d is no longer open", key.Number)
 }
 
-// detailClient returns the client of the repo's account as T, one of the
-// optional interfaces of internal/provider/details.go. ok is false when the
-// forge cannot answer it.
-func detailClient[T any](ctx context.Context, s *DashboardService, ref domain.RepoRef) (client T, ok bool, err error) {
+// askForge has the client of a pull request's account answer through T, one
+// of the optional interfaces of internal/provider/details.go. A forge that
+// does not implement it cannot answer, which the error says.
+func askForge[T, R any](ctx context.Context, s *DashboardService, ref domain.RepoRef, call func(T) (R, error)) (R, error) {
+	var none R
 	c, err := s.registry.Client(ctx, ref.AccountRef())
 	if err != nil {
-		return client, false, errors.New(accountProblem(ref.AccountRef(), err))
+		return none, errors.New(accountProblem(ref.AccountRef(), err))
 	}
-	client, ok = c.(T)
-	return client, ok, nil
+	client, ok := c.(T)
+	if !ok {
+		return none, fmt.Errorf("%s does not offer this", ref.Host)
+	}
+	r, err := call(client)
+	if err != nil {
+		return none, errors.New(sentence(err.Error()))
+	}
+	return r, nil
 }
 
 // GetPullRequestFiles returns the pull request's changed files from the
@@ -103,16 +111,11 @@ func (s *DashboardService) GetFilesSinceReview(ctx context.Context, key PullRequ
 	if err != nil {
 		return PullRequestFiles{}, err
 	}
-	client, ok, err := detailClient[provider.RangeReader](ctx, s, ref)
+	since, err := askForge(ctx, s, ref, func(c provider.RangeReader) (domain.FileRange, error) {
+		return c.FilesSinceReview(ctx, ref, pr)
+	})
 	if err != nil {
 		return PullRequestFiles{}, err
-	}
-	if !ok {
-		return PullRequestFiles{}, fmt.Errorf("%s does not list the changes since a review", ref.Host)
-	}
-	since, err := client.FilesSinceReview(ctx, ref, pr)
-	if err != nil {
-		return PullRequestFiles{}, errors.New(sentence(err.Error()))
 	}
 	out := PullRequestFiles{Truncated: since.Truncated, WholeFiles: []string{}}
 	own := make(map[string]domain.ChangedFile, len(pr.Files))
@@ -168,4 +171,28 @@ func (s *DashboardService) fileRules(ctx context.Context, dashboardID int64, ref
 		return core.FileRules{}, err
 	}
 	return in.FileRules(store.CoreCategories(app.Categories), store.CoreCategories(categories)), nil
+}
+
+// GetApprovalRules returns the approval rules behind the pull request's
+// approvals, with one request.
+func (s *DashboardService) GetApprovalRules(ctx context.Context, key PullRequestKey) (domain.ApprovalRules, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return domain.ApprovalRules{}, err
+	}
+	return askForge(ctx, s, ref, func(c provider.ApprovalRuleReader) (domain.ApprovalRules, error) {
+		return c.ApprovalRules(ctx, ref, pr)
+	})
+}
+
+// GetChecks returns the runs and jobs behind the pull request's check
+// status, with one request.
+func (s *DashboardService) GetChecks(ctx context.Context, key PullRequestKey) (domain.CheckRuns, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return domain.CheckRuns{}, err
+	}
+	return askForge(ctx, s, ref, func(c provider.CheckReader) (domain.CheckRuns, error) {
+		return c.Checks(ctx, ref, pr)
+	})
 }

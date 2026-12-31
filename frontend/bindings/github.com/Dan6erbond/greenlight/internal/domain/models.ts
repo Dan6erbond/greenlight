@@ -29,6 +29,32 @@ export interface Account {
 }
 
 /**
+ * ApprovalCondition is something the base branch's rules ask of approvals.
+ */
+export enum ApprovalCondition {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ApprovalCodeOwners needs an approval by an owner of the changed files.
+     */
+    ApprovalCodeOwners = "code_owners",
+
+    /**
+     * ApprovalLastPush needs an approval by someone other than the last
+     * person to push.
+     */
+    ApprovalLastPush = "last_push",
+
+    /**
+     * ApprovalStaleDismissed drops approvals when new commits are pushed.
+     */
+    ApprovalStaleDismissed = "stale_dismissed",
+};
+
+/**
  * ApprovalRequirement is what a forge reports about the approvals a pull
  * request needs. The zero value (an empty Kind) means the provider did not
  * say, and counts as no approval required.
@@ -85,6 +111,43 @@ export enum ApprovalRequirementKind {
 };
 
 /**
+ * ApprovalRule is a named rule that asks a group of people for approvals.
+ */
+export interface ApprovalRule {
+    "name": string;
+
+    /**
+     * Required is the number of approvals the rule needs; 0 makes it
+     * optional.
+     */
+    "required": number;
+    "met": boolean;
+
+    /**
+     * ApprovedBy and Eligible are logins. Eligible is empty when anyone who
+     * may approve counts.
+     */
+    "approvedBy": string[] | null;
+    "eligible": string[] | null;
+}
+
+/**
+ * ApprovalRules are a pull request's approval rules.
+ */
+export interface ApprovalRules {
+    /**
+     * Rules are the named rules, each with its own number of approvals, on
+     * forges that have them.
+     */
+    "rules": ApprovalRule[] | null;
+
+    /**
+     * Conditions apply to the approvals as a whole.
+     */
+    "conditions": ApprovalCondition[] | null;
+}
+
+/**
  * Capabilities declare what a forge can report and take. Every provider declares its
  * default set, and each server carries its own copy, which a source (or later
  * an API client, after probing the server) may narrow: GitHub Enterprise
@@ -136,6 +199,34 @@ export interface Capabilities {
      * provider.ViewedMarker.
      */
     "markViewed": boolean;
+}
+
+/**
+ * CheckRun is a pipeline or workflow run with its jobs.
+ */
+export interface CheckRun {
+    "name": string;
+    "url": string;
+
+    /**
+     * State is empty for jobs that belong to no run.
+     */
+    "state": JobState;
+    "startedAt": string | null;
+    "finishedAt": string | null;
+    "jobs": Job[] | null;
+}
+
+/**
+ * CheckRuns are the runs behind a pull request's check status.
+ */
+export interface CheckRuns {
+    "runs": CheckRun[] | null;
+
+    /**
+     * Truncated is true when the forge has more jobs than were read.
+     */
+    "truncated": boolean;
 }
 
 /**
@@ -221,6 +312,59 @@ export enum Filter {
      */
     FilterNotMine = "not_mine",
     FilterAllOpen = "all_open",
+};
+
+/**
+ * Job is one job of a run, or an external status.
+ */
+export interface Job {
+    "name": string;
+
+    /**
+     * Stage is the pipeline stage; empty on forges without stages.
+     */
+    "stage": string;
+
+    /**
+     * Description is the status's own text, where the forge has one.
+     */
+    "description": string;
+    "url": string;
+    "state": JobState;
+    "startedAt": string | null;
+    "finishedAt": string | null;
+
+    /**
+     * MayFail is true when the run passes even if the job fails.
+     */
+    "mayFail": boolean;
+}
+
+/**
+ * JobState is the state of a job or of a run of jobs.
+ */
+export enum JobState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    JobSucceeded = "succeeded",
+    JobFailed = "failed",
+    JobRunning = "running",
+    JobPending = "pending",
+    JobCanceled = "canceled",
+    JobSkipped = "skipped",
+
+    /**
+     * JobManual waits for someone to start it.
+     */
+    JobManual = "manual",
+
+    /**
+     * JobNeutral finished without a verdict.
+     */
+    JobNeutral = "neutral",
 };
 
 /**

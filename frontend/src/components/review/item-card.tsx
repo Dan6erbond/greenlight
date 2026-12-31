@@ -52,7 +52,7 @@ export function ItemCard({
   const caps = item.repo.capabilities;
   const row = (pr: DashboardPR, repo?: { name: string; url: string }) =>
     mode === domain.DashboardMode.ModeMyPRs ? (
-      <MyPRRow pr={pr} caps={caps} repo={repo} />
+      <MyPRRow pr={pr} caps={caps} repo={repo} details={details(item, pr)} />
     ) : (
       <ReviewingRow
         pr={pr}

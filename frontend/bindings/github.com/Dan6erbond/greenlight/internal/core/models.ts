@@ -370,6 +370,7 @@ export interface PRReview {
      * as in "My PRs" mode.
      */
     "approval": ApprovalStatus;
+    "reviewers": domain$0.Reviewer[] | null;
 
     /**
      * LastReview is your last review (time, reviewed commit, "changes since"

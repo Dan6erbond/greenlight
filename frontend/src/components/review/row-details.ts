@@ -12,4 +12,8 @@ export interface RowDetails {
   files: Opener;
   /** The files changed since your last review. */
   filesSinceReview: Opener;
+  /** The reviewers and the approval rules. */
+  approvals: Opener;
+  /** The runs and jobs behind the check status. */
+  checks: Opener;
 }

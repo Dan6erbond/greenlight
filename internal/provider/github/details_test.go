@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -44,5 +45,70 @@ func TestFilesSinceReviewListsOnlyThePullRequestsOwnFiles(t *testing.T) {
 	}
 	if len(fake.rest) != 1 {
 		t.Errorf("requests = %v, want one comparison", fake.rest)
+	}
+}
+
+func TestApprovalConditionsComeFromRulesetsAndProtection(t *testing.T) {
+	fake := newFake(t)
+	fake.repos["o/r"] = nil
+	fake.details = map[string]map[string]any{"ApprovalRules": {"baseRef": map[string]any{
+		"rules": map[string]any{"nodes": []any{
+			map[string]any{"parameters": nil},
+			map[string]any{"parameters": map[string]any{}}, // another kind of rule
+			map[string]any{"parameters": map[string]any{"requireCodeOwnerReview": true}},
+		}},
+		"branchProtectionRule": map[string]any{"dismissesStaleReviews": true},
+	}}}
+	h := newHarness(t, fake, capabilities("github.com"))
+	got, err := h.client.ApprovalRules(context.Background(), h.repo, reviewedPR())
+	if err != nil || !slices.Equal(got.Conditions, []domain.ApprovalCondition{domain.ApprovalCodeOwners, domain.ApprovalStaleDismissed}) {
+		t.Errorf("conditions = %v, %v", got.Conditions, err)
+	}
+	fake.details["ApprovalRules"] = map[string]any{"baseRef": nil}
+	if got, err := h.client.ApprovalRules(context.Background(), h.repo, reviewedPR()); err != nil || len(got.Conditions) != 0 {
+		t.Errorf("without a base branch: %v, %v", got.Conditions, err)
+	}
+}
+
+func TestChecksGroupJobsByWorkflowRun(t *testing.T) {
+	fake := newFake(t)
+	fake.repos["o/r"] = nil
+	actions := map[string]any{"id": "S1", "status": "COMPLETED", "conclusion": "FAILURE", "app": map[string]any{"name": "GitHub Actions"},
+		"workflowRun": map[string]any{"url": "https://github.com/o/r/actions/runs/1", "workflow": map[string]any{"name": "CI"}}}
+	run := func(name, status, conclusion, start, end string, suite map[string]any) map[string]any {
+		m := map[string]any{"__typename": "CheckRun", "name": name, "status": status, "conclusion": nil, "startedAt": start,
+			"completedAt": nil, "detailsUrl": "https://ci/" + name, "url": "https://github.com/" + name, "checkSuite": suite}
+		if conclusion != "" {
+			m["conclusion"], m["completedAt"] = conclusion, end
+		}
+		return m
+	}
+	fake.details = map[string]map[string]any{"Checks": {"statusCheckRollup": map[string]any{"contexts": map[string]any{
+		"pageInfo": map[string]any{"hasNextPage": false},
+		"nodes": []any{
+			run("build", "COMPLETED", "SUCCESS", "2026-12-08T10:00:00Z", "2026-12-08T10:02:00Z", actions),
+			map[string]any{"__typename": "StatusContext", "context": "coverage", "description": "81%", "state": "SUCCESS", "targetUrl": "https://cov"},
+			run("test", "COMPLETED", "FAILURE", "2026-12-08T10:01:00Z", "2026-12-08T10:06:00Z", actions),
+			run("scan", "IN_PROGRESS", "", "2026-12-08T10:01:00Z", "", map[string]any{"id": "S2", "status": "IN_PROGRESS", "url": "https://github.com/s2", "app": map[string]any{"name": "Scanner"}}),
+		},
+	}}}}
+	h := newHarness(t, fake, capabilities("github.com"))
+	got, err := h.client.Checks(context.Background(), h.repo, reviewedPR())
+	if err != nil || len(got.Runs) != 3 || got.Truncated {
+		t.Fatalf("checks = %+v, %v", got, err)
+	}
+	ci := got.Runs[0]
+	if ci.Name != "CI" || ci.State != domain.JobFailed || ci.URL != "https://github.com/o/r/actions/runs/1" || len(ci.Jobs) != 2 ||
+		ci.StartedAt == nil || ci.FinishedAt == nil || ci.FinishedAt.Sub(*ci.StartedAt).Minutes() != 6 {
+		t.Errorf("workflow run = %+v", ci)
+	}
+	if s := got.Runs[1]; s.Name != "Scanner" || s.State != domain.JobRunning || s.FinishedAt != nil {
+		t.Errorf("app's run = %+v", s)
+	}
+	if s := got.Runs[2]; s.State != "" || len(s.Jobs) != 1 || s.Jobs[0].Description != "81%" || s.Jobs[0].State != domain.JobSucceeded {
+		t.Errorf("statuses = %+v", s)
+	}
+	if fake.count("Checks") != 1 {
+		t.Errorf("queries = %v, want one", fake.queries)
 	}
 }

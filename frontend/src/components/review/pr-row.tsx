@@ -3,7 +3,6 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
-  CircleDot,
   Clock,
   ExternalLink,
   GitBranch,
@@ -25,12 +24,13 @@ import {
   openInBrowser,
   type ThreadView,
 } from "@/lib/api";
+import { reviewerIcons } from "./approval-details";
 import { DetailButton } from "./detail-button";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
 import { filesViewed, linesSplit, reviewSegments } from "./lines-progress";
 import { ProgressBar, ProgressRing } from "./progress";
 import { actionLabel, ReadinessRing } from "./readiness";
-import type { RowDetails } from "./row-details";
+import type { Opener, RowDetails } from "./row-details";
 
 /** The colour of a status badge, from the theme's status tokens. */
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
@@ -97,32 +97,21 @@ function Fact({ icon: Icon, children, className }: { icon: typeof Clock; childre
   );
 }
 
-/** The CI state of a pull request, with a link to the failing job or the checks. */
-export function ChecksFact({ status }: { status: DashboardPR["checkStatus"] }) {
-  switch (status.state) {
-    case domain.CheckState.ChecksPassing:
-      return (
-        <Fact icon={CircleCheck} className="text-success">
-          {status.url ? <BrowserLink url={status.url}>Checks pass</BrowserLink> : "Checks pass"}
-        </Fact>
-      );
-    case domain.CheckState.ChecksFailing: {
-      const url = status.failingUrl || status.url;
-      return (
-        <Fact icon={CircleAlert} className="text-danger">
-          {url ? <BrowserLink url={url}>Checks fail</BrowserLink> : "Checks fail"}
-        </Fact>
-      );
-    }
-    case domain.CheckState.ChecksPending:
-      return (
-        <Fact icon={LoaderCircle} className="text-warning">
-          {status.url ? <BrowserLink url={status.url}>Checks running</BrowserLink> : "Checks running"}
-        </Fact>
-      );
-    default:
-      return null;
-  }
+const checkFacts: Record<string, { icon: typeof Clock; className: string; text: string }> = {
+  [domain.CheckState.ChecksPassing]: { icon: CircleCheck, className: "text-success", text: "Checks pass" },
+  [domain.CheckState.ChecksFailing]: { icon: CircleAlert, className: "text-danger", text: "Checks fail" },
+  [domain.CheckState.ChecksPending]: { icon: LoaderCircle, className: "text-warning", text: "Checks running" },
+};
+
+/** The CI state of a pull request, which `open` makes open the runs and jobs behind it. */
+export function ChecksFact({ status, open }: { status: DashboardPR["checkStatus"]; open: Opener }) {
+  const fact = checkFacts[status.state];
+  if (!fact) return null;
+  return (
+    <Fact icon={fact.icon} className={fact.className}>
+      {open(<DetailButton>{fact.text}</DetailButton>)}
+    </Fact>
+  );
 }
 
 /** Approvals against the requirement that applies, in words. */
@@ -143,14 +132,14 @@ export function approvalText(a: ApprovalStatus): { text: string; tone: Tone } {
   }
 }
 
-function ApprovalFact({ approval }: { approval: ApprovalStatus }) {
+function ApprovalFact({ approval, open }: { approval: ApprovalStatus; open: Opener }) {
   const { text, tone } = approvalText(approval);
   return (
     <Fact
       icon={approval.changesRequested ? X : Check}
       className={tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : undefined}
     >
-      {text}
+      {open(<DetailButton>{text}</DetailButton>)}
     </Fact>
   );
 }
@@ -330,8 +319,8 @@ export function ReviewingRow({
               {plural(t.excludedFiles, "file")} ignored ({formatCount(t.excludedLines)} lines)
             </span>
           ) : null}
-          <ChecksFact status={pr.checkStatus} />
-          <ApprovalFact approval={r.approval} />
+          <ChecksFact status={pr.checkStatus} open={details.checks} />
+          <ApprovalFact approval={r.approval} open={details.approvals} />
           {r.lastReview && isKnownTime(r.lastReview.at) ? (
             <span>Your last review {ago(r.lastReview.at, now)}</span>
           ) : null}
@@ -346,20 +335,14 @@ export function ReviewingRow({
   );
 }
 
-const reviewerIcons: Record<string, { icon: typeof Check; className: string; label: string }> = {
-  [domain.ReviewerState.ReviewerApproved]: { icon: Check, className: "text-success", label: "approved" },
-  [domain.ReviewerState.ReviewerChangesRequested]: { icon: X, className: "text-danger", label: "requested changes" },
-  [domain.ReviewerState.ReviewerCommented]: { icon: MessageSquare, className: "text-muted-foreground", label: "commented" },
-  [domain.ReviewerState.ReviewerPending]: { icon: CircleDot, className: "text-muted-foreground", label: "has not reviewed yet" },
-};
-
 /**
  * One of your pull requests on a "My PRs" dashboard: merge readiness as a
  * circle with the checks in its popover, what it needs from you, the
  * reviewers and their verdicts, threads, checks, conflicts, commits behind
  * where the forge reports them, and how long since a reviewer last acted.
+ * `details` is what its figures open.
  */
-export function MyPRRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilities; repo?: RepoLabel }) {
+export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Capabilities; repo?: RepoLabel; details: RowDetails }) {
   const now = useNow();
   const m = pr.mine;
   const noActivity = pr.waitingSince === pr.createdAt;
@@ -421,13 +404,13 @@ export function MyPRRow({ pr, caps, repo }: { pr: DashboardPR; caps: Capabilitie
             ) : (
               <span>No reviewers yet</span>
             )}
-            <ApprovalFact approval={m.approval} />
+            <ApprovalFact approval={m.approval} open={details.approvals} />
             {caps.threadResolution && m.openThreads + m.resolvedThreads > 0 ? (
               <Fact icon={MessageSquare}>
                 {formatCount(m.openThreads)} open, {formatCount(m.resolvedThreads)} resolved
               </Fact>
             ) : null}
-            <ChecksFact status={pr.checkStatus} />
+            <ChecksFact status={pr.checkStatus} open={details.checks} />
             {caps.commitsBehind && m.commitsBehind > 0 ? (
               <span>
                 {plural(m.commitsBehind, "commit")} behind {pr.baseBranch}

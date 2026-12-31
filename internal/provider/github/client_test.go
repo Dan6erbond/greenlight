@@ -28,8 +28,11 @@ import (
 // fakeGitHub answers the REST and GraphQL requests the client sends, from
 // hand-built pull requests.
 type fakeGitHub struct {
-	t  *testing.T
-	mu sync.Mutex
+	// details are the nodes that the popovers' and sheets' queries return,
+	// by query name.
+	details map[string]map[string]any
+	t       *testing.T
+	mu      sync.Mutex
 	// repos maps "owner/name" to the GraphQL ids of its open pull requests.
 	repos map[string][]string
 	// prs are the pull requests as prFragment selects them, by id.
@@ -229,7 +232,11 @@ func (f *fakeGitHub) graphql(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{"rateLimit": map[string]any{"cost": 1, "remaining": 4999, "resetAt": "2026-12-09T12:00:00Z"}}
 	var kind string
+	name, _, _ := strings.Cut(strings.TrimPrefix(req.Query, "query "), "(")
 	switch q := req.Query; {
+	case f.details[name] != nil:
+		kind = name
+		data["node"] = f.details[name]
 	case strings.Contains(q, "after: $after"):
 		kind = "page"
 		id, after := req.Variables["id"].(string), req.Variables["after"].(string)

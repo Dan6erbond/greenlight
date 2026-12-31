@@ -879,6 +879,10 @@ function pullRequestFiles(f: PullRequestFilesModel): PullRequestFiles {
   return { ...f, files: f.files ?? [], wholeFiles: f.wholeFiles ?? [] };
 }
 
+export type ApprovalRules = { rules: domain.ApprovalRule[]; conditions: domain.ApprovalCondition[] };
+export type Job = domain.Job;
+export type CheckRuns = Omit<domain.CheckRuns, "runs"> & { runs: domain.CheckRun[] };
+
 /** The changed files of a pull request, from Go's cache. */
 export const pullRequestFilesQuery = (t: PullRequestKey) =>
   queryOptions({
@@ -894,6 +898,30 @@ export const filesSinceReviewQuery = (t: PullRequestKey, pr: DashboardPR) =>
   queryOptions({
     queryKey: detailKeys.of(t, "files-since-review", t.dashboardId, pr.review?.lastReview?.changesSinceUrl),
     queryFn: async ({ signal }) => pullRequestFiles(await DashboardService.GetFilesSinceReview(t).cancelOn(signal)),
+    retry: false,
+  });
+
+/** The approval rules of a pull request: one request. */
+export const approvalRulesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "approval-rules"),
+    queryFn: async ({ signal }): Promise<ApprovalRules> => {
+      const r = await DashboardService.GetApprovalRules(t).cancelOn(signal);
+      return { rules: r.rules ?? [], conditions: r.conditions ?? [] };
+    },
+    retry: false,
+  });
+
+/** The runs and jobs behind a pull request's check status: one request. */
+export const checksQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "checks"),
+    queryFn: async ({ signal }): Promise<CheckRuns> => {
+      const c = await DashboardService.GetChecks(t).cancelOn(signal);
+      return { ...c, runs: c.runs ?? [] };
+    },
+    // Jobs move quickly while they run.
+    staleTime: 10_000,
     retry: false,
   });
 
