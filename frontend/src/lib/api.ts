@@ -709,8 +709,9 @@ function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], 
   return client.invalidateQueries({
     predicate: (q) =>
       (isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k)))) ||
-      // The files come from the same cache.
-      (q.queryKey[0] === detailKeys.all[0] && q.queryKey[3] === "files" && synced.has(String(q.queryKey[1]))),
+      // A pull request's details belong to the state just synced. Only open
+      // ones load again now. The author and repo cards keep their own time.
+      (q.queryKey[0] === detailKeys.all[0] && typeof q.queryKey[2] === "number" && synced.has(String(q.queryKey[1]))),
   });
 }
 

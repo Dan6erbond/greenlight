@@ -64,6 +64,8 @@ type CheckRuns struct {
 	Runs []CheckRun `json:"runs"`
 	// Truncated is true when the forge has more jobs than were read.
 	Truncated bool `json:"truncated"`
+	// Unreadable is true when the account may not read some of the jobs.
+	Unreadable bool `json:"unreadable"`
 }
 
 // CheckRun is a pipeline or workflow run with its jobs.

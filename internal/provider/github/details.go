@@ -183,6 +183,10 @@ func (c *Client) Checks(ctx context.Context, _ domain.RepoRef, pr domain.PullReq
 	var statuses []domain.Job
 	suites := map[string]int{}
 	for _, n := range d.StatusCheckRollup.Contexts.Nodes {
+		if n.Typename == "" { // null, for a check the token may not read
+			out.Unreadable = true
+			continue
+		}
 		if n.Typename == "StatusContext" {
 			statuses = append(statuses, domain.Job{Name: n.Context, Description: n.Description, URL: n.TargetURL, State: statusState(n.State)})
 			continue

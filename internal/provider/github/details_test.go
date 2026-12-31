@@ -90,11 +90,12 @@ func TestChecksGroupJobsByWorkflowRun(t *testing.T) {
 			map[string]any{"__typename": "StatusContext", "context": "coverage", "description": "81%", "state": "SUCCESS", "targetUrl": "https://cov"},
 			run("test", "COMPLETED", "FAILURE", "2026-12-08T10:01:00Z", "2026-12-08T10:06:00Z", actions),
 			run("scan", "IN_PROGRESS", "", "2026-12-08T10:01:00Z", "", map[string]any{"id": "S2", "status": "IN_PROGRESS", "url": "https://github.com/s2", "app": map[string]any{"name": "Scanner"}}),
+			nil, // a check the token may not read
 		},
 	}}}}
 	h := newHarness(t, fake, capabilities("github.com"))
 	got, err := h.client.Checks(context.Background(), h.repo, reviewedPR())
-	if err != nil || len(got.Runs) != 3 || got.Truncated {
+	if err != nil || len(got.Runs) != 3 || got.Truncated || !got.Unreadable {
 		t.Fatalf("checks = %+v, %v", got, err)
 	}
 	ci := got.Runs[0]

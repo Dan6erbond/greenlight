@@ -20,7 +20,7 @@ const order = Object.keys(states);
 
 /** Pipelines or workflow runs with their jobs, those that need attention first. */
 export function CheckRunList({ checks }: { checks: CheckRuns }) {
-  if (checks.runs.length === 0) return <p className="text-muted-foreground">No checks ran on the latest commit.</p>;
+  if (checks.runs.length === 0 && !checks.unreadable) return <p className="text-muted-foreground">No checks ran on the latest commit.</p>;
   return (
     <div className="flex flex-col gap-3">
       {checks.runs.map((run, i) => (
@@ -58,6 +58,7 @@ export function CheckRunList({ checks }: { checks: CheckRuns }) {
           </ul>
         </section>
       ))}
+      {checks.unreadable ? <p className="text-xs text-muted-foreground">Your account may not read some of the checks.</p> : null}
       {checks.truncated ? <p className="text-xs text-muted-foreground">There are more jobs than shown here.</p> : null}
     </div>
   );

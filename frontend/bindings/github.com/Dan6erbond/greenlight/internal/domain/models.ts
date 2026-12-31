@@ -291,6 +291,11 @@ export interface CheckRuns {
      * Truncated is true when the forge has more jobs than were read.
      */
     "truncated": boolean;
+
+    /**
+     * Unreadable is true when the account may not read some of the jobs.
+     */
+    "unreadable": boolean;
 }
 
 /**

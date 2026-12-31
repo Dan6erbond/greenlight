@@ -11,7 +11,16 @@ export function HoverDetails({ trigger, children }: { trigger: ReactElement; chi
   const id = useId();
   return (
     <HoverCard openDelay={500}>
-      <HoverCardTrigger asChild aria-describedby={id} tabIndex={0}>
+      <HoverCardTrigger
+        asChild
+        aria-describedby={id}
+        tabIndex={0}
+        // A click leaves the focus here, and the window hands it back when the
+        // user returns from the browser; only the keyboard's focus opens the card.
+        onFocus={(e) => {
+          if (!e.currentTarget.matches(":focus-visible")) e.preventDefault();
+        }}
+      >
         {trigger}
       </HoverCardTrigger>
       <HoverCardContent

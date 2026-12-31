@@ -45,7 +45,8 @@ const toneClasses: Record<Tone, string> = {
 
 export function StatusBadge({ tone, children, title }: { tone: Tone; children: ReactNode; title?: string }) {
   return (
-    <Badge variant="outline" className={toneClasses[tone]} title={title}>
+    // Some hold a button, whose focus ring and underline reach past the badge.
+    <Badge variant="outline" className={cn("overflow-visible", toneClasses[tone])} title={title}>
       {children}
     </Badge>
   );
