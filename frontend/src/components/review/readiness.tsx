@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { core, type DashboardPR, domain, type ReadinessCheck } from "@/lib/api";
 import { percent, plural } from "./format";
 import { useRowTabIndex } from "./list-navigation";
+import { BrowserLink } from "./pr-row";
 import { ProgressRing, progressSegments } from "./progress";
 
 type Mine = NonNullable<DashboardPR["mine"]>;
@@ -34,15 +35,22 @@ export function ReadinessRing({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
   );
 }
 
+/** How many other pull requests the forge wants merged first. */
+export function blockerCount(mine: Mine): number {
+  return (mine.blockedBy?.length ?? 0) + mine.hiddenBlockers;
+}
+
 function ReadinessDetails({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="font-medium">
         {mine.readyToMerge
           ? "Ready to merge"
-          : mine.blockedByBelow
-            ? "Ready, once the pull request below is merged"
-            : `Merge readiness ${percent(mine.readiness)}%`}
+          : mine.ready && blockerCount(mine) > 0
+            ? "Ready, once what blocks it is merged"
+            : mine.blockedByBelow
+              ? "Ready, once the pull request below is merged"
+              : `Merge readiness ${percent(mine.readiness)}%`}
       </p>
       <ul className="flex flex-col gap-2" aria-label="Merge checks">
         {mine.checks?.map((c) => {
@@ -62,6 +70,21 @@ function ReadinessDetails({ pr, mine }: { pr: DashboardPR; mine: Mine }) {
           );
         })}
       </ul>
+      {blockerCount(mine) > 0 ? (
+        <div>
+          <p className="text-muted-foreground">Can only be merged after:</p>
+          <ul aria-label="Blocked by">
+            {mine.blockedBy?.map((b) => (
+              <li key={b.url}>
+                <BrowserLink url={b.url} className="[overflow-wrap:anywhere]">
+                  {b.title}
+                </BrowserLink>
+              </li>
+            ))}
+            {mine.hiddenBlockers > 0 ? <li>{plural(mine.hiddenBlockers, "pull request")} your account cannot see</li> : null}
+          </ul>
+        </div>
+      ) : null}
       {pr.draft && mine.ready ? (
         <p className="text-xs text-muted-foreground">Every check passes, but a draft can only be merged once it is marked as ready.</p>
       ) : null}
@@ -114,6 +137,8 @@ function describeCheck(c: ReadinessCheck, pr: DashboardPR, mine: Mine): { label:
           return { label: "Checks fail", waitsOn: "Waits on you to fix them." };
         case domain.CheckState.ChecksPending:
           return { label: "Checks are running", waitsOn: "Waits on the checks to finish." };
+        case domain.CheckState.ChecksManual:
+          return { label: "Checks wait for a manual job", waitsOn: "Waits on someone to start it." };
         case domain.CheckState.ChecksPassing:
           return { label: "Checks pass" };
         default:

@@ -49,7 +49,9 @@ func (*Provider) Name() string { return "GitLab" }
 // version you last reviewed. It has no native stacks, reports the required
 // approval count and whether the merge request is approved (approvals_left,
 // which covers approval rules such as code owners), resolves discussions and
-// reports commits behind (diverged commits). The set is the same for every
+// reports commits behind (diverged commits). It reports the merge requests
+// that block another one, which GitLab offers from the Premium tier on; on
+// GitLab Free none has any. The set is the same for every
 // server: the client does not probe the server's edition or version, and
 // assumes GitLab 19.2 Enterprise Edition. On GitLab Free, which has no
 // approval rules, approvalsRequired reads 0, so the requirement shows as a
@@ -62,6 +64,7 @@ func (*Provider) Capabilities() domain.Capabilities {
 		ApprovalVerdict:  true,
 		ThreadResolution: true,
 		CommitsBehind:    true,
+		Blockers:         true,
 	}
 }
 

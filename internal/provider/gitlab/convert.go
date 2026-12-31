@@ -289,6 +289,23 @@ func mergeState(conflicts bool, detailed string) domain.MergeState {
 	}
 }
 
+// blockers sets which merge requests GitLab wants merged before this one. A
+// closed one still blocks. They come from the listing, because merging one
+// does not move the updatedAt of those it blocks.
+func (g gqlListed) blockers(pr *domain.PullRequest) {
+	pr.BlockedBy, pr.HiddenBlockers = nil, 0
+	b := g.BlockingMergeRequests
+	if b == nil {
+		return
+	}
+	pr.HiddenBlockers = b.HiddenCount
+	for _, mr := range b.VisibleMergeRequests {
+		if mr.State != "merged" {
+			pr.BlockedBy = append(pr.BlockedBy, domain.Blocker{Title: mr.Title, URL: mr.WebURL})
+		}
+	}
+}
+
 func checkState(p *pipeline) domain.CheckState {
 	if p == nil {
 		return domain.ChecksNone
@@ -302,12 +319,12 @@ func checkState(p *pipeline) domain.CheckState {
 		return domain.ChecksNone
 	case "MANUAL":
 		// Blocked on a manual job, possibly after a job that may not fail
-		// failed. The listing does not read the jobs, so there it stays
-		// pending (see patchVolatile).
+		// failed. The listing does not read the jobs, so it cannot tell (see
+		// patchVolatile).
 		if p.Jobs != nil && slices.ContainsFunc(p.Jobs.Nodes, func(j job) bool { return !j.AllowFailure }) {
 			return domain.ChecksFailing
 		}
-		return domain.ChecksPending
+		return domain.ChecksManual
 	default:
 		// CREATED, WAITING_FOR_RESOURCE, PREPARING, WAITING_FOR_CALLBACK,
 		// PENDING, RUNNING and SCHEDULED.

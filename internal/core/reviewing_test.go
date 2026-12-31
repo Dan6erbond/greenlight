@@ -142,6 +142,9 @@ func TestReviewingReReviewAndAuthorReply(t *testing.T) {
 		{"reviewed, lines changed since", newPR(1, lastReview(85)), true, 85, 0, 0},
 		// The head moved, but the forge could not count by how much.
 		{"reviewed, count unknown", newPR(1, lastReviewUncounted()), true, -1, 0, 0},
+		{"reviewed, only an image changed since", newPR(1, lastReview(0), func(p *domain.PullRequest) {
+			p.ChangesSinceReview = &domain.FileRange{Files: []domain.RangeFile{{Path: "logo.png"}}}
+		}), true, -1, 0, 0},
 		{
 			"author replied in my unresolved thread",
 			newPR(1, thread(domain.Thread{ID: "t", StartedByMe: true, LastCommentAuthor: "Alice"})),

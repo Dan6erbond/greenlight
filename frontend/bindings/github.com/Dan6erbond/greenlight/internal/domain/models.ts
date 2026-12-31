@@ -193,6 +193,15 @@ export interface ApprovalRules {
 }
 
 /**
+ * Blocker is an open pull request, of any repo, that must be merged before
+ * another one.
+ */
+export interface Blocker {
+    "title": string;
+    "url": string;
+}
+
+/**
  * BranchInfo describes a pull request's two branches.
  */
 export interface BranchInfo {
@@ -258,6 +267,12 @@ export interface Capabilities {
     "commitsBehind": boolean;
 
     /**
+     * Blockers is true when the forge reports which other pull requests must
+     * be merged before a pull request.
+     */
+    "blockers": boolean;
+
+    /**
      * MarkViewed is true when Greenlight can mark a pull request's files as
      * viewed on the forge. The clients of such a server implement
      * provider.ViewedMarker.
@@ -311,6 +326,12 @@ export enum CheckState {
     ChecksPassing = "passing",
     ChecksFailing = "failing",
     ChecksPending = "pending",
+
+    /**
+     * ChecksManual: nothing runs, and the rest waits for someone to start a
+     * job. It is not passed.
+     */
+    ChecksManual = "manual",
     ChecksNone = "none",
 };
 

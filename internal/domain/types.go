@@ -142,7 +142,14 @@ type PullRequest struct {
 
 	Files []ChangedFile `json:"files"`
 	// LastReview is the account's own last review; nil if it never reviewed.
-	LastReview  *LastReview `json:"lastReview"`
+	LastReview *LastReview `json:"lastReview"`
+	// ChangesSinceReview is what changed between the commit of LastReview and
+	// the head, for a provider that infers the viewed files from it (see
+	// ViewedFilesInferred): those files are the ones not viewed, and
+	// LastReview.LinesChangedSince is the sum of its lines. Nil when it is not
+	// known or nothing was pushed since the review.
+	ChangesSinceReview *FileRange `json:"changesSinceReview"`
+
 	Reviewers   []Reviewer  `json:"reviewers"`
 	Threads     []Thread    `json:"threads"`
 	CheckStatus CheckStatus `json:"checkStatus"`
@@ -162,6 +169,12 @@ type PullRequest struct {
 	// against, so a provider that has to count it with an extra request knows
 	// when the count went stale; empty when the provider does not track it.
 	BaseSHA string `json:"baseSha"`
+	// BlockedBy are the pull requests that must be merged before this one,
+	// and HiddenBlockers counts those the account may not see. Merged ones are
+	// left out. Both are empty when the forge does not report them (see
+	// Capabilities.Blockers).
+	BlockedBy      []Blocker `json:"blockedBy"`
+	HiddenBlockers int       `json:"hiddenBlockers"`
 
 	// AuthorURL, BaseBranchURL and HeadBranchURL are the web pages of the
 	// author's profile and of the target and source branches; empty when the
@@ -171,6 +184,13 @@ type PullRequest struct {
 	AuthorURL     string `json:"authorUrl"`
 	BaseBranchURL string `json:"baseBranchUrl"`
 	HeadBranchURL string `json:"headBranchUrl"`
+}
+
+// Blocker is an open pull request, of any repo, that must be merged before
+// another one.
+type Blocker struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
 }
 
 // ApprovalRequirement is what a forge reports about the approvals a pull

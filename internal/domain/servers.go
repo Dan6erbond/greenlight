@@ -28,6 +28,9 @@ type Capabilities struct {
 	// CommitsBehind is true when the forge reports how many commits a pull
 	// request's head is behind its base branch.
 	CommitsBehind bool `json:"commitsBehind"`
+	// Blockers is true when the forge reports which other pull requests must
+	// be merged before a pull request.
+	Blockers bool `json:"blockers"`
 	// MarkViewed is true when Greenlight can mark a pull request's files as
 	// viewed on the forge. The clients of such a server implement
 	// provider.ViewedMarker.

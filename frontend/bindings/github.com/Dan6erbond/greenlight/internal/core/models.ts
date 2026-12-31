@@ -331,9 +331,17 @@ export interface PRMine {
     "blockedByBelow": boolean;
 
     /**
+     * BlockedBy are the open pull requests the forge wants merged first, and
+     * HiddenBlockers counts those your account may not see. They are no
+     * readiness check, because nothing on this pull request resolves them.
+     */
+    "blockedBy": domain$0.Blocker[] | null;
+    "hiddenBlockers": number;
+
+    /**
      * ReadyToMerge is true when all checks pass and the pull request is
      * neither a draft, which the forges refuse to merge, nor blocked by one
-     * below, so it can be merged now.
+     * below or by another one, so it can be merged now.
      */
     "readyToMerge": boolean;
     "needsMyAction": boolean;
@@ -381,8 +389,9 @@ export interface PRReview {
 
     /**
      * LinesSinceReview is LastReview.LinesChangedSince when ReReview is true,
-     * and nil otherwise or when the count is unknown (the head moved since
-     * the review, but the forge could not count by how much). It counts
+     * and nil otherwise, when the count is unknown (the head moved since the
+     * review, but the forge could not count by how much), or when files changed
+     * without a changed line, such as an image. It counts
      * every changed line, ignored files included, because the provider
      * reports it as one number.
      */

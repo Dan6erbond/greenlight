@@ -64,35 +64,24 @@ func (c *Client) SearchRepos(ctx context.Context, query string) ([]domain.Repo, 
 	return out, nil
 }
 
-// GeneratedPatterns implements provider.Client. It reads the default
-// branch's head commit with a small GraphQL query and only fetches
-// .gitattributes again when the commit moved since the cached copy was read.
+// GeneratedPatterns implements provider.Client. It only fetches
+// .gitattributes again when the default branch moved since the cached copy
+// was read. The head commit comes from the listing of the ReviewItems call
+// before it, or from a small GraphQL query when there was none.
 func (c *Client) GeneratedPatterns(ctx context.Context, repo domain.RepoRef) ([]domain.GeneratedPattern, error) {
-	res, err := c.query(ctx, defaultHeadQuery, map[string]any{"p": repo.FullPath})
-	if err != nil {
-		return nil, fmt.Errorf("reading the default branch of %s: %w", repo.FullPath, err)
+	var head string
+	if h, ok := c.defaultHeads.LoadAndDelete(repo.Key()); ok {
+		head = h.(string)
+	} else {
+		var err error
+		if head, err = c.defaultHead(ctx, repo); err != nil {
+			return nil, err
+		}
 	}
-	var d struct {
-		Project *struct {
-			Repository *struct {
-				RootRef    string `json:"rootRef"`
-				LastCommit *struct {
-					SHA string `json:"sha"`
-				} `json:"lastCommit"`
-			} `json:"repository"`
-		} `json:"project"`
-	}
-	if err := json.Unmarshal(res.Data, &d); err != nil {
-		return nil, fmt.Errorf("reading GitLab's answer: %w", err)
-	}
-	if d.Project == nil {
-		return nil, fmt.Errorf("%s: %w", repo.FullPath, provider.ErrRepoNotFound)
-	}
-	if d.Project.Repository == nil || d.Project.Repository.LastCommit == nil || d.Project.Repository.LastCommit.SHA == "" {
+	if head == "" {
 		// An empty repo has no commits and no .gitattributes.
 		return []domain.GeneratedPattern{}, nil
 	}
-	head := d.Project.Repository.LastCommit.SHA
 	if ga, ok, err := c.deps.Cache.CachedGitAttributes(ctx, repo); err == nil && ok && ga.HeadSHA == head {
 		return patterns(ga.Content), nil
 	} else if err != nil {
@@ -100,7 +89,7 @@ func (c *Client) GeneratedPatterns(ctx context.Context, repo domain.RepoRef) ([]
 	}
 
 	var body []byte
-	err = c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
+	err := c.call(ctx, func(opts []gl.RequestOptionFunc) (*gl.Response, error) {
 		b, resp, err := c.api.RepositoryFiles.GetRawFile(repo.FullPath, ".gitattributes", &gl.GetRawFileOptions{Ref: gl.Ptr(head)}, opts...)
 		body = b
 		return resp, err
@@ -120,6 +109,34 @@ func (c *Client) GeneratedPatterns(ctx context.Context, repo domain.RepoRef) ([]
 		}
 	}
 	return patterns(content), nil
+}
+
+// defaultHead reads the head commit of a project's default branch; empty for
+// an empty repo.
+func (c *Client) defaultHead(ctx context.Context, repo domain.RepoRef) (string, error) {
+	res, err := c.query(ctx, defaultHeadQuery, map[string]any{"p": repo.FullPath})
+	if err != nil {
+		return "", fmt.Errorf("reading the default branch of %s: %w", repo.FullPath, err)
+	}
+	var d struct {
+		Project *struct {
+			Repository *struct {
+				LastCommit *struct {
+					SHA string `json:"sha"`
+				} `json:"lastCommit"`
+			} `json:"repository"`
+		} `json:"project"`
+	}
+	if err := json.Unmarshal(res.Data, &d); err != nil {
+		return "", fmt.Errorf("reading GitLab's answer: %w", err)
+	}
+	if d.Project == nil {
+		return "", fmt.Errorf("%s: %w", repo.FullPath, provider.ErrRepoNotFound)
+	}
+	if d.Project.Repository == nil || d.Project.Repository.LastCommit == nil {
+		return "", nil
+	}
+	return d.Project.Repository.LastCommit.SHA, nil
 }
 
 func patterns(content string) []domain.GeneratedPattern {

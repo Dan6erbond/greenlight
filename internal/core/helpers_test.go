@@ -25,6 +25,7 @@ var allCaps = domain.Capabilities{
 	ApprovalVerdict:  true,
 	ThreadResolution: true,
 	CommitsBehind:    true,
+	Blockers:         true,
 }
 
 func at(hours int) time.Time { return t0.Add(time.Duration(hours) * time.Hour) }

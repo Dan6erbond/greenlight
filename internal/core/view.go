@@ -232,8 +232,9 @@ type PRReview struct {
 	// link, lines changed since); nil if you never reviewed.
 	LastReview *domain.LastReview `json:"lastReview"`
 	// LinesSinceReview is LastReview.LinesChangedSince when ReReview is true,
-	// and nil otherwise or when the count is unknown (the head moved since
-	// the review, but the forge could not count by how much). It counts
+	// and nil otherwise, when the count is unknown (the head moved since the
+	// review, but the forge could not count by how much), or when files changed
+	// without a changed line, such as an image. It counts
 	// every changed line, ignored files included, because the provider
 	// reports it as one number.
 	LinesSinceReview *int `json:"linesSinceReview"`
@@ -306,9 +307,14 @@ type PRMine struct {
 	// BlockedByBelow is true for a pull request in a stack whose own checks
 	// all pass but whose base pull request (the one below) is still open.
 	BlockedByBelow bool `json:"blockedByBelow"`
+	// BlockedBy are the open pull requests the forge wants merged first, and
+	// HiddenBlockers counts those your account may not see. They are no
+	// readiness check, because nothing on this pull request resolves them.
+	BlockedBy      []domain.Blocker `json:"blockedBy"`
+	HiddenBlockers int              `json:"hiddenBlockers"`
 	// ReadyToMerge is true when all checks pass and the pull request is
 	// neither a draft, which the forges refuse to merge, nor blocked by one
-	// below, so it can be merged now.
+	// below or by another one, so it can be merged now.
 	ReadyToMerge bool `json:"readyToMerge"`
 
 	NeedsMyAction bool           `json:"needsMyAction"`

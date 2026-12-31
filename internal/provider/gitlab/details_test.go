@@ -11,6 +11,7 @@ import (
 func TestFilesSinceReviewCountsLinesFromTheDiffs(t *testing.T) {
 	fake := newFake(t)
 	fake.add("g/r", mrJSON(1, "head2", "2026-12-08T10:00:00Z"))
+	fake.project("g/r").versions["1"] = []map[string]any{version(20, "head2", "2026-12-07T10:00:00Z"), version(10, "head1", "2026-12-05T10:00:00Z")}
 	fake.project("g/r").compares["head1..head2"] = []map[string]any{
 		{"old_path": "main.go", "new_path": "main.go", "diff": "@@ -1 +1,2 @@\n-a\n+b\n+c\n"},
 		{"old_path": "big.go", "new_path": "big.go", "diff": "", "collapsed": true},

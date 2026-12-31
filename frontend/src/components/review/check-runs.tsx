@@ -36,6 +36,9 @@ export function CheckRunList({ checks }: { checks: CheckRuns }) {
               <Duration start={run.startedAt} end={run.finishedAt} />
             </span>
           </h3>
+          {run.state === domain.JobState.JobManual ? (
+            <p className="text-xs text-muted-foreground">Nothing is running. The pipeline waits for someone to start a manual job.</p>
+          ) : null}
           <ul className="flex flex-col">
             {(run.jobs ?? [])
               .toSorted((a, b) => rank(a) - rank(b))
