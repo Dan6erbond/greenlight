@@ -40,18 +40,13 @@ func (c *Client) FilesSinceReview(ctx context.Context, repo domain.RepoRef, pr d
 	if err != nil {
 		return domain.FileRange{}, fmt.Errorf("reading the diff versions: %w", err)
 	}
-	version := func(head string) *gl.MergeRequestDiffVersion {
-		i := slices.IndexFunc(versions, func(v *gl.MergeRequestDiffVersion) bool { return v.HeadCommitSHA == head })
-		if i < 0 {
-			return nil
-		}
-		return versions[i]
-	}
-	reviewed, latest := version(pr.LastReview.CommitSHA), version(pr.HeadSHA)
-	if reviewed == nil || latest == nil {
+	reviewed := reviewedVersion(versions, ownReview{At: pr.LastReview.At, SHA: pr.LastReview.CommitSHA})
+	// GitLab lists the versions newest first.
+	i := slices.IndexFunc(versions, func(v *gl.MergeRequestDiffVersion) bool { return v.HeadCommitSHA == pr.HeadSHA })
+	if reviewed == nil || i < 0 {
 		return domain.FileRange{}, provider.ErrNotComparable
 	}
-	return c.changesSince(ctx, repo.FullPath, pr.Number, reviewed, latest, pr.Files)
+	return c.changesSince(ctx, repo.FullPath, pr.Number, reviewed, versions[i], pr.Files)
 }
 
 // mergeRequest reads fields of one merge request into out with one GraphQL

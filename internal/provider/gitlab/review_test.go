@@ -477,3 +477,47 @@ func TestBlockingMergeRequestsComeFromTheListing(t *testing.T) {
 		t.Errorf("cached = %+v, want the blockers gone", cached)
 	}
 }
+
+// A new target branch gives the merge request files without moving its head,
+// and a new version with the same head commit.
+func TestNewTargetBranchAfterTheReviewShowsItsFiles(t *testing.T) {
+	for _, synced := range []bool{false, true} {
+		fake := newFake(t)
+		m := mrJSON(1, "head1", "2026-12-06T10:00:00Z")
+		stat := func(path string) map[string]any { return map[string]any{"path": path, "additions": 2, "deletions": 0} }
+		m["diffStats"] = []any{stat("own.go")}
+		m["discussions"] = map[string]any{"pageInfo": map[string]any{"hasNextPage": false}, "nodes": []any{
+			discussion("D1", true, false, diffNote("me", "2026-12-06T09:00:00Z", "head1")),
+		}}
+		fake.add("g/r", m)
+		p := fake.project("g/r")
+		p.versions["1"] = []map[string]any{rebased(version(10, "head1", "2026-12-05T10:00:00Z"), "below")}
+		h := newHarness(t, fake)
+		if synced {
+			if pr, err := h.pr1(t); err != nil || len(unviewed(pr)) != 0 {
+				t.Fatalf("not viewed = %v, %v; want none right after the review", unviewed(pr), err)
+			}
+		}
+
+		own, below := fileDiffJSON("own.go", "own.go", "@@ -0,0 +1,2 @@\n+a\n+b\n"), fileDiffJSON("below.go", "below.go", "@@ -0,0 +1,2 @@\n+c\n+d\n")
+		m["targetBranch"], m["updatedAt"] = "other", "2026-12-07T10:00:00Z"
+		m["diffStats"] = []any{stat("own.go"), stat("below.go")}
+		p.versions["1"] = append([]map[string]any{rebased(version(20, "head1", "2026-12-07T10:00:00Z"), "main1")}, p.versions["1"]...)
+		p.versionDiffs = map[string][]map[string]any{"10": {own}, "20": {own, below}}
+		pr, err := h.pr1(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := unviewed(pr); !slices.Equal(got, []string{"below.go"}) {
+			t.Errorf("synced before %v: not viewed = %v, want below.go", synced, got)
+		}
+		if n := pr.LastReview.LinesChangedSince; n == nil || *n != 2 {
+			t.Errorf("synced before %v: last review = %+v, want 2 lines", synced, pr.LastReview)
+		}
+		pr.ChangesSinceReview = nil
+		since, err := h.client.FilesSinceReview(context.Background(), h.repo, pr)
+		if err != nil || len(since.Files) != 1 || since.Files[0].Path != "below.go" {
+			t.Errorf("synced before %v: sheet = %+v, %v; want below.go", synced, since, err)
+		}
+	}
+}

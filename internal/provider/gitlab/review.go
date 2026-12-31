@@ -27,8 +27,8 @@ import (
 // a diff line (see reviewNote). A diff note names the head commit of the
 // version it was left on, which picks that version; a verdict is mapped to
 // the newest diff version created at or before it. When the snapshot in old
-// was built from the same review and the same head commit, and its result
-// is complete, the result is kept without asking GitLab again.
+// was built from the same review, head commit and target branch, and its
+// result is complete, the result is kept without asking GitLab again.
 //
 // The viewed files and the count of lines changed since both come from
 // PullRequest.ChangesSinceReview, which the snapshot keeps, so two versions
@@ -44,7 +44,7 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 		return
 	}
 	if old != nil && old.LastReview != nil && old.LastReview.At.Equal(rv.At) && old.HeadSHA == pr.HeadSHA &&
-		!incompleteReview(*old) {
+		old.BaseBranch == pr.BaseBranch && !incompleteReview(*old) {
 		lr := *old.LastReview
 		pr.LastReview, pr.ChangesSinceReview = &lr, old.ChangesSinceReview
 		viewed := map[string]bool{}
@@ -72,7 +72,9 @@ func (c *Client) fillLastReview(ctx context.Context, s *repoSync, pr *domain.Pul
 	// GitLab lists the versions newest first.
 	latest := versions[0]
 	lr.CommitSHA = reviewed.HeadCommitSHA
-	if reviewed.ID == latest.ID || reviewed.HeadCommitSHA == pr.HeadSHA {
+	// A new target branch makes a new version with the same head commit, which
+	// can have files the reviewed one did not.
+	if reviewed.ID == latest.ID || (reviewed.HeadCommitSHA == pr.HeadSHA && reviewed.BaseCommitSHA == latest.BaseCommitSHA) {
 		lr.LinesChangedSince = new(int)
 		for i := range pr.Files {
 			pr.Files[i].Viewed = true
@@ -244,15 +246,25 @@ func joinRenames(files []domain.ChangedFile, renames []rename) []domain.ChangedF
 }
 
 // reviewedVersion picks the diff version (newest first) a review was left
-// on: the newest one with the diff note's head commit or, for a verdict or
-// a head commit no version has, the newest one created at or before the
-// review. It returns nil when the review is older than every version.
+// on: the one with the diff note's head commit or, for a verdict or a head
+// commit no version has, the newest one created at or before the review. Of
+// several versions with the head commit, which a new target branch makes, it
+// takes the newest that is not newer than the review. It returns nil when the
+// review is older than every version.
 func reviewedVersion(versions []*gl.MergeRequestDiffVersion, rv ownReview) *gl.MergeRequestDiffVersion {
 	if rv.SHA != "" {
+		var found *gl.MergeRequestDiffVersion
 		for _, v := range versions {
-			if v.HeadCommitSHA == rv.SHA {
-				return v
+			if v.HeadCommitSHA != rv.SHA {
+				continue
 			}
+			found = v
+			if v.CreatedAt != nil && !v.CreatedAt.After(rv.At) {
+				break
+			}
+		}
+		if found != nil {
+			return found
 		}
 	}
 	for _, v := range versions {
@@ -390,6 +402,8 @@ func (c *Client) changesSince(ctx context.Context, project string, number int, r
 	if err != nil {
 		return out, err
 	}
+	overflow := strings.HasPrefix(reviewed.State, "overflow")
+	sameHead := reviewed.HeadCommitSHA == latest.HeadCommitSHA
 	for _, f := range files {
 		now, listed := after[f.Path]
 		then, known := before[f.Path]
@@ -397,9 +411,10 @@ func (c *Client) changesSince(ctx context.Context, project string, number int, r
 			then, known = before[now.OldPath]
 		}
 		switch {
-		case listed && !known && !strings.HasPrefix(reviewed.State, "overflow"):
+		case !known && (sameHead || listed && !overflow):
 			// The merge request did not change the file yet. A version past
-			// GitLab's limits (overflow) may just not list it.
+			// GitLab's limits (overflow) may just not list it, which the
+			// comparison can tell unless both have the same head commit.
 			out.Files = append(out.Files, domain.RangeFile{Path: f.Path, Additions: f.Additions, Deletions: f.Deletions})
 		case listed && known && now.readable() && then.readable():
 			if rf, ok := changedBetween(then, now); ok {
