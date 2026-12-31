@@ -4,6 +4,7 @@ import { ApprovalsPopover } from "./approvals-popover";
 import { ChecksPopover } from "./checks-popover";
 import { DiscussionsSheet } from "./discussions-sheet";
 import { FilesSheet, FilesSinceReviewSheet } from "./files-sheet";
+import { AuthorHoverCard, BranchHoverCard, RepoHoverCard } from "./hover-cards";
 
 /**
  * What the rows of a dashboard (dashboardId) or a repo page (0) open. Each
@@ -22,6 +23,10 @@ export function rowDetails(dashboardId: number) {
       approvals: (trigger) => (approval ? <ApprovalsPopover target={target} pr={pr} approval={approval} trigger={trigger} /> : trigger),
       checks: (trigger) => <ChecksPopover target={target} trigger={trigger} />,
       discussions: (trigger) => <DiscussionsSheet target={target} pr={pr} trigger={trigger} />,
+      author: (trigger) => <AuthorHoverCard target={target} pr={pr} trigger={trigger} />,
+      repo: (trigger) => <RepoHoverCard target={target} trigger={trigger} />,
+      headBranch: (trigger) => <BranchHoverCard target={target} pr={pr} side="head" trigger={trigger} />,
+      baseBranch: (trigger) => <BranchHoverCard target={target} pr={pr} side="base" trigger={trigger} />,
     };
   };
 }

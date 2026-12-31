@@ -92,3 +92,34 @@ func TestFilesSinceReviewKeepTheirState(t *testing.T) {
 		t.Errorf("whole files = %v", res.WholeFiles)
 	}
 }
+
+func (c *detailClientFake) Author(context.Context, domain.RepoRef, domain.PullRequest) (domain.Person, error) {
+	return domain.Person{Name: "Alice"}, nil
+}
+
+func (c *detailClientFake) RepoInfo(context.Context, domain.RepoRef, domain.PullRequest) (domain.RepoInfo, error) {
+	return domain.RepoInfo{DefaultBranch: "main"}, nil
+}
+
+func (c *detailClientFake) Branches(context.Context, domain.RepoRef, domain.PullRequest) (domain.BranchInfo, error) {
+	return domain.BranchInfo{}, nil
+}
+
+func TestCardsCountFromTheCache(t *testing.T) {
+	f := newDashboardFixture(t)
+	mine, other := pr(1, file("a.go", 1)), pr(2, file("b.go", 1))
+	other.PRs[0].Author = "someone-else"
+	third := pr(3, file("c.go", 1))
+	fake := &fakeClient{items: map[string][]domain.ReviewItem{"acme/app": {mine, other, third}}}
+	f.gh["me"] = fake
+	d := f.dashboard(t, domain.ModeReviewing, pin("github", "github.com", "me", "acme/app"))
+	f.sync(t, d.ID, false)
+	f.details = &detailClientFake{fakeClient: fake}
+	key := PullRequestKey{DashboardID: d.ID, Repo: appRepo, Number: 1}
+	if c, err := f.b.dashboards.GetAuthorCard(f.ctx, key); err != nil || c.Name != "Alice" || len(c.OpenPRs) != 2 {
+		t.Errorf("author = %+v, %v", c, err)
+	}
+	if c, err := f.b.dashboards.GetRepoCard(f.ctx, key); err != nil || c.DefaultBranch != "main" || c.OpenPRs != 3 {
+		t.Errorf("repo = %+v, %v", c, err)
+	}
+}

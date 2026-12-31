@@ -46,3 +46,11 @@ type CheckReader interface {
 type DiscussionReader interface {
 	Discussions(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) ([]domain.Discussion, error)
 }
+
+// CardReader reads what the hover cards on a pull request's author, repo and
+// branches show.
+type CardReader interface {
+	Author(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.Person, error)
+	RepoInfo(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.RepoInfo, error)
+	Branches(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.BranchInfo, error)
+}

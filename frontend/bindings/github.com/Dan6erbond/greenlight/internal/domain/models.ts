@@ -148,6 +148,25 @@ export interface ApprovalRules {
 }
 
 /**
+ * BranchInfo describes a pull request's two branches.
+ */
+export interface BranchInfo {
+    /**
+     * Head and Base are the latest commits of the source and target
+     * branches; nil when the forge no longer has the branch.
+     */
+    "head": Commit | null;
+    "base": Commit | null;
+
+    /**
+     * Ahead is the number of commits the pull request adds, Behind the
+     * number the target branch has gained since.
+     */
+    "ahead": number;
+    "behind": number;
+}
+
+/**
  * Capabilities declare what a forge can report and take. Every provider declares its
  * default set, and each server carries its own copy, which a source (or later
  * an API client, after probing the server) may narrow: GitHub Enterprise
@@ -277,6 +296,16 @@ export interface Comment {
      * before it is sanitized.
      */
     "html": string;
+}
+
+/**
+ * Commit is one commit of a branch.
+ */
+export interface Commit {
+    "sha": string;
+    "title": string;
+    "author": string;
+    "at": string;
 }
 
 /**

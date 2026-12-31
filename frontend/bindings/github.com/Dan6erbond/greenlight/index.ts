@@ -20,6 +20,7 @@ export {
 } from "./models.js";
 
 export type {
+    AuthorCard,
     AutostartState,
     DashboardData,
     DashboardMenuEvent,
@@ -33,6 +34,7 @@ export type {
     MarkViewedResult,
     PullRequestFiles,
     PullRequestKey,
+    RepoCard,
     RepoMenuEvent,
     RepoPageData,
     RepoPageSync,

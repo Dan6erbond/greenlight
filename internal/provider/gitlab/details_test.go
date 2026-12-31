@@ -120,3 +120,29 @@ func TestDiscussionsLeaveOutNotesAndPlainComments(t *testing.T) {
 		t.Errorf("discussion = %+v", d)
 	}
 }
+
+func TestCards(t *testing.T) {
+	fake := newFake(t)
+	fake.add("g/r", mrJSON(1, "head1", "2026-12-08T10:00:00Z"))
+	commit := map[string]any{"sha": "abc", "title": "Fix it", "authoredDate": "2026-12-08T10:00:00Z", "authorName": "Bob B", "author": map[string]any{"username": "bob"}}
+	mr := func(fields map[string]any) map[string]any { return map[string]any{"mergeRequest": fields} }
+	fake.details = map[string]map[string]any{
+		"Author":   mr(map[string]any{"author": map[string]any{"name": "Alice A", "avatarUrl": "/uploads/a.png"}}),
+		"RepoInfo": mr(map[string]any{"targetProject": map[string]any{"description": "A repo", "repository": map[string]any{"rootRef": "main"}}}),
+		"Branches": mr(map[string]any{"commitCount": 4, "commits": map[string]any{"nodes": []any{commit}},
+			"targetProject": map[string]any{"repository": map[string]any{"lastCommit": nil}}}),
+	}
+	fake.project("g/r").diverged["1"] = 9
+	h := newHarness(t, fake)
+	ctx, pr := context.Background(), domain.PullRequest{Number: 1, BaseBranch: "main"}
+	if p, err := h.client.Author(ctx, h.repo, pr); err != nil || p != (domain.Person{Name: "Alice A", AvatarURL: "https://gl.example.com/uploads/a.png"}) {
+		t.Errorf("author = %+v, %v", p, err)
+	}
+	if r, err := h.client.RepoInfo(ctx, h.repo, pr); err != nil || r != (domain.RepoInfo{Description: "A repo", DefaultBranch: "main"}) {
+		t.Errorf("repo = %+v, %v", r, err)
+	}
+	b, err := h.client.Branches(ctx, h.repo, pr)
+	if err != nil || b.Ahead != 4 || b.Behind != 9 || b.Base != nil || b.Head == nil || b.Head.Author != "bob" {
+		t.Errorf("branches = %+v, %v", b, err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	gl "gitlab.com/gitlab-org/api/client-go"
@@ -21,6 +22,7 @@ var (
 	_ provider.ApprovalRuleReader = (*Client)(nil)
 	_ provider.CheckReader        = (*Client)(nil)
 	_ provider.DiscussionReader   = (*Client)(nil)
+	_ provider.CardReader         = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -238,4 +240,85 @@ func (c *Client) Discussions(ctx context.Context, repo domain.RepoRef, pr domain
 		}
 		after = strconv.Quote(d.Discussions.PageInfo.EndCursor)
 	}
+}
+
+// Author implements provider.CardReader.
+func (c *Client) Author(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.Person, error) {
+	var d struct {
+		Author *struct {
+			Name      string `json:"name"`
+			AvatarURL string `json:"avatarUrl"`
+		} `json:"author"`
+	}
+	err := c.mergeRequest(ctx, "Author", repo, pr.Number, "author { name avatarUrl }", &d)
+	if err != nil || d.Author == nil {
+		return domain.Person{}, err
+	}
+	p := domain.Person{Name: d.Author.Name, AvatarURL: d.Author.AvatarURL}
+	if strings.HasPrefix(p.AvatarURL, "/") { // an uploaded avatar
+		p.AvatarURL = c.webURL(p.AvatarURL)
+	}
+	return p, nil
+}
+
+// RepoInfo implements provider.CardReader.
+func (c *Client) RepoInfo(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.RepoInfo, error) {
+	var d struct {
+		TargetProject struct {
+			Description string `json:"description"`
+			Repository  struct {
+				RootRef string `json:"rootRef"`
+			} `json:"repository"`
+		} `json:"targetProject"`
+	}
+	err := c.mergeRequest(ctx, "RepoInfo", repo, pr.Number, "targetProject { description repository { rootRef } }", &d)
+	return domain.RepoInfo{Description: d.TargetProject.Description, DefaultBranch: d.TargetProject.Repository.RootRef}, err
+}
+
+type gqlCommit struct {
+	SHA          string    `json:"sha"`
+	Title        string    `json:"title"`
+	AuthoredDate time.Time `json:"authoredDate"`
+	AuthorName   string    `json:"authorName"`
+	Author       *user     `json:"author"`
+}
+
+func (g *gqlCommit) toCommit() *domain.Commit {
+	if g == nil {
+		return nil
+	}
+	return &domain.Commit{SHA: g.SHA, Title: g.Title, Author: cmp.Or(username(g.Author), g.AuthorName), At: g.AuthoredDate}
+}
+
+const commitFields = "sha title authoredDate authorName author { username }"
+
+// Branches implements provider.CardReader. The sync counts the commits
+// behind only for the account's own merge requests, so this counts them with
+// a second request.
+func (c *Client) Branches(ctx context.Context, repo domain.RepoRef, pr domain.PullRequest) (domain.BranchInfo, error) {
+	var d struct {
+		CommitCount int `json:"commitCount"`
+		Commits     struct {
+			Nodes []*gqlCommit `json:"nodes"`
+		} `json:"commits"`
+		TargetProject struct {
+			Repository struct {
+				LastCommit *gqlCommit `json:"lastCommit"`
+			} `json:"repository"`
+		} `json:"targetProject"`
+	}
+	err := c.mergeRequest(ctx, "Branches", repo, pr.Number, "commitCount commits(first: 1) { nodes { "+commitFields+" } } targetProject { repository { lastCommit(ref: "+
+		strconv.Quote(pr.BaseBranch)+") { "+commitFields+" } } }", &d)
+	if err != nil {
+		return domain.BranchInfo{}, err
+	}
+	behind, err := c.divergedCount(ctx, repo.FullPath, pr.Number)
+	if err != nil {
+		return domain.BranchInfo{}, fmt.Errorf("counting the commits behind: %w", err)
+	}
+	out := domain.BranchInfo{Ahead: d.CommitCount, Behind: behind, Base: d.TargetProject.Repository.LastCommit.toCommit()}
+	if n := d.Commits.Nodes; len(n) > 0 {
+		out.Head = n[0].toCommit()
+	}
+	return out, nil
 }

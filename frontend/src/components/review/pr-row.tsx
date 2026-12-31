@@ -13,7 +13,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { useNow } from "@/hooks/use-now";
 import {
@@ -55,9 +55,10 @@ export function StatusBadge({ tone, children, title }: { tone: Tone; children: R
  * A link that opens in the system's browser. It is a button, not an anchor,
  * so the window shows no web-page affordances such as a URL preview.
  */
-export function BrowserLink({ url, children, className }: { url: string; children: ReactNode; className?: string }) {
+export function BrowserLink({ url, children, className, ...props }: { url: string } & ComponentProps<"button">) {
   return (
     <button
+      {...props}
       type="button"
       className={cn(
         "inline-flex min-h-6 items-center gap-1 rounded-sm text-left underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
@@ -74,13 +75,15 @@ export function BrowserLink({ url, children, className }: { url: string; childre
  * Text that opens `url` in the browser when there is one, and plain
  * (selectable) text otherwise.
  */
-export function MaybeLink({ url, children, className }: { url?: string; children: ReactNode; className?: string }) {
+export function MaybeLink({ url, children, className, ...props }: { url?: string } & ComponentProps<"button"> & ComponentProps<"span">) {
   return url ? (
-    <BrowserLink url={url} className={className}>
+    <BrowserLink url={url} className={className} {...props}>
       {children}
     </BrowserLink>
   ) : (
-    <span className={cn("select-text", className)}>{children}</span>
+    <span className={cn("select-text", className)} {...props}>
+      {children}
+    </span>
   );
 }
 
@@ -102,6 +105,11 @@ const checkFacts: Record<string, { icon: typeof Clock; className: string; text: 
   [domain.CheckState.ChecksFailing]: { icon: CircleAlert, className: "text-danger", text: "Checks fail" },
   [domain.CheckState.ChecksPending]: { icon: LoaderCircle, className: "text-warning", text: "Checks running" },
 };
+
+/** The CI state of a pull request in words; undefined without checks. */
+export function checksText(status: DashboardPR["checkStatus"]): string | undefined {
+  return checkFacts[status.state]?.text;
+}
 
 /** The CI state of a pull request, which `open` makes open the runs and jobs behind it. */
 export function ChecksFact({ status, open }: { status: DashboardPR["checkStatus"]; open: Opener }) {
@@ -159,25 +167,29 @@ function Title({ pr }: { pr: DashboardPR }) {
 }
 
 /**
- * Repo, author and branches, shown under the title; each opens its page in
- * the browser where the forge has one.
+ * Repo, author and branches, shown under the title; each has a hover card and
+ * opens its page in the browser where the forge has one.
  */
-function Origin({ pr, repo }: { pr: DashboardPR; repo?: RepoLabel }) {
+function Origin({ pr, repo, details }: { pr: DashboardPR; repo?: RepoLabel; details: RowDetails }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-      {repo ? <MaybeLink url={repo.url}>{repo.name}</MaybeLink> : null}
+      {repo ? details.repo(<MaybeLink url={repo.url}>{repo.name}</MaybeLink>) : null}
       {repo ? <span aria-hidden>·</span> : null}
-      <MaybeLink url={pr.authorUrl}>{pr.author}</MaybeLink>
+      {details.author(<MaybeLink url={pr.authorUrl}>{pr.author}</MaybeLink>)}
       <span aria-hidden>·</span>
       <Fact icon={GitBranch} className="min-w-0">
         <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">
-          <MaybeLink url={pr.headBranchUrl} className="min-w-0 truncate">
-            {pr.headBranch}
-          </MaybeLink>
+          {details.headBranch(
+            <MaybeLink url={pr.headBranchUrl} className="min-w-0 truncate">
+              {pr.headBranch}
+            </MaybeLink>,
+          )}
           <span>into</span>
-          <MaybeLink url={pr.baseBranchUrl} className="min-w-0 truncate">
-            {pr.baseBranch}
-          </MaybeLink>
+          {details.baseBranch(
+            <MaybeLink url={pr.baseBranchUrl} className="min-w-0 truncate">
+              {pr.baseBranch}
+            </MaybeLink>,
+          )}
         </span>
       </Fact>
     </span>
@@ -253,7 +265,7 @@ export function ReviewingRow({
         <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <Title pr={pr} />
-            <Origin pr={pr} repo={repo} />
+            <Origin pr={pr} repo={repo} details={details} />
           </div>
           {isKnownTime(pr.waitingSince) && !pr.dimmed ? (
             <Waiting
@@ -356,7 +368,7 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
         <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <Title pr={pr} />
-            <Origin pr={pr} repo={repo} />
+            <Origin pr={pr} repo={repo} details={details} />
           </div>
           {m && isKnownTime(pr.waitingSince) ? (
             <Waiting

@@ -115,3 +115,36 @@ type Comment struct {
 	// before it is sanitized.
 	HTML string `json:"html"`
 }
+
+// Person is what a card about someone shows beyond their login.
+type Person struct {
+	// Name is the display name; empty when they set none.
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatarUrl"`
+}
+
+// RepoInfo is what a card about a repo shows beyond its path.
+type RepoInfo struct {
+	Description   string `json:"description"`
+	DefaultBranch string `json:"defaultBranch"`
+}
+
+// BranchInfo describes a pull request's two branches.
+type BranchInfo struct {
+	// Head and Base are the latest commits of the source and target
+	// branches; nil when the forge no longer has the branch.
+	Head *Commit `json:"head"`
+	Base *Commit `json:"base"`
+	// Ahead is the number of commits the pull request adds, Behind the
+	// number the target branch has gained since.
+	Ahead  int `json:"ahead"`
+	Behind int `json:"behind"`
+}
+
+// Commit is one commit of a branch.
+type Commit struct {
+	SHA    string    `json:"sha"`
+	Title  string    `json:"title"`
+	Author string    `json:"author"`
+	At     time.Time `json:"at"`
+}

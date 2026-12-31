@@ -21,6 +21,7 @@ import type {
   MarkViewedFailure,
   MarkViewedProgress,
   MarkViewedRequest,
+  AuthorCard as AuthorCardModel,
   MarkViewedResult as MarkViewedResultModel,
   PullRequestFiles as PullRequestFilesModel,
   PullRequestKey,
@@ -882,6 +883,8 @@ function pullRequestFiles(f: PullRequestFilesModel): PullRequestFiles {
 export type ApprovalRules = { rules: domain.ApprovalRule[]; conditions: domain.ApprovalCondition[] };
 export type Job = domain.Job;
 export type Discussion = domain.Discussion;
+export type Commit = domain.Commit;
+export type AuthorCard = Omit<AuthorCardModel, "openPrs"> & { openPrs: string[] };
 export type CheckRuns = Omit<domain.CheckRuns, "runs"> & { runs: domain.CheckRun[] };
 
 /** The changed files of a pull request, from Go's cache. */
@@ -931,6 +934,35 @@ export const discussionsQuery = (t: PullRequestKey) =>
   queryOptions({
     queryKey: detailKeys.of(t, "discussions"),
     queryFn: async ({ signal }) => (await DashboardService.GetDiscussions(t).cancelOn(signal)) ?? [],
+    retry: false,
+  });
+
+/** An author's name, avatar and open pull requests in the repo: one request for all their pull requests there. */
+export const authorCardQuery = (t: PullRequestKey, author: string) =>
+  queryOptions({
+    queryKey: ["pr-details", repoKeyOf(t.repo), "author", author] as const,
+    queryFn: async ({ signal }): Promise<AuthorCard> => {
+      const a = await DashboardService.GetAuthorCard(t).cancelOn(signal);
+      return { ...a, openPrs: a.openPrs ?? [] };
+    },
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+
+/** A repo's description, default branch and number of open pull requests: one request per repo. */
+export const repoCardQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: ["pr-details", repoKeyOf(t.repo), "repo"] as const,
+    queryFn: ({ signal }) => DashboardService.GetRepoCard(t).cancelOn(signal),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+
+/** The latest commits of a pull request's branches and how far apart they are: one request, two on GitLab. */
+export const branchesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "branches"),
+    queryFn: ({ signal }) => DashboardService.GetBranches(t).cancelOn(signal),
     retry: false,
   });
 

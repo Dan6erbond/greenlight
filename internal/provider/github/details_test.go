@@ -141,3 +141,27 @@ func TestDiscussionsKeepTheirPlaceAndComments(t *testing.T) {
 		t.Errorf("second = %+v", d)
 	}
 }
+
+func TestCards(t *testing.T) {
+	fake := newFake(t)
+	fake.repos["o/r"] = nil
+	commit := map[string]any{"oid": "abc", "messageHeadline": "Fix it", "committedDate": "2026-12-08T10:00:00Z", "author": map[string]any{"name": "Bob B", "user": nil}}
+	fake.details = map[string]map[string]any{
+		"Author":   {"author": map[string]any{"name": "Alice A", "avatarUrl": "https://avatars/1"}},
+		"RepoInfo": {"baseRepository": map[string]any{"description": nil, "defaultBranchRef": map[string]any{"name": "main"}}},
+		"Branches": {"commits": map[string]any{"totalCount": 4, "nodes": []any{map[string]any{"commit": commit}}}, "baseRef": nil},
+	}
+	h := newHarness(t, fake, capabilities("github.com"))
+	ctx, pr := context.Background(), reviewedPR()
+	if p, err := h.client.Author(ctx, h.repo, pr); err != nil || p != (domain.Person{Name: "Alice A", AvatarURL: "https://avatars/1"}) {
+		t.Errorf("author = %+v, %v", p, err)
+	}
+	if r, err := h.client.RepoInfo(ctx, h.repo, pr); err != nil || r != (domain.RepoInfo{DefaultBranch: "main"}) {
+		t.Errorf("repo = %+v, %v", r, err)
+	}
+	pr.CommitsBehind = 5
+	b, err := h.client.Branches(ctx, h.repo, pr)
+	if err != nil || b.Ahead != 4 || b.Behind != 5 || b.Base != nil || b.Head == nil || b.Head.Author != "Bob B" || b.Head.Title != "Fix it" {
+		t.Errorf("branches = %+v, %v", b, err)
+	}
+}

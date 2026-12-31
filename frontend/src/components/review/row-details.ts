@@ -18,4 +18,9 @@ export interface RowDetails {
   checks: Opener;
   /** The review threads. */
   discussions: Opener;
+  /** Hover cards on the author, the repo and the two branches. */
+  author: Opener;
+  repo: Opener;
+  headBranch: Opener;
+  baseBranch: Opener;
 }

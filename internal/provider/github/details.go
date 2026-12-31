@@ -1,6 +1,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ var (
 	_ provider.ApprovalRuleReader = (*Client)(nil)
 	_ provider.CheckReader        = (*Client)(nil)
 	_ provider.DiscussionReader   = (*Client)(nil)
+	_ provider.CardReader         = (*Client)(nil)
 )
 
 // FilesSinceReview implements provider.RangeReader with the comparison the
@@ -318,4 +320,77 @@ func (c *Client) Discussions(ctx context.Context, _ domain.RepoRef, pr domain.Pu
 		}
 		after = strconv.Quote(d.ReviewThreads.PageInfo.EndCursor)
 	}
+}
+
+// Author implements provider.CardReader. It reads the author through the
+// pull request, because a bot is not a user GitHub can look up by login.
+func (c *Client) Author(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.Person, error) {
+	var d struct {
+		Author *struct {
+			Name      string `json:"name"`
+			AvatarURL string `json:"avatarUrl"`
+		} `json:"author"`
+	}
+	err := c.pullRequest(ctx, "Author", pr.ID, "author { avatarUrl(size: 80) ... on User { name } }", &d)
+	if err != nil || d.Author == nil {
+		return domain.Person{}, err
+	}
+	return domain.Person{Name: d.Author.Name, AvatarURL: d.Author.AvatarURL}, nil
+}
+
+// RepoInfo implements provider.CardReader.
+func (c *Client) RepoInfo(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.RepoInfo, error) {
+	var d struct {
+		BaseRepository struct {
+			Description      string `json:"description"`
+			DefaultBranchRef struct {
+				Name string `json:"name"`
+			} `json:"defaultBranchRef"`
+		} `json:"baseRepository"`
+	}
+	err := c.pullRequest(ctx, "RepoInfo", pr.ID, "baseRepository { description defaultBranchRef { name } }", &d)
+	return domain.RepoInfo{Description: d.BaseRepository.Description, DefaultBranch: d.BaseRepository.DefaultBranchRef.Name}, err
+}
+
+type gqlCommit struct {
+	OID             string    `json:"oid"`
+	MessageHeadline string    `json:"messageHeadline"`
+	CommittedDate   time.Time `json:"committedDate"`
+	Author          struct {
+		Name string `json:"name"`
+		User *login `json:"user"`
+	} `json:"author"`
+}
+
+func (g gqlCommit) toCommit() *domain.Commit {
+	return &domain.Commit{SHA: g.OID, Title: g.MessageHeadline, Author: cmp.Or(loginOf(g.Author.User), g.Author.Name), At: g.CommittedDate}
+}
+
+const commitFields = "oid messageHeadline committedDate author { name user { login } }"
+
+// Branches implements provider.CardReader.
+func (c *Client) Branches(ctx context.Context, _ domain.RepoRef, pr domain.PullRequest) (domain.BranchInfo, error) {
+	var d struct {
+		Commits struct {
+			TotalCount int `json:"totalCount"`
+			Nodes      []struct {
+				Commit gqlCommit `json:"commit"`
+			} `json:"nodes"`
+		} `json:"commits"`
+		BaseRef *struct {
+			Target gqlCommit `json:"target"`
+		} `json:"baseRef"`
+	}
+	err := c.pullRequest(ctx, "Branches", pr.ID, "commits(last: 1) { totalCount nodes { commit { "+commitFields+" } } } baseRef { target { ... on Commit { "+commitFields+" } } }", &d)
+	if err != nil {
+		return domain.BranchInfo{}, err
+	}
+	out := domain.BranchInfo{Ahead: d.Commits.TotalCount, Behind: pr.CommitsBehind}
+	if n := d.Commits.Nodes; len(n) > 0 {
+		out.Head = n[0].Commit.toCommit()
+	}
+	if d.BaseRef != nil {
+		out.Base = d.BaseRef.Target.toCommit()
+	}
+	return out, nil
 }

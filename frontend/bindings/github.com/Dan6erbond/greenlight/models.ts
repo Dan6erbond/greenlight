@@ -12,6 +12,22 @@ import * as domain$0 from "./internal/domain/models.js";
 import * as store$0 from "./internal/store/models.js";
 
 /**
+ * AuthorCard is the hover card on a pull request's author.
+ */
+export interface AuthorCard {
+    /**
+     * Name is the display name; empty when they set none.
+     */
+    "name": string;
+    "avatarUrl": string;
+
+    /**
+     * OpenPRs are the titles of their open pull requests in the repo.
+     */
+    "openPrs": string[] | null;
+}
+
+/**
  * AutostartState is whether Greenlight starts at login.
  */
 export interface AutostartState {
@@ -226,6 +242,15 @@ export interface PullRequestKey {
     "dashboardId": number;
     "repo": store$0.RepoKey;
     "number": number;
+}
+
+/**
+ * RepoCard is the hover card on a repo.
+ */
+export interface RepoCard {
+    "description": string;
+    "defaultBranch": string;
+    "openPrs": number;
 }
 
 /**

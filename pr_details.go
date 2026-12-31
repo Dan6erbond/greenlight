@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Dan6erbond/greenlight/internal/core"
 	"github.com/Dan6erbond/greenlight/internal/domain"
@@ -206,5 +207,73 @@ func (s *DashboardService) GetDiscussions(ctx context.Context, key PullRequestKe
 	}
 	return askForge(ctx, s, ref, func(c provider.DiscussionReader) ([]domain.Discussion, error) {
 		return c.Discussions(ctx, ref, pr)
+	})
+}
+
+// AuthorCard is the hover card on a pull request's author.
+type AuthorCard struct {
+	domain.Person
+	// OpenPRs are the titles of their open pull requests in the repo.
+	OpenPRs []string `json:"openPrs"`
+}
+
+// GetAuthorCard returns the author's name and avatar, with one request, and
+// their open pull requests in the repo from the cache.
+func (s *DashboardService) GetAuthorCard(ctx context.Context, key PullRequestKey) (AuthorCard, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return AuthorCard{}, err
+	}
+	person, err := askForge(ctx, s, ref, func(c provider.CardReader) (domain.Person, error) {
+		return c.Author(ctx, ref, pr)
+	})
+	if err != nil {
+		return AuthorCard{}, err
+	}
+	cached, err := s.cache.CachedPullRequests(ctx, ref)
+	if err != nil {
+		return AuthorCard{}, err
+	}
+	card := AuthorCard{Person: person, OpenPRs: []string{}}
+	for _, cp := range cached {
+		if strings.EqualFold(cp.PullRequest.Author, pr.Author) {
+			card.OpenPRs = append(card.OpenPRs, fmt.Sprintf("#%d %s", cp.PullRequest.Number, cp.PullRequest.Title))
+		}
+	}
+	return card, nil
+}
+
+// RepoCard is the hover card on a repo.
+type RepoCard struct {
+	domain.RepoInfo
+	OpenPRs int `json:"openPrs"`
+}
+
+// GetRepoCard returns the repo's description and default branch, with one
+// request, and its number of open pull requests from the cache.
+func (s *DashboardService) GetRepoCard(ctx context.Context, key PullRequestKey) (RepoCard, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return RepoCard{}, err
+	}
+	info, err := askForge(ctx, s, ref, func(c provider.CardReader) (domain.RepoInfo, error) {
+		return c.RepoInfo(ctx, ref, pr)
+	})
+	if err != nil {
+		return RepoCard{}, err
+	}
+	cached, err := s.cache.CachedPullRequests(ctx, ref)
+	return RepoCard{RepoInfo: info, OpenPRs: len(cached)}, err
+}
+
+// GetBranches returns the latest commits of the pull request's branches and
+// how far apart they are, with one or two requests.
+func (s *DashboardService) GetBranches(ctx context.Context, key PullRequestKey) (domain.BranchInfo, error) {
+	ref, pr, err := s.cachedPR(ctx, key)
+	if err != nil {
+		return domain.BranchInfo{}, err
+	}
+	return askForge(ctx, s, ref, func(c provider.CardReader) (domain.BranchInfo, error) {
+		return c.Branches(ctx, ref, pr)
 	})
 }

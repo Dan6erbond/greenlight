@@ -52,6 +52,22 @@ export function GetApprovalRules(key: $models.PullRequestKey): $CancellablePromi
 }
 
 /**
+ * GetAuthorCard returns the author's name and avatar, with one request, and
+ * their open pull requests in the repo from the cache.
+ */
+export function GetAuthorCard(key: $models.PullRequestKey): $CancellablePromise<$models.AuthorCard> {
+    return $Call.ByID(77256710, key);
+}
+
+/**
+ * GetBranches returns the latest commits of the pull request's branches and
+ * how far apart they are, with one or two requests.
+ */
+export function GetBranches(key: $models.PullRequestKey): $CancellablePromise<domain$0.BranchInfo> {
+    return $Call.ByID(1594353775, key);
+}
+
+/**
  * GetChecks returns the runs and jobs behind the pull request's check
  * status, with one request.
  */
@@ -82,6 +98,14 @@ export function GetFilesSinceReview(key: $models.PullRequestKey): $CancellablePr
  */
 export function GetPullRequestFiles(key: $models.PullRequestKey): $CancellablePromise<$models.PullRequestFiles> {
     return $Call.ByID(2824113924, key);
+}
+
+/**
+ * GetRepoCard returns the repo's description and default branch, with one
+ * request, and its number of open pull requests from the cache.
+ */
+export function GetRepoCard(key: $models.PullRequestKey): $CancellablePromise<$models.RepoCard> {
+    return $Call.ByID(4235169353, key);
 }
 
 /**
