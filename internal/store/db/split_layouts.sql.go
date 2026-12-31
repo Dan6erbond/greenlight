@@ -19,24 +19,6 @@ func (q *Queries) DeleteSplitPanes(ctx context.Context, mainPageID int64) error 
 	return err
 }
 
-const deleteUnlistedRepoPages = `-- name: DeleteUnlistedRepoPages :exec
-DELETE FROM pages
-WHERE pages.provider_kind IS NOT NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM sidebar_repos s
-      WHERE s.provider_kind = pages.provider_kind AND s.server_host = pages.server_host AND s.repo_full_path = pages.repo_full_path
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM dashboard_repos d
-      WHERE d.provider_kind = pages.provider_kind AND d.server_host = pages.server_host AND d.repo_full_path = pages.repo_full_path
-  )
-`
-
-func (q *Queries) DeleteUnlistedRepoPages(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deleteUnlistedRepoPages)
-	return err
-}
-
 const ensureDashboardPage = `-- name: EnsureDashboardPage :exec
 
 INSERT INTO pages (dashboard_id) VALUES (?) ON CONFLICT DO NOTHING
@@ -113,8 +95,52 @@ func (q *Queries) InsertSplitPane(ctx context.Context, arg InsertSplitPaneParams
 	return err
 }
 
+const listSplitMainPages = `-- name: ListSplitMainPages :many
+SELECT id, dashboard_id, provider_kind, server_host, repo_full_path
+FROM pages
+WHERE id IN (SELECT main_page_id FROM split_panes)
+`
+
+func (q *Queries) ListSplitMainPages(ctx context.Context) ([]Page, error) {
+	rows, err := q.db.QueryContext(ctx, listSplitMainPages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Page{}
+	for rows.Next() {
+		var i Page
+		if err := rows.Scan(
+			&i.ID,
+			&i.DashboardID,
+			&i.ProviderKind,
+			&i.ServerHost,
+			&i.RepoFullPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSplitPanes = `-- name: ListSplitPanes :many
-SELECT pages.dashboard_id, pages.provider_kind, pages.server_host, pages.repo_full_path, split_panes.size
+SELECT pages.dashboard_id, pages.provider_kind, pages.server_host, pages.repo_full_path, split_panes.size,
+    CAST(pages.dashboard_id IS NOT NULL
+        OR EXISTS (
+            SELECT 1 FROM sidebar_repos s
+            WHERE s.provider_kind = pages.provider_kind AND s.server_host = pages.server_host AND s.repo_full_path = pages.repo_full_path
+        )
+        OR EXISTS (
+            SELECT 1 FROM dashboard_repos d
+            WHERE d.provider_kind = pages.provider_kind AND d.server_host = pages.server_host AND d.repo_full_path = pages.repo_full_path
+        ) AS INTEGER) AS listed
 FROM split_panes JOIN pages ON pages.id = split_panes.page_id
 WHERE split_panes.main_page_id = ?
 ORDER BY split_panes.position
@@ -126,8 +152,11 @@ type ListSplitPanesRow struct {
 	ServerHost   sql.NullString
 	RepoFullPath sql.NullString
 	Size         float64
+	Listed       int64
 }
 
+// listed is 0 for a repo that has left the sidebar: no dashboard pins it and
+// it is not added directly.
 func (q *Queries) ListSplitPanes(ctx context.Context, mainPageID int64) ([]ListSplitPanesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSplitPanes, mainPageID)
 	if err != nil {
@@ -143,6 +172,7 @@ func (q *Queries) ListSplitPanes(ctx context.Context, mainPageID int64) ([]ListS
 			&i.ServerHost,
 			&i.RepoFullPath,
 			&i.Size,
+			&i.Listed,
 		); err != nil {
 			return nil, err
 		}

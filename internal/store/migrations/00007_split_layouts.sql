@@ -5,8 +5,8 @@
 -- +goose Up
 
 -- A page that a split layout names: a dashboard or a repo page. The row goes
--- with its dashboard; the store deletes a repo's row once the repo has left
--- the sidebar.
+-- with its dashboard. A repo's row stays when the repo leaves the sidebar, so
+-- its panes are back once it is listed again; layouts are read without it.
 CREATE TABLE pages (
     id             INTEGER PRIMARY KEY,
     dashboard_id   INTEGER UNIQUE REFERENCES dashboards (id) ON DELETE CASCADE,

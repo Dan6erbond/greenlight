@@ -355,7 +355,12 @@ export const sidebarReposQuery = queryOptions({
 export const addSidebarRepoMutation = mutationOptions({
   mutationKey: ["settings", "sidebar-repos", "add"],
   mutationFn: async (repo: PinnedRepo): Promise<SidebarRepo> => sidebarRepo(await SettingsService.AddSidebarRepo(repo)),
-  onSuccess: (_r, _vars, _result, { client }) => invalidate(client, settingsKeys.sidebarRepos),
+  onSuccess: async (_r, _vars, _result, { client }) => {
+    // A repo that was listed before returns to its split views, whose panes
+    // look it up in the sidebar's list.
+    await invalidate(client, settingsKeys.sidebarRepos);
+    return invalidate(client, settingsKeys.splitLayouts);
+  },
 });
 
 /**
@@ -400,8 +405,8 @@ export const saveRepoPageChoicesMutation = mutationOptions({
 
 /**
  * The panes a main page shows side by side, its own included; empty when it
- * was never split. Go takes deleted dashboards, and repos that left the
- * sidebar, out of every split.
+ * was never split. Go takes deleted dashboards out of every split, and
+ * leaves out repos while they are not in the sidebar.
  */
 export const splitLayoutQuery = (main: Page) =>
   queryOptions({
@@ -463,7 +468,11 @@ export const createDashboardMutation = mutationOptions({
   mutationKey: ["settings", "dashboards", "create"],
   mutationFn: async (input: DashboardInput): Promise<Dashboard> =>
     dashboard(await SettingsService.CreateDashboard(input)),
-  onSuccess: (_d, _vars, _result, { client }) => invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos),
+  onSuccess: async (_d, _vars, _result, { client }) => {
+    await invalidate(client, settingsKeys.dashboards, settingsKeys.sidebarRepos);
+    // A repo it pins may return to its split views.
+    return invalidate(client, settingsKeys.splitLayouts);
+  },
 });
 
 export const updateDashboardMutation = mutationOptions({
