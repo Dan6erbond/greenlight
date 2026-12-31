@@ -5,6 +5,7 @@ import { GripVertical, X } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 import { useGroupRef } from "react-resizable-panels";
 import { useResizeObserver } from "usehooks-ts";
+import { useListNavigation } from "@/components/review/list-navigation";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Sortable, SortableContent, SortableItem, SortableItemHandle } from "@/components/ui/sortable";
@@ -49,6 +50,7 @@ export function SplitView({ main }: { main: Page }) {
   const setPanes = (next: SplitPane[]) => save({ main, panes: next });
   const focusedKey = pageKeyOf(useFocusedPage(main, panes));
   const pageInfo = usePageInfo();
+  useListNavigation(() => document.getElementById(paneId(focusedKey)));
   useDropClosedPaneParams(layout.isPending ? null : panes.map((p) => pageKeyOf(p.page)).filter((k) => k !== mainKey));
 
   // The focus belongs to the split it was set in.

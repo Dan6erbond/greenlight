@@ -26,8 +26,9 @@ import {
   type ThreadView,
 } from "@/lib/api";
 import { reviewerIcons } from "./approval-details";
-import { DetailButton, detailRow } from "./detail-button";
+import { DetailButton } from "./detail-button";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
+import { useRowTabIndex } from "./list-navigation";
 import { filesViewed, linesSplit, reviewSegments } from "./lines-progress";
 import { ProgressBar, ProgressRing } from "./progress";
 import { actionLabel, blockerCount, ReadinessRing } from "./readiness";
@@ -60,6 +61,7 @@ export function StatusBadge({ tone, children, title }: { tone: Tone; children: R
 export function BrowserLink({ url, children, className, ...props }: { url: string } & ComponentProps<"button">) {
   return (
     <button
+      tabIndex={useRowTabIndex()}
       {...props}
       type="button"
       className={cn(
@@ -166,9 +168,11 @@ function Title({ pr }: { pr: DashboardPR }) {
   return (
     <button
       type="button"
+      tabIndex={useRowTabIndex()}
+      aria-keyshortcuts="O"
       className="min-w-0 text-left text-sm font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       onClick={() => void openInBrowser(pr.url)}
-      title="Open in the browser"
+      title="Open in the browser. Press O while the focus is on the pull request"
     >
       <span className="font-normal text-muted-foreground tabular-nums">#{pr.number}</span> {pr.title}
     </button>
@@ -266,7 +270,7 @@ export function ReviewingRow({
   const viewedKnown = caps.viewedFiles !== domain.ViewedFilesSupport.ViewedFilesUnsupported;
 
   return (
-    <div {...detailRow} className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
       <div className={ringSlot}>
         <ProgressRing segments={reviewSegments(t, "lines", "Lines reviewed")} label="Lines reviewed" />
       </div>
@@ -373,7 +377,7 @@ export function MyPRRow({ pr, caps, repo, details }: { pr: DashboardPR; caps: Ca
   const noActivity = pr.waitingSince === pr.createdAt;
 
   return (
-    <div {...detailRow} className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
+    <div className={cn("@container flex gap-3 px-3 py-3", pr.dimmed && "opacity-55")}>
       <div className={ringSlot}>{m ? <ReadinessRing pr={pr} mine={m} /> : null}</div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-col gap-1 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-3">

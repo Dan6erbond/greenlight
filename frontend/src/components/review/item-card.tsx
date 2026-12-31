@@ -1,10 +1,11 @@
 import { ChevronRight, ExternalLink, Layers } from "lucide-react";
-import { useRef } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { type DashboardItem, type DashboardPR, domain } from "@/lib/api";
-import { useDetailKeys } from "./detail-button";
+import { useRowKeys } from "./detail-button";
 import { formatCount, plural } from "./format";
+import { ListRow, RowList, useRowTabIndex } from "./list-navigation";
 import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
 import { linesSplit, reviewSegments } from "./lines-progress";
 import { type MarkViewed, MarkViewedButton } from "./mark-viewed-button";
@@ -22,16 +23,14 @@ type DetailsOf = (item: DashboardItem, pr: DashboardPR) => RowDetails;
  * viewed.
  */
 export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; details: DetailsOf; markViewed: MarkViewed }) {
-  const list = useRef<HTMLUListElement>(null);
-  useDetailKeys(list);
+  const list = useRef<HTMLDivElement>(null);
+  useRowKeys(list);
   return (
-    <ul ref={list} className="flex flex-col gap-3">
+    <RowList ref={list} items={items} label="Pull requests" className="flex flex-col gap-3">
       {items.map((it) => (
-        <li key={it.key}>
-          <ItemCard item={it} {...rest} />
-        </li>
+        <ItemCard key={it.key} item={it} {...rest} />
       ))}
-    </ul>
+    </RowList>
   );
 }
 
@@ -54,7 +53,9 @@ export function ItemCard({
   details: DetailsOf;
   markViewed: MarkViewed;
 }) {
+  const [open, setOpen] = useState(true);
   const caps = item.repo.capabilities;
+  const rowOf = (pr: DashboardPR) => ({ id: `${item.repo.key}#${pr.number}`, label: `#${pr.number} ${pr.title}` });
   const row = (pr: DashboardPR, repo?: { name: string; url: string }) =>
     mode === domain.DashboardMode.ModeMyPRs ? (
       <MyPRRow pr={pr} caps={caps} repo={repo} details={details(item, pr)} />
@@ -74,21 +75,32 @@ export function ItemCard({
     if (!pr) return null;
     return (
       <Card className="gap-0 py-0">
-        {row(pr, showRepo ? { name: item.repo.fullPath, url: item.repo.url } : undefined)}
+        <ListRow {...rowOf(pr)} level={1} className="rounded-xl">
+          {row(pr, showRepo ? { name: item.repo.fullPath, url: item.repo.url } : undefined)}
+        </ListRow>
       </Card>
     );
   }
 
   const s = item.stack;
+  const count = plural(item.prs.length, "pull request");
+  const name = s.native && s.number > 0 ? `Stack #${s.number} of ${count}` : `Stack of ${count}`;
   return (
-    <Collapsible defaultOpen className="group/stack">
-      <Card className="@container gap-0 py-0" aria-label={`Stack of ${plural(item.prs.length, "pull request")}`}>
-        <div className="flex flex-col gap-2 bg-muted/40 px-3 py-2.5 group-data-[state=open]/stack:border-b @3xl:flex-row @3xl:items-center @3xl:justify-between">
+    <Collapsible open={open} onOpenChange={setOpen} className="group/stack">
+      <Card className="@container gap-0 py-0" role="rowgroup" aria-label={`${name}, bottom first`}>
+        <ListRow
+          id={`stack ${item.key}`}
+          label={name}
+          level={1}
+          expanded={open}
+          className="rounded-t-xl bg-muted/40 group-data-[state=closed]/stack:rounded-b-xl group-data-[state=open]/stack:border-b"
+          cellClassName="flex flex-col gap-2 px-3 py-2.5 @3xl:flex-row @3xl:items-center @3xl:justify-between"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <StackCard
               item={item}
               trigger={
-                <CollapsibleTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                <StackTrigger className="flex min-w-0 items-center gap-2 rounded-sm text-left focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
                   <ChevronRight
                     className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/stack:rotate-90"
                     aria-hidden
@@ -96,14 +108,14 @@ export function ItemCard({
                   <Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="flex min-w-0 flex-col">
                     <span className="text-sm font-medium">
-                      {s.native && s.number > 0 ? `Stack #${s.number}` : "Stack"} of {plural(item.prs.length, "pull request")}
+                      {name}
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
                       onto {s.baseBranch}
                       {s.native ? "" : ", inferred from the branches"}
                     </span>
                   </span>
-                </CollapsibleTrigger>
+                </StackTrigger>
               }
             />
             {showRepo && item.prs[0] ? (
@@ -114,7 +126,7 @@ export function ItemCard({
               )
             ) : null}
             {s.url ? (
-              <BrowserLink url={s.url} className="ml-1 shrink-0 text-xs">
+              <BrowserLink url={s.url} aria-keyshortcuts="O" title="Press O while the focus is on the stack" className="ml-1 shrink-0 text-xs">
                 Open stack
                 <ExternalLink className="size-3" aria-hidden />
               </BrowserLink>
@@ -130,19 +142,22 @@ export function ItemCard({
               markViewed={markViewed}
             />
           </div>
-        </div>
-        <CollapsibleContent>
-          <ol className="flex flex-col divide-y" aria-label="Pull requests, bottom first">
-            {item.prs.map((pr) => (
-              <li key={pr.id || pr.number}>
-                {row(pr)}
-              </li>
-            ))}
-          </ol>
+        </ListRow>
+        <CollapsibleContent className="flex flex-col divide-y">
+          {item.prs.map((pr) => (
+            <ListRow key={pr.id || pr.number} {...rowOf(pr)} level={2} className="last:rounded-b-xl">
+              {row(pr)}
+            </ListRow>
+          ))}
         </CollapsibleContent>
       </Card>
     </Collapsible>
   );
+}
+
+/** The button that expands and collapses a stack, which Enter presses while the stack's header has the focus. */
+function StackTrigger(props: ComponentProps<typeof CollapsibleTrigger>) {
+  return <CollapsibleTrigger tabIndex={useRowTabIndex()} aria-keyshortcuts="Enter" {...props} />;
 }
 
 /** The stack's combined progress: lines reviewed, or merge readiness. */
