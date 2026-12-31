@@ -8,9 +8,10 @@ import (
 
 type testLinks struct{}
 
-func (testLinks) User(login string) string     { return "u/" + login }
-func (testLinks) Repo(path string) string      { return "r/" + path }
-func (testLinks) Branch(path, b string) string { return "r/" + path + "/b/" + b }
+func (testLinks) User(login string) string      { return "u/" + login }
+func (testLinks) Repo(path string) string       { return "r/" + path }
+func (testLinks) Branch(path, b string) string  { return "r/" + path + "/b/" + b }
+func (testLinks) DiffFile(url, p string) string { return url + "#" + p }
 
 func TestApplyLinks(t *testing.T) {
 	repo := domain.RepoRef{Provider: "github", Host: "github.com", FullPath: "acme/app"}

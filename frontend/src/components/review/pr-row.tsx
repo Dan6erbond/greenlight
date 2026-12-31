@@ -25,10 +25,12 @@ import {
   openInBrowser,
   type ThreadView,
 } from "@/lib/api";
+import { DetailButton } from "./detail-button";
 import { ago, formatCount, isKnownTime, plural, since } from "./format";
 import { filesViewed, linesSplit, reviewSegments } from "./lines-progress";
 import { ProgressBar, ProgressRing } from "./progress";
 import { actionLabel, ReadinessRing } from "./readiness";
+import type { RowDetails } from "./row-details";
 
 /** The colour of a status badge, from the theme's status tokens. */
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
@@ -228,9 +230,22 @@ const ringSlot = "flex w-11 shrink-0 justify-center pt-0.5";
  * files viewed as a bar, its size, how long it has waited for you, checks,
  * approvals, your last review with the "changes since" link and the
  * re-review badge, and the threads you started that the author answered.
- * `action` is a button for the row, shown below its figures.
+ * `details` is what its figures open; `action` is a button for the row, shown
+ * below its figures.
  */
-export function ReviewingRow({ pr, caps, repo, action }: { pr: DashboardPR; caps: Capabilities; repo?: RepoLabel; action?: ReactNode }) {
+export function ReviewingRow({
+  pr,
+  caps,
+  repo,
+  details,
+  action,
+}: {
+  pr: DashboardPR;
+  caps: Capabilities;
+  repo?: RepoLabel;
+  details: RowDetails;
+  action?: ReactNode;
+}) {
   const now = useNow();
   const r = pr.review;
   if (!r) return null;
@@ -268,9 +283,11 @@ export function ReviewingRow({ pr, caps, repo, action }: { pr: DashboardPR; caps
           {t.reReview ? (
             <StatusBadge tone="warning">
               <RotateCcw aria-hidden />
-              {r.linesSinceReview != null
-                ? `+${formatCount(r.linesSinceReview)} lines since your review`
-                : "Changed since your review"}
+              {r.linesSinceReview == null
+                ? "Changed since your review"
+                : details.filesSinceReview(
+                    <DetailButton>{plural(r.linesSinceReview, "line")} since your review</DetailButton>,
+                  )}
             </StatusBadge>
           ) : null}
           {t.reReview && r.lastReview?.changesSinceUrl ? (
@@ -291,9 +308,13 @@ export function ReviewingRow({ pr, caps, repo, action }: { pr: DashboardPR; caps
         {viewedKnown && t.files > 0 ? (
           <div className="flex max-w-md items-center gap-2 text-xs text-muted-foreground">
             <ProgressBar segments={reviewSegments(t, "files", "Files viewed")} label="Files viewed" className="w-28 shrink-0" />
-            <span title={caps.viewedFiles === domain.ViewedFilesSupport.ViewedFilesInferred ? "Inferred from the files unchanged since your last review" : undefined}>
-              {filesViewed(t)}
-            </span>
+            {details.files(
+              <DetailButton
+                title={caps.viewedFiles === domain.ViewedFilesSupport.ViewedFilesInferred ? "Inferred from the files unchanged since your last review" : undefined}
+              >
+                {filesViewed(t)}
+              </DetailButton>,
+            )}
           </div>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

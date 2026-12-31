@@ -22,6 +22,8 @@ import type {
   MarkViewedProgress,
   MarkViewedRequest,
   MarkViewedResult as MarkViewedResultModel,
+  PullRequestFiles as PullRequestFilesModel,
+  PullRequestKey,
   RepoMenuEvent,
   RepoPageData as RepoPageDataModel,
   RepoPageSync as RepoPageSyncModel,
@@ -640,7 +642,10 @@ function invalidateSyncedViews(client: QueryClient, target: readonly unknown[], 
         .flatMap(viewRepoKeys),
   );
   return client.invalidateQueries({
-    predicate: (q) => isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k))),
+    predicate: (q) =>
+      (isViewQuery(q) && (isOwn(q) || viewRepoKeys(q).some((k) => synced.has(k)))) ||
+      // The files come from the same cache.
+      (q.queryKey[0] === detailKeys.all[0] && q.queryKey[3] === "files" && synced.has(String(q.queryKey[1]))),
   });
 }
 
@@ -853,6 +858,44 @@ export const markViewedMutation = mutationOptions({
   onSuccess: (_res, req, _result, { client }) =>
     invalidateSyncedViews(client, repoDataKeys.repo(req.repo), [repoKeyOf(req.repo)]),
 });
+
+/**
+ * The details behind a row's figures. Each query runs only while its popover
+ * or sheet is open. Go retries transient failures itself and holds requests
+ * back when the rate limit is low, so a failed one is shown rather than
+ * retried here.
+ */
+export type { PullRequestKey };
+export type FileView = core.FileView;
+export type PullRequestFiles = Omit<PullRequestFilesModel, "files" | "wholeFiles"> & { files: FileView[]; wholeFiles: string[] };
+
+export const detailKeys = {
+  all: ["pr-details"] as const,
+  of: (t: PullRequestKey, kind: string, ...rest: unknown[]) =>
+    ["pr-details", repoKeyOf(t.repo), t.number, kind, ...rest] as const,
+};
+
+function pullRequestFiles(f: PullRequestFilesModel): PullRequestFiles {
+  return { ...f, files: f.files ?? [], wholeFiles: f.wholeFiles ?? [] };
+}
+
+/** The changed files of a pull request, from Go's cache. */
+export const pullRequestFilesQuery = (t: PullRequestKey) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "files", t.dashboardId),
+    queryFn: async ({ signal }) => pullRequestFiles(await DashboardService.GetPullRequestFiles(t).cancelOn(signal)),
+    // Settings change how the files count, and reading them again is free.
+    staleTime: 0,
+    retry: false,
+  });
+
+/** The files changed since your last review of a pull request: one comparison by the forge. */
+export const filesSinceReviewQuery = (t: PullRequestKey, pr: DashboardPR) =>
+  queryOptions({
+    queryKey: detailKeys.of(t, "files-since-review", t.dashboardId, pr.review?.lastReview?.changesSinceUrl),
+    queryFn: async ({ signal }) => pullRequestFiles(await DashboardService.GetFilesSinceReview(t).cancelOn(signal)),
+    retry: false,
+  });
 
 /** Opens a link in the system's browser. */
 export function openInBrowser(url: string): Promise<void> {

@@ -58,26 +58,11 @@ type MarkViewedResult struct {
 // domain.Capabilities.MarkViewed can do this. It holds the repo's lock, so no
 // sync overwrites the new states with older ones.
 func (s *DashboardService) MarkFilesViewed(ctx context.Context, req MarkViewedRequest) (MarkViewedResult, error) {
-	target := repoTarget(req.Repo)
-	var categories []store.Category
-	if req.DashboardID != 0 {
-		target = dashboardTarget(req.DashboardID)
-		d, err := s.settings.GetDashboard(ctx, req.DashboardID)
-		if err != nil {
-			return MarkViewedResult{}, err
-		}
-		categories = d.Categories
-	}
-	_, repos, err := s.targetRepos(ctx, target)
+	ref, err := s.shownRepo(ctx, req.DashboardID, req.Repo)
 	if err != nil {
 		return MarkViewedResult{}, err
 	}
-	key := repoRefOf(req.Repo, "").Key()
-	i := slices.IndexFunc(repos, func(r repoData) bool { return r.ref.Key() == key })
-	if i < 0 {
-		return MarkViewedResult{}, fmt.Errorf("the dashboard does not pin %s any more", req.Repo.RepoFullPath)
-	}
-	ref := repos[i].ref
+	key := ref.Key()
 	client, err := s.registry.Client(ctx, ref.AccountRef())
 	if err != nil {
 		return MarkViewedResult{}, errors.New(accountProblem(ref.AccountRef(), err))
@@ -86,21 +71,16 @@ func (s *DashboardService) MarkFilesViewed(ctx context.Context, req MarkViewedRe
 	if !ok || !s.capabilities(ctx, ref).MarkViewed {
 		return MarkViewedResult{}, fmt.Errorf("files on %s cannot be marked as viewed from Greenlight", ref.Host)
 	}
-	app, err := s.settings.GetAppSettings(ctx)
-	if err != nil {
-		return MarkViewedResult{}, err
-	}
 
 	ctx = provider.WithTokenGuard(ctx)
 	unlock := s.lockRepos([]domain.RepoRef{ref})
 	defer unlock()
-	in, err := s.repoInput(ctx, app, s.cachedRepo(ctx, ref))
+	rules, err := s.fileRules(ctx, req.DashboardID, ref)
 	if err != nil {
 		return MarkViewedResult{}, err
 	}
-	rules := in.FileRules(store.CoreCategories(app.Categories), store.CoreCategories(categories))
 	var prs []domain.PRRef
-	for _, item := range in.Items {
+	for _, item := range s.cachedRepo(ctx, ref).items {
 		for _, pr := range item.PRs {
 			if slices.Contains(req.Numbers, pr.Number) {
 				prs = append(prs, domain.PRRef{Repo: ref, Number: pr.Number, ID: pr.ID})

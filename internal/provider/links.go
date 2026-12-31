@@ -8,12 +8,13 @@ import (
 	"github.com/Dan6erbond/greenlight/internal/domain"
 )
 
-// Links builds the web pages of one server: a user's profile, a repo, and a
-// branch of a repo. Each returns "" when the forge has no such page.
+// Links builds the web pages of one server: a user's profile, a repo, a
+// branch of a repo, and a file in the diff of a pull request. Each returns "" when the forge has no such page.
 type Links interface {
 	User(login string) string
 	Repo(fullPath string) string
 	Branch(fullPath, branch string) string
+	DiffFile(prURL, path string) string
 }
 
 // Linker is implemented by a provider whose web pages follow a known

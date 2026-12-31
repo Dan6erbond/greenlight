@@ -7,13 +7,18 @@ import { BrowserLink, MaybeLink, MyPRRow, ReviewingRow } from "./pr-row";
 import { linesSplit, reviewSegments } from "./lines-progress";
 import { type MarkViewed, MarkViewedButton } from "./mark-viewed-button";
 import { ProgressRing, progressSegments } from "./progress";
+import type { RowDetails } from "./row-details";
+
+/** What the rows of a list open (see RowDetails), per pull request. */
+type DetailsOf = (item: DashboardItem, pr: DashboardPR) => RowDetails;
 
 /**
  * A list of review items in the order given. `showRepo` names each item's
- * repo, for lists that mix repos. `markViewed` runs the buttons that mark the
- * counted files as viewed.
+ * repo, for lists that mix repos. `details` is what the figures of each pull
+ * request open. `markViewed` runs the buttons that mark the counted files as
+ * viewed.
  */
-export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; markViewed: MarkViewed }) {
+export function ItemList({ items, ...rest }: { items: DashboardItem[]; mode: string; showRepo: boolean; details: DetailsOf; markViewed: MarkViewed }) {
   return (
     <ul className="flex flex-col gap-3">
       {items.map((it) => (
@@ -35,11 +40,13 @@ export function ItemCard({
   item,
   mode,
   showRepo,
+  details,
   markViewed,
 }: {
   item: DashboardItem;
   mode: string;
   showRepo: boolean;
+  details: DetailsOf;
   markViewed: MarkViewed;
 }) {
   const caps = item.repo.capabilities;
@@ -51,6 +58,7 @@ export function ItemCard({
         pr={pr}
         caps={caps}
         repo={repo}
+        details={details(item, pr)}
         action={
           <MarkViewedButton item={item} numbers={[pr.number]} files={pr.review?.totals.markableFiles ?? 0} markViewed={markViewed} />
         }

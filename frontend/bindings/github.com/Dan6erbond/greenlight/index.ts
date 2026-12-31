@@ -31,6 +31,8 @@ export type {
     MarkViewedProgress,
     MarkViewedRequest,
     MarkViewedResult,
+    PullRequestFiles,
+    PullRequestKey,
     RepoMenuEvent,
     RepoPageData,
     RepoPageSync,

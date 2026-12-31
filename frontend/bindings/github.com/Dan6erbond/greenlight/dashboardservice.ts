@@ -44,6 +44,23 @@ export function DashboardFromCache(id: number, opts: $models.DashboardViewOption
 }
 
 /**
+ * GetFilesSinceReview returns the files that changed between the commit you
+ * last reviewed and the head, with the lines changed in between. It costs
+ * one comparison.
+ */
+export function GetFilesSinceReview(key: $models.PullRequestKey): $CancellablePromise<$models.PullRequestFiles> {
+    return $Call.ByID(3734639052, key);
+}
+
+/**
+ * GetPullRequestFiles returns the pull request's changed files from the
+ * cache, without asking the forge.
+ */
+export function GetPullRequestFiles(key: $models.PullRequestKey): $CancellablePromise<$models.PullRequestFiles> {
+    return $Call.ByID(2824113924, key);
+}
+
+/**
  * MarkFilesViewed marks the files of the given pull requests that
  * core.FileRules.ConsideredViewed lists as viewed on the forge. It reads the
  * files from the forge first, because the author may have changed them since

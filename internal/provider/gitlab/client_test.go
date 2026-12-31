@@ -926,8 +926,8 @@ func TestListingQueryPacksProjectsByComplexity(t *testing.T) {
 }
 
 func TestCountDiffLines(t *testing.T) {
-	if n := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); n != 3 {
-		t.Errorf("countDiffLines = %d, want 3", n)
+	if add, del := countDiffLines("@@ -1,2 +1,2 @@\n context\n-old\n+new\n--- removed dashes\n"); add != 1 || del != 2 {
+		t.Errorf("countDiffLines = %d added, %d deleted, want 1 and 2", add, del)
 	}
 }
 

@@ -198,6 +198,37 @@ export interface MarkViewedResult {
 }
 
 /**
+ * PullRequestFiles are changed files of a pull request.
+ */
+export interface PullRequestFiles {
+    "files": core$0.FileView[] | null;
+
+    /**
+     * Truncated is true when the forge listed only the first files.
+     */
+    "truncated": boolean;
+
+    /**
+     * WholeFiles are the paths whose lines are those of the whole pull
+     * request, because the forge left their diff since the review out.
+     */
+    "wholeFiles": string[] | null;
+}
+
+/**
+ * PullRequestKey names a pull request as a dashboard or repo page shows it.
+ */
+export interface PullRequestKey {
+    /**
+     * DashboardID is the dashboard that shows it, whose file categories
+     * apply; 0 on a repo page.
+     */
+    "dashboardId": number;
+    "repo": store$0.RepoKey;
+    "number": number;
+}
+
+/**
  * RepoMenuEvent is sent when the user picks an entry of a repo's native
  * context menu.
  */

@@ -538,9 +538,10 @@ func needsCount(pr domain.PullRequest) bool {
 // count stays unknown with the link kept, so the next refresh tries again.
 func (c *Client) countSince(ctx context.Context, s *repoSync, pr *domain.PullRequest) {
 	lr := pr.LastReview
-	n, err := c.linesSince(ctx, s, lr.CommitSHA, pr.HeadSHA, pr.Files)
+	since, err := c.filesSince(ctx, s.ref, lr.CommitSHA, pr.HeadSHA, pr.Files)
 	switch {
 	case err == nil:
+		n := since.Lines()
 		lr.LinesChangedSince = &n
 	case isStatus(err, http.StatusNotFound, http.StatusUnprocessableEntity):
 		lr.ChangesSinceURL = ""
@@ -549,20 +550,26 @@ func (c *Client) countSince(ctx context.Context, s *repoSync, pr *domain.PullReq
 	}
 }
 
-// linesSince counts the lines added and deleted between the commit the
-// account reviewed and the head, through REST's comparison of the two
-// commits, which GitHub answers from the HTTP cache once fetched (the
-// result of two commits never changes).
+// compareLimit is how many files GitHub lists in a comparison.
+const compareLimit = 300
+
+// filesSince lists what changed between the commit the account reviewed and
+// the head, through REST's comparison of the two commits, which GitHub
+// answers from the HTTP cache once fetched (the result of two commits never
+// changes).
 //
 // REST compares three-dot only: from...to diffs the head against the merge
 // base of the two commits, and GitHub answers a two-dot range with 404. So
-// after the author merged or rebased onto a moved base branch, the count
+// after the author merged or rebased onto a moved base branch, the lines
 // can differ from the two-dot /changes/<from>..<to> page the link opens,
 // and the comparison also holds what the base branch gained in between.
-// So only the pull request's own files count. GitHub lists at most 300
-// files in a comparison, so a larger one is counted from its first 300
-// files.
-func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string, files []domain.ChangedFile) (int, error) {
+// So only the pull request's own files count. GitHub lists at most
+// compareLimit files in a comparison, so a larger one is cut there.
+func (c *Client) filesSince(ctx context.Context, repo domain.RepoRef, from, to string, files []domain.ChangedFile) (domain.FileRange, error) {
+	owner, name, err := splitPath(repo.FullPath)
+	if err != nil {
+		return domain.FileRange{}, err
+	}
 	var cmp struct {
 		Files []struct {
 			Filename         string `json:"filename"`
@@ -571,19 +578,23 @@ func (c *Client) linesSince(ctx context.Context, s *repoSync, from, to string, f
 			Deletions        int    `json:"deletions"`
 		} `json:"files"`
 	}
-	u := c.restURL(nil, "repos", s.owner, s.name, "compare", from+"..."+to)
+	u := c.restURL(nil, "repos", owner, name, "compare", from+"..."+to)
 	if _, err := c.getJSON(ctx, u, &cmp); err != nil {
-		return 0, err
+		return domain.FileRange{}, err
 	}
 	own := make(map[string]bool, len(files))
 	for _, f := range files {
 		own[f.Path] = true
 	}
-	n := 0
+	out := domain.FileRange{Files: []domain.RangeFile{}, Truncated: len(cmp.Files) >= compareLimit}
 	for _, f := range cmp.Files {
-		if own[f.Filename] || (f.PreviousFilename != "" && own[f.PreviousFilename]) {
-			n += f.Additions + f.Deletions
+		path := f.Filename
+		if !own[path] {
+			path = f.PreviousFilename
+		}
+		if path != "" && own[path] {
+			out.Files = append(out.Files, domain.RangeFile{Path: path, Additions: f.Additions, Deletions: f.Deletions})
 		}
 	}
-	return n, nil
+	return out, nil
 }

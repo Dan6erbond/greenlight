@@ -18,6 +18,8 @@ func TestLinks(t *testing.T) {
 		{"repo on Enterprise Server", enterprise.Repo("acme/app"), "https://ghe.example.com/acme/app"},
 		{"branch on Enterprise Server", enterprise.Branch("acme/app", "main"), "https://ghe.example.com/acme/app/tree/main"},
 		{"branch with a slash and a space", noRoot.Branch("acme/app", "feature/a b"), "https://github.com/acme/app/tree/feature/a%20b"},
+		{"file in the diff", dotcom.DiffFile("https://github.com/acme/app/pull/1", "a.go"), "https://github.com/acme/app/pull/1/changes#diff-ffc4fd9bc24722ba464194a85b255d4b50945f3e68a120122e11f6cdae4a8c19"},
+		{"file in the diff on Enterprise Server", enterprise.DiffFile("https://ghe.example.com/acme/app/pull/1", "a.go"), "https://ghe.example.com/acme/app/pull/1/files#diff-ffc4fd9bc24722ba464194a85b255d4b50945f3e68a120122e11f6cdae4a8c19"},
 		{"no login", dotcom.User(""), ""},
 		{"no branch", dotcom.Branch("acme/app", ""), ""},
 	}
