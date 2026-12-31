@@ -389,8 +389,9 @@ export interface PRReview {
 
     /**
      * LinesSinceReview is LastReview.LinesChangedSince when ReReview is true,
-     * and nil otherwise or when the count is unknown (the head moved since
-     * the review, but the forge could not count by how much). It counts
+     * and nil otherwise, when the count is unknown (the head moved since the
+     * review, but the forge could not count by how much), or when files changed
+     * without a changed line, such as an image. It counts
      * every changed line, ignored files included, because the provider
      * reports it as one number.
      */

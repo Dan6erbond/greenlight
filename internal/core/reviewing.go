@@ -68,6 +68,9 @@ func (b itemBuilder) reviewFigures(pr domain.PullRequest) (*PRReview, time.Time)
 				t.ReReview = true
 				n := *lr.LinesChangedSince
 				r.LinesSinceReview = &n
+			} else if since := pr.ChangesSinceReview; since != nil && len(since.Files) > 0 {
+				// Files changed without a line, such as a new image or a rename.
+				t.ReReview = true
 			}
 		case lr.CommitSHA != "" && lr.CommitSHA != pr.HeadSHA:
 			// The head moved since the review, by an unknown count.
