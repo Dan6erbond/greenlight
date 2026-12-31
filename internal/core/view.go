@@ -307,7 +307,8 @@ type PRMine struct {
 	// all pass but whose base pull request (the one below) is still open.
 	BlockedByBelow bool `json:"blockedByBelow"`
 	// ReadyToMerge is true when all checks pass and the pull request is
-	// not blocked by one below, so it can be merged now.
+	// neither a draft, which the forges refuse to merge, nor blocked by one
+	// below, so it can be merged now.
 	ReadyToMerge bool `json:"readyToMerge"`
 
 	NeedsMyAction bool           `json:"needsMyAction"`
