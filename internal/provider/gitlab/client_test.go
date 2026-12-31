@@ -12,10 +12,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 
@@ -1152,7 +1154,7 @@ func TestSnapshotsWithoutDeletionsAreCompleted(t *testing.T) {
 	cached, _ := h.store.CachedPullRequests(ctx, h.repo)
 	old := cached[0].PullRequest
 	old.Files[0].Deleted = nil
-	if err := h.store.SaveCachedPullRequests(ctx, h.repo, []domain.PullRequest{old}, old.UpdatedAt); err != nil {
+	if err := h.store.SaveCachedPullRequests(ctx, h.repo, []domain.PullRequest{old}, old.UpdatedAt.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	fake.reset()
@@ -1167,4 +1169,49 @@ func TestSnapshotsWithoutDeletionsAreCompleted(t *testing.T) {
 	if cached, _ = h.store.CachedPullRequests(ctx, h.repo); cached[0].PullRequest.Files[0].Deleted == nil {
 		t.Error("the completed snapshot was not saved")
 	}
+}
+
+// GitLab's diffStats list a file that was moved and largely rewritten as one
+// deleted and one added file, while its list of changes shows one rename.
+func TestRewrittenRenamesCountOnce(t *testing.T) {
+	fake := newFake(t)
+	stat := func(path string, add, del int) map[string]any {
+		return map[string]any{"path": path, "additions": add, "deletions": del}
+	}
+	m := mrJSON(1, "h1", "2026-12-08T10:00:00Z")
+	m["diffStats"] = []any{stat("main.go", 10, 2), stat("old/list.go", 0, 40), stat("new/list.go", 50, 0),
+		stat("old/big.go", 0, 900), stat("new/big.go", 800, 0), stat("moved.go", 1, 1)}
+	fake.add("g/r", m)
+	fake.project("g/r").diffs = map[string][]map[string]any{"1": {
+		{"old_path": "old/list.go", "new_path": "new/list.go", "renamed_file": true, "diff": "@@ -1,3 +1,4 @@\n a\n-b\n+c\n+d\n"},
+		{"old_path": "old/big.go", "new_path": "new/big.go", "renamed_file": true, "too_large": true},
+		{"old_path": "was.go", "new_path": "moved.go", "renamed_file": true, "diff": "@@ -1 +1 @@\n-a\n+b\n"},
+	}}
+	h := newHarness(t, fake)
+	check := func() {
+		t.Helper()
+		items, err := h.client.ReviewItems(context.Background(), []domain.RepoRef{h.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		type file struct {
+			path     string
+			add, del int
+		}
+		var got []file
+		for _, f := range findPR(t, items, 1).Files {
+			if f.Deleted == nil || *f.Deleted {
+				t.Errorf("%s deleted = %v, want false", f.Path, f.Deleted)
+			}
+			got = append(got, file{f.Path, f.Additions, f.Deletions})
+		}
+		want := []file{{"main.go", 10, 2}, {"new/list.go", 2, 1}, {"new/big.go", 800, 900}, {"moved.go", 1, 1}}
+		if !slices.Equal(got, want) {
+			t.Errorf("files = %v, want %v", got, want)
+		}
+	}
+	check()
+	// A comment fetches the details again; the renames stay joined.
+	m["updatedAt"] = "2026-12-08T11:00:00Z"
+	check()
 }
